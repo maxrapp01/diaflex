@@ -1,0 +1,165 @@
+export type NodeShape =
+  | 'rect'
+  | 'rounded'
+  | 'stadium'
+  | 'subroutine'
+  | 'cylinder'
+  | 'diamond'
+  | 'hexagon'
+  | 'circle'
+  | 'double-circle'
+  | 'parallelogram'
+  | 'parallelogram-alt'
+  | 'trapezoid'
+  | 'trapezoid-alt'
+  | 'asymmetric';
+
+export type EdgeKind =
+  | 'solid'
+  | 'dashed'
+  | 'thick'
+  | 'bidirectional'
+  | 'circle'
+  | 'cross'
+  | 'open-solid'
+  | 'open-dashed';
+
+/**
+ * Plain colour names. A colour never implies a shape (and vice versa): the shape says
+ * what kind of thing a node is, the colour is a free second axis whose meaning each
+ * diagram declares in its colour key (see DiagramData.legend).
+ */
+export type ColorName =
+  | 'gray'
+  | 'blue'
+  | 'teal'
+  | 'green'
+  | 'yellow'
+  | 'orange'
+  | 'red'
+  | 'purple';
+
+export type FlowDirection = 'TD' | 'LR' | 'BT' | 'RL';
+
+export interface DiagramNode {
+  id: string;
+  label: string;
+  shape: NodeShape;
+  color: ColorName;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  subgraphId?: string;
+  drillDownPageId?: string;
+  note?: string;
+}
+
+export interface DiagramEdge {
+  id: string;
+  source: string;
+  target: string;
+  kind: EdgeKind;
+  label?: string;
+  sourcePort?: 'n' | 's' | 'e' | 'w';
+  targetPort?: 'n' | 's' | 'e' | 'w';
+}
+
+export interface DiagramSubgraph {
+  id: string;
+  title: string;
+  color: ColorName;
+  /** Dashed border — a loose / external / not-ours grouping; solid is the default */
+  dashed?: boolean;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  parentId?: string;
+  drillDownPageId?: string;
+  direction?: FlowDirection;
+}
+
+export interface DiagramData {
+  direction: FlowDirection;
+  nodes: DiagramNode[];
+  edges: DiagramEdge[];
+  subgraphs: DiagramSubgraph[];
+  /** Colour key: what each colour means in this diagram */
+  legend?: Partial<Record<ColorName, string>>;
+}
+
+export interface MarkdownBlock {
+  id: string;
+  type: 'markdown';
+  content: string;
+}
+
+export interface DiagramBlock {
+  id: string;
+  type: 'diagram';
+  title: string;
+  height?: number;
+  diagram: DiagramData;
+}
+
+export type PageBlock = MarkdownBlock | DiagramBlock;
+
+export interface PageItem {
+  id: string;
+  title: string;
+  parentId: string | null;
+  order: number;
+  icon?: string;
+  blocks: PageBlock[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface PaneItem {
+  id: string;
+  pageId: string;
+  /** When set, the pane focuses directly on a single diagram block inside the page */
+  focusedBlockId?: string;
+  /** Sticky panes remain anchored in view and are never overwritten by tree navigation */
+  sticky: boolean;
+  /** Width in px when multi-pane is active */
+  width: number;
+  /** Per-pane navigation history for Back / Forward */
+  history?: string[];
+  historyIndex?: number;
+}
+
+/**
+ * A drill-down whose parent and child are both on screen. The child pane is outlined in
+ * `color` — the colour of the node, subgraph or link it was opened from.
+ */
+export interface DrillLink {
+  color: string;
+  index: number;
+  parentPageId: string;
+}
+
+export type PaneLayoutMode =
+  | 'single'
+  | 'cols-2'
+  | 'rows-2'
+  | 'left-1-right-2'
+  | 'left-2-right-1'
+  | 'top-1-bottom-2'
+  | 'top-2-bottom-1'
+  | 'grid-2x2';
+
+export interface WorkspaceState {
+  pages: Record<string, PageItem>;
+  panes: PaneItem[];
+  activePaneId: string;
+  layoutMode: PaneLayoutMode;
+  /** Column split ratio (0.2 - 0.8) */
+  splitColRatio: number;
+  /** Row split ratio (0.2 - 0.8) */
+  splitRowRatio: number;
+  expandedPageIds: Record<string, boolean>;
+  sidebarWidth: number;
+  sidebarCollapsed: boolean;
+}

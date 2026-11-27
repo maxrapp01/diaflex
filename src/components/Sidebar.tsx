@@ -1,0 +1,489 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  ChevronRight,
+  Columns2,
+  Copy,
+  Download,
+  FileText,
+  Folder,
+  FolderOpen,
+  Moon,
+  MoreHorizontal,
+  PanelLeftClose,
+  Pin,
+  Plus,
+  Search,
+  Sun,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { useWorkspace } from '../store/workspaceStore';
+import type { PageItem } from '../types/model';
+import { getEffectiveScheme, subscribeColorScheme, toggleColorScheme } from '../utils/theme';
+
+interface SidebarProps {
+  onOpenCommandPalette: () => void;
+  onOpenExportModal: (pageId?: string) => void;
+  onImportFiles: (parentId: string | null) => void;
+}
+
+export const Sidebar: React.FC<SidebarProps> = ({
+  onOpenCommandPalette,
+  onOpenExportModal,
+  onImportFiles,
+}) => {
+  const {
+    state,
+    toggleExpand,
+    setSidebarWidth,
+    toggleSidebar,
+    createPage,
+    renamePage,
+    deletePage,
+    duplicatePage,
+    movePage,
+    openPage,
+  } = useWorkspace();
+
+  const [query, setQuery] = useState('');
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [resizing, setResizing] = useState(false);
+  const [scheme, setScheme] = useState<'light' | 'dark'>(getEffectiveScheme);
+  const [ctxMenu, setCtxMenu] = useState<{ pageId: string; x: number; y: number } | null>(null);
+  const ctxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => subscribeColorScheme(() => setScheme(getEffectiveScheme())), []);
+
+  useEffect(() => {
+    if (!ctxMenu) return;
+    const onDown = (e: MouseEvent) => {
+      if (ctxRef.current && !ctxRef.current.contains(e.target as Node)) {
+        setCtxMenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCtxMenu(null);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [ctxMenu]);
+
+  const childrenMap = useMemo(() => {
+    const map = new Map<string | null, PageItem[]>();
+    for (const p of Object.values(state.pages)) {
+      const key = p.parentId && state.pages[p.parentId] ? p.parentId : null;
+      const list = map.get(key) ?? [];
+      list.push(p);
+      map.set(key, list);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.order - b.order);
+    }
+    return map;
+  }, [state.pages]);
+
+  const activePane = state.panes.find((p) => p.id === state.activePaneId);
+  const stickyPageIds = useMemo(
+    () => new Set(state.panes.filter((p) => p.sticky).map((p) => p.pageId)),
+    [state.panes]
+  );
+
+  const filteredPages = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return null;
+    return Object.values(state.pages)
+      .filter((p) => p.title.toLowerCase().includes(q))
+      .sort((a, b) => a.title.localeCompare(b.title));
+  }, [query, state.pages]);
+
+  const startResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    setResizing(true);
+    const startX = e.clientX;
+    const startW = state.sidebarWidth;
+    const onMove = (ev: PointerEvent) => {
+      setSidebarWidth(startW + (ev.clientX - startX));
+    };
+    const onUp = () => {
+      setResizing(false);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
+  const commitRename = () => {
+    if (renamingId) {
+      renamePage(renamingId, renameDraft);
+      setRenamingId(null);
+    }
+  };
+
+  const openContextFor = (pageId: string, x: number, y: number) => {
+    const clampedX = Math.min(x, window.innerWidth - 204);
+    const clampedY = Math.min(y, window.innerHeight - 250);
+    setCtxMenu({ pageId, x: clampedX, y: clampedY });
+  };
+
+  const renderNode = (page: PageItem, depth: number) => {
+    const kids = childrenMap.get(page.id) ?? [];
+    const hasKids = kids.length > 0;
+    const expanded = Boolean(state.expandedPageIds[page.id]);
+    const isActive = activePane?.pageId === page.id;
+    const isSticky = stickyPageIds.has(page.id);
+    const diagramCount = page.blocks.filter((b) => b.type === 'diagram').length;
+
+    return (
+      <React.Fragment key={page.id}>
+        <div
+          className={`tree-row${isActive ? ' open-active' : ''}${dragOverId === page.id ? ' drag-over' : ''}`}
+          style={{ paddingLeft: `${8 + depth * 14}px` }}
+          draggable={renamingId !== page.id}
+          onDragStart={(e) => {
+            setDraggedId(page.id);
+            e.dataTransfer.effectAllowed = 'move';
+          }}
+          onDragOver={(e) => {
+            if (!draggedId || draggedId === page.id) return;
+            e.preventDefault();
+            setDragOverId(page.id);
+          }}
+          onDragLeave={() => {
+            if (dragOverId === page.id) setDragOverId(null);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (draggedId && draggedId !== page.id) {
+              movePage(draggedId, page.id);
+            }
+            setDraggedId(null);
+            setDragOverId(null);
+          }}
+          onDragEnd={() => {
+            setDraggedId(null);
+            setDragOverId(null);
+          }}
+          onClick={(e) => {
+            if (renamingId === page.id) return;
+            openPage(page.id, { newPane: e.metaKey || e.ctrlKey });
+          }}
+          onAuxClick={(e) => {
+            if (e.button === 1) {
+              e.preventDefault();
+              openPage(page.id, { newPane: true });
+            }
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            openContextFor(page.id, e.clientX, e.clientY);
+          }}
+        >
+          <button
+            type="button"
+            className="tree-chevron"
+            aria-label={expanded ? `Collapse ${page.title}` : `Expand ${page.title}`}
+            style={{ visibility: hasKids ? 'visible' : 'hidden' }}
+            onClick={(e) => {
+              e.stopPropagation();
+              toggleExpand(page.id);
+            }}
+          >
+            {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+          </button>
+
+          {hasKids ? (
+            expanded ? (
+              <FolderOpen size={14} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
+            ) : (
+              <Folder size={14} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
+            )
+          ) : (
+            <FileText size={14} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
+          )}
+
+          {renamingId === page.id ? (
+            <input
+              className="tree-rename-input"
+              value={renameDraft}
+              autoFocus
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onBlur={commitRename}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitRename();
+                if (e.key === 'Escape') setRenamingId(null);
+              }}
+            />
+          ) : (
+            <span className="tree-title" title={page.title}>
+              {page.title}
+            </span>
+          )}
+
+          <div className="tree-badges">
+            {isSticky && <span className="tree-dot-pin" title="Pinned in sticky pane" />}
+            {diagramCount > 0 && (
+              <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{diagramCount}</span>
+            )}
+          </div>
+
+          <div className="tree-actions" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 22, height: 22, minWidth: 22 }}
+              title="New child page"
+              aria-label={`Add child page inside ${page.title}`}
+              onClick={() => createPage(page.id, 'Untitled Page')}
+            >
+              <Plus size={13} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              style={{ width: 22, height: 22, minWidth: 22 }}
+              title="Actions"
+              aria-label={`Actions for ${page.title}`}
+              onClick={(e) => {
+                const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                openContextFor(page.id, rect.left, rect.bottom + 4);
+              }}
+            >
+              <MoreHorizontal size={13} />
+            </button>
+          </div>
+        </div>
+        {hasKids && expanded && kids.map((child) => renderNode(child, depth + 1))}
+      </React.Fragment>
+    );
+  };
+
+  if (state.sidebarCollapsed) {
+    return null;
+  }
+
+  return (
+    <aside className="sidebar" style={{ width: state.sidebarWidth }}>
+      <div className="sidebar-top">
+        <div className="brand">
+          <span className="brand-mark">D</span>
+          <span>Diaflex</span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Command Palette (Cmd+K)"
+            aria-label="Open command palette"
+            onClick={onOpenCommandPalette}
+          >
+            <kbd>⌘K</kbd>
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+            onClick={toggleSidebar}
+          >
+            <PanelLeftClose size={15} />
+          </button>
+        </div>
+      </div>
+
+      <div className="sidebar-search">
+        <div className="sidebar-search-wrap">
+          <Search size={13} className="sidebar-search-icon" />
+          <input
+            type="search"
+            className="sidebar-search-input"
+            placeholder="Filter pages..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      </div>
+
+      <div className="sidebar-section-bar">
+        <span>Pages</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ width: 22, height: 22, minWidth: 22 }}
+            title="Import .md or .mmd"
+            aria-label="Import Markdown or Mermaid file"
+            onClick={() => onImportFiles(null)}
+          >
+            <Upload size={13} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ width: 22, height: 22, minWidth: 22 }}
+            title="New root page"
+            aria-label="Create new root page"
+            onClick={() => createPage(null, 'Untitled Page')}
+          >
+            <Plus size={14} />
+          </button>
+        </div>
+      </div>
+
+      <div
+        className="tree-scroll scroller"
+        onDragOver={(e) => {
+          if (draggedId) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          if (draggedId && e.target === e.currentTarget) {
+            e.preventDefault();
+            movePage(draggedId, null);
+            setDraggedId(null);
+            setDragOverId(null);
+          }
+        }}
+      >
+        {filteredPages ? (
+          filteredPages.length === 0 ? (
+            <div style={{ padding: '12px 10px', fontSize: 12, color: 'var(--text-muted)' }}>
+              No matching pages
+            </div>
+          ) : (
+            filteredPages.map((p) => (
+              <div
+                key={p.id}
+                className={`tree-row${activePane?.pageId === p.id ? ' open-active' : ''}`}
+                style={{ paddingLeft: 10 }}
+                onClick={(e) => openPage(p.id, { newPane: e.metaKey || e.ctrlKey })}
+              >
+                <FileText size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                <span className="tree-title">{p.title}</span>
+              </div>
+            ))
+          )
+        ) : (
+          (childrenMap.get(null) ?? []).map((rootPage) => renderNode(rootPage, 0))
+        )}
+      </div>
+
+      <div className="sidebar-footer">
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => onOpenExportModal()}
+        >
+          <Download size={13} />
+          Export .md
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          title={scheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          aria-label={scheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          onClick={() => setScheme(toggleColorScheme())}
+        >
+          {scheme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
+          <span>{scheme === 'dark' ? 'Light' : 'Dark'}</span>
+        </button>
+      </div>
+
+      <div
+        className={`resize-handle-x${resizing ? ' dragging' : ''}`}
+        onPointerDown={startResize}
+      />
+
+      {ctxMenu && state.pages[ctxMenu.pageId] && (
+        <div
+          ref={ctxRef}
+          className="ctx-menu"
+          role="menu"
+          style={{ left: ctxMenu.x, top: ctxMenu.y }}
+        >
+          <button
+            type="button"
+            className="ctx-menu-item"
+            onClick={() => {
+              createPage(ctxMenu.pageId, 'Untitled Page');
+              setCtxMenu(null);
+            }}
+          >
+            <Plus size={14} /> New child page
+          </button>
+          <button
+            type="button"
+            className="ctx-menu-item"
+            onClick={() => {
+              openPage(ctxMenu.pageId, { newPane: true });
+              setCtxMenu(null);
+            }}
+          >
+            <Columns2 size={14} /> Open in new pane
+          </button>
+          <button
+            type="button"
+            className="ctx-menu-item"
+            onClick={() => {
+              openPage(ctxMenu.pageId, { sticky: true });
+              setCtxMenu(null);
+            }}
+          >
+            <Pin size={14} /> Pin as sticky pane
+          </button>
+          <div className="ctx-menu-sep" />
+          <button
+            type="button"
+            className="ctx-menu-item"
+            onClick={() => {
+              setRenamingId(ctxMenu.pageId);
+              setRenameDraft(state.pages[ctxMenu.pageId].title);
+              setCtxMenu(null);
+            }}
+          >
+            <FileText size={14} /> Rename
+          </button>
+          <button
+            type="button"
+            className="ctx-menu-item"
+            onClick={() => {
+              duplicatePage(ctxMenu.pageId);
+              setCtxMenu(null);
+            }}
+          >
+            <Copy size={14} /> Duplicate
+          </button>
+          <button
+            type="button"
+            className="ctx-menu-item"
+            onClick={() => {
+              onOpenExportModal(ctxMenu.pageId);
+              setCtxMenu(null);
+            }}
+          >
+            <Download size={14} /> Export .md
+          </button>
+          <div className="ctx-menu-sep" />
+          <button
+            type="button"
+            className="ctx-menu-item danger"
+            onClick={() => {
+              deletePage(ctxMenu.pageId);
+              setCtxMenu(null);
+            }}
+          >
+            <Trash2 size={14} /> Delete page
+          </button>
+        </div>
+      )}
+    </aside>
+  );
+};

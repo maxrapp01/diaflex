@@ -1,0 +1,563 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  ArrowUpLeft,
+  ChevronRight,
+  Columns2,
+  Download,
+  FilePlus,
+  FileText,
+  Folder,
+  Network,
+  Pin,
+  PinOff,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useWorkspace } from '../store/workspaceStore';
+import type { DrillLink, PaneItem } from '../types/model';
+import { DiagramEditor } from './DiagramEditor';
+import { MarkdownBlockView } from './MarkdownBlock';
+
+export interface DrillParentSource {
+  parentPageId: string;
+  parentPageTitle: string;
+  blockId: string;
+  /** A diagram node / subgraph that drills into the page, or a [[link]] to it in text */
+  sourceKind: 'node' | 'subgraph' | 'link';
+  sourceId: string;
+  sourceLabel: string;
+  /** Colour of that node / subgraph / link — the child pane is outlined in it */
+  color: string;
+}
+
+/** Page title: plain heading until you double-click it (one click in Edit mode). */
+const PageTitle: React.FC<{ title: string; editable: boolean; onRename: (title: string) => void }> = ({
+  title,
+  editable,
+  onRename,
+}) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  useEffect(() => setDraft(null), [title]);
+
+  if (draft === null) {
+    return (
+      <h1
+        className={`page-title-static${editable ? ' is-editable' : ''}`}
+        title={editable ? 'Click to rename' : 'Double-click to rename'}
+        onClick={(e) => {
+          if (editable || e.detail === 2) setDraft(title);
+        }}
+      >
+        {title}
+      </h1>
+    );
+  }
+  const commit = () => {
+    const next = draft.trim();
+    setDraft(null);
+    if (next && next !== title) onRename(next);
+  };
+  return (
+    <input
+      autoFocus
+      className="page-title-input"
+      value={draft}
+      aria-label="Page title"
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit();
+        if (e.key === 'Escape') setDraft(null);
+      }}
+    />
+  );
+};
+
+interface PagePaneProps {
+  pane: PaneItem;
+  slotStyle: React.CSSProperties;
+  isActive: boolean;
+  canClose: boolean;
+  parentSources: DrillParentSource[];
+  activeDrillLink?: DrillLink;
+  openDrillLinkMap: Record<string, DrillLink>;
+  onExportPage: (pageId: string) => void;
+}
+
+export const PagePane: React.FC<PagePaneProps> = ({
+  pane,
+  slotStyle,
+  isActive,
+  canClose,
+  parentSources,
+  activeDrillLink,
+  openDrillLinkMap,
+  onExportPage,
+}) => {
+  const {
+    state,
+    editMode,
+    setActivePane,
+    togglePaneSticky,
+    setPaneFocusedBlock,
+    closePane,
+    openPage,
+    canGoBack,
+    canGoForward,
+    goBackPane,
+    goForwardPane,
+    renamePage,
+    createPage,
+    addBlock,
+    updateMarkdownBlock,
+    commitMarkdownBlock,
+    deleteBlock,
+    moveBlock,
+    getPagePath,
+    hoveredLinkPageId,
+    setHoveredLinkPageId,
+  } = useWorkspace();
+
+  const page = state.pages[pane.pageId];
+  const path = useMemo(() => (page ? getPagePath(page.id) : []), [page, getPagePath]);
+  const childPages = useMemo(
+    () =>
+      page
+        ? Object.values(state.pages)
+            .filter((p) => p.parentId === page.id)
+            .sort((a, b) => a.order - b.order)
+        : [],
+    [page, state.pages]
+  );
+
+  if (!page) return null;
+
+  const focusedDiagram = pane.focusedBlockId
+    ? page.blocks.find((b) => b.id === pane.focusedBlockId && b.type === 'diagram')
+    : undefined;
+
+  // Where this page was drilled into from: the source whose page is open beside it, else the
+  // first diagram node / subgraph that points here (a mere text mention is not a parent)
+  const primaryParent =
+    (activeDrillLink && parentSources.find((s) => s.parentPageId === activeDrillLink.parentPageId)) ??
+    parentSources.find((s) => s.sourceKind !== 'link' && s.parentPageId !== page.id);
+
+  const isLinkHovered = Boolean(activeDrillLink && hoveredLinkPageId === pane.pageId);
+  const linkHoverProps = activeDrillLink
+    ? {
+        onMouseEnter: () => setHoveredLinkPageId(pane.pageId),
+        onMouseLeave: () => setHoveredLinkPageId(null),
+      }
+    : {};
+
+  return (
+    <section
+      className={`pane-shell${isActive ? ' is-active' : ''}${pane.sticky ? ' is-sticky' : ''}${activeDrillLink ? ' is-drill-child' : ''}`}
+      style={
+        activeDrillLink
+          ? ({ ...slotStyle, '--link-color': activeDrillLink.color } as React.CSSProperties)
+          : slotStyle
+      }
+      onMouseDown={() => setActivePane(pane.id)}
+    >
+      {/* Dashed outline in the colour of the node this pane was drilled into from */}
+      {activeDrillLink && (
+        <div className={`pane-link-outline${isLinkHovered ? ' is-hot' : ''}`} aria-hidden="true">
+          <svg width="100%" height="100%">
+            <rect x="0" y="0" width="100%" height="100%" rx="7" />
+          </svg>
+        </div>
+      )}
+      <header className="pane-header" {...linkHoverProps}>
+        <div className="pane-breadcrumbs">
+          {focusedDiagram ? (
+            <button
+              type="button"
+              className="icon-btn"
+              title="Back to full page"
+              onClick={() => setPaneFocusedBlock(pane.id, undefined)}
+            >
+              <ArrowLeft size={14} />
+            </button>
+          ) : (
+            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 1, marginRight: 2 }}>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 22, height: 22, minWidth: 22 }}
+                disabled={!canGoBack(pane.id)}
+                title="Back (Cmd+[)"
+                aria-label="Go back in pane history"
+                onClick={() => goBackPane(pane.id)}
+              >
+                <ArrowLeft size={13} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                style={{ width: 22, height: 22, minWidth: 22 }}
+                disabled={!canGoForward(pane.id)}
+                title="Forward (Cmd+])"
+                aria-label="Go forward in pane history"
+                onClick={() => goForwardPane(pane.id)}
+              >
+                <ArrowRight size={13} />
+              </button>
+            </div>
+          )}
+          {activeDrillLink && (
+            <span
+              className="drill-link-badge"
+              style={{ background: activeDrillLink.color }}
+              title={`Opened from "${primaryParent?.sourceLabel ?? 'a node'}" in ${primaryParent?.parentPageTitle ?? 'the parent page'}`}
+            >
+              {activeDrillLink.index}
+            </span>
+          )}
+          {path.map((crumb, idx) => (
+            <React.Fragment key={crumb.id}>
+              {idx > 0 && (
+                <ChevronRight
+                  size={12}
+                  style={{ color: 'var(--text-muted)', flexShrink: 0 }}
+                />
+              )}
+              <button
+                type="button"
+                className={`crumb-btn${idx === path.length - 1 ? ' current' : ''}`}
+                title={`${crumb.title} (Cmd+Click to open in new pane)`}
+                onClick={(e) => {
+                  if (crumb.id === page.id && !focusedDiagram) return;
+                  if (crumb.id === page.id && focusedDiagram) {
+                    setPaneFocusedBlock(pane.id, undefined);
+                    return;
+                  }
+                  openPage(crumb.id, {
+                    newPane: e.metaKey || e.ctrlKey,
+                    sourcePaneId: pane.id,
+                  });
+                }}
+              >
+                {crumb.title}
+              </button>
+            </React.Fragment>
+          ))}
+          {focusedDiagram && focusedDiagram.type === 'diagram' && (
+            <>
+              <ChevronRight size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+              <span className="crumb-btn current">{focusedDiagram.title}</span>
+            </>
+          )}
+          {pane.sticky && (
+            <span className="sticky-pill" title="Sticky pane: locked against navigation overwrites">
+              <Pin size={10} /> Sticky
+            </span>
+          )}
+        </div>
+
+        <div className="pane-header-actions">
+          <button
+            type="button"
+            className={`icon-btn${pane.sticky ? ' active' : ''}`}
+            title={pane.sticky ? 'Unpin sticky pane' : 'Pin as sticky pane'}
+            aria-label={pane.sticky ? 'Unpin sticky pane' : 'Pin as sticky pane'}
+            onClick={() => togglePaneSticky(pane.id)}
+          >
+            {pane.sticky ? <PinOff size={14} /> : <Pin size={14} />}
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Split pane (open beside)"
+            aria-label="Open this page in a new pane beside"
+            onClick={() =>
+              openPage(page.id, {
+                newPane: true,
+                focusedBlockId: pane.focusedBlockId,
+                sourcePaneId: pane.id,
+              })
+            }
+          >
+            <Columns2 size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            title="Export page as Markdown"
+            aria-label="Export page as Markdown"
+            onClick={() => onExportPage(page.id)}
+          >
+            <Download size={14} />
+          </button>
+          {canClose && (
+            <button
+              type="button"
+              className="icon-btn"
+              title="Close pane"
+              aria-label="Close pane"
+              onClick={() => closePane(pane.id)}
+            >
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      </header>
+
+      {/* Parent Drill-Down Connection Bar */}
+      {primaryParent && (
+        <div className="drill-context-bar" {...linkHoverProps}>
+          <button
+            type="button"
+            className="drill-context-btn"
+            title="Go to where this was opened from (Cmd+Click to open side-by-side)"
+            onClick={(e) =>
+              openPage(primaryParent.parentPageId, {
+                newPane: e.metaKey || e.ctrlKey,
+                sourcePaneId: pane.id,
+              })
+            }
+          >
+            <span
+              className="drill-dot"
+              style={{ background: activeDrillLink?.color ?? primaryParent.color }}
+            />
+            <ArrowUpLeft size={12} />
+            <span>
+              {primaryParent.sourceKind === 'link' ? 'Linked from' : 'Inside'}{' '}
+              <strong>{primaryParent.parentPageTitle}</strong> › <code>{primaryParent.sourceLabel}</code>
+            </span>
+            {activeDrillLink && <span className="drill-live-tag">open beside</span>}
+          </button>
+        </div>
+      )}
+
+      {focusedDiagram && focusedDiagram.type === 'diagram' ? (
+        <div className="pane-body-focused">
+          <DiagramEditor
+            pageId={page.id}
+            block={focusedDiagram}
+            paneId={pane.id}
+            focused
+            openDrillLinkMap={openDrillLinkMap}
+            onToggleFocus={() => setPaneFocusedBlock(pane.id, undefined)}
+          />
+        </div>
+      ) : (
+        <div className="pane-body scroller">
+          <div className="page-title-row">
+            <PageTitle title={page.title} editable={editMode} onRename={(t) => renamePage(page.id, t)} />
+          </div>
+
+          <div className={`block-list${editMode ? ' is-editing' : ''}`}>
+            {editMode && (
+              <div className="block-insert-zone">
+                <div className="block-insert-line" />
+                <div className="block-insert-pills">
+                  <button
+                    type="button"
+                    className="insert-pill"
+                    onClick={() => addBlock(page.id, 'markdown', '__START__')}
+                  >
+                    <Plus size={11} /> Text
+                  </button>
+                  <button
+                    type="button"
+                    className="insert-pill"
+                    onClick={() => addBlock(page.id, 'diagram', '__START__')}
+                  >
+                    <Plus size={11} /> Diagram
+                  </button>
+                </div>
+                <div className="block-insert-line" />
+              </div>
+            )}
+
+            {page.blocks.map((block, idx) => (
+              <React.Fragment key={block.id}>
+                <div className="block-wrapper">
+                  {editMode && (
+                    <div className="block-controls">
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 22, height: 22, minWidth: 22 }}
+                        disabled={idx === 0}
+                        title="Move block up"
+                        onClick={() => moveBlock(page.id, block.id, 'up')}
+                      >
+                        <ArrowUp size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        style={{ width: 22, height: 22, minWidth: 22 }}
+                        disabled={idx === page.blocks.length - 1}
+                        title="Move block down"
+                        onClick={() => moveBlock(page.id, block.id, 'down')}
+                      >
+                        <ArrowDown size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn danger"
+                        style={{ width: 22, height: 22, minWidth: 22 }}
+                        title="Delete block"
+                        onClick={() => deleteBlock(page.id, block.id)}
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  )}
+
+                  {block.type === 'markdown' ? (
+                    <MarkdownBlockView
+                      blockId={block.id}
+                      pageId={page.id}
+                      paneId={pane.id}
+                      content={block.content}
+                      editable={editMode}
+                      openDrillLinkMap={openDrillLinkMap}
+                      onChange={(next) => updateMarkdownBlock(page.id, block.id, next)}
+                      onDone={() => commitMarkdownBlock(page.id, block.id)}
+                    />
+                  ) : (
+                    <DiagramEditor
+                      pageId={page.id}
+                      block={block}
+                      paneId={pane.id}
+                      focused={false}
+                      openDrillLinkMap={openDrillLinkMap}
+                      onToggleFocus={() => setPaneFocusedBlock(pane.id, block.id)}
+                      onOpenInNewPane={() =>
+                        openPage(page.id, {
+                          newPane: true,
+                          focusedBlockId: block.id,
+                          sourcePaneId: pane.id,
+                        })
+                      }
+                    />
+                  )}
+                </div>
+
+                {editMode && (
+                  <div className="block-insert-zone">
+                    <div className="block-insert-line" />
+                    <div className="block-insert-pills">
+                      <button
+                        type="button"
+                        className="insert-pill"
+                        onClick={() => addBlock(page.id, 'markdown', block.id)}
+                      >
+                        <Plus size={11} /> Text
+                      </button>
+                      <button
+                        type="button"
+                        className="insert-pill"
+                        onClick={() => addBlock(page.id, 'diagram', block.id)}
+                      >
+                        <Plus size={11} /> Diagram
+                      </button>
+                    </div>
+                    <div className="block-insert-line" />
+                  </div>
+                )}
+              </React.Fragment>
+            ))}
+          </div>
+
+          {editMode && (
+            <div className="add-block-row">
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => addBlock(page.id, 'diagram')}
+              >
+                <Network size={13} /> Add Diagram
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => addBlock(page.id, 'markdown')}
+              >
+                <FileText size={13} /> Add Text
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => createPage(page.id, 'Untitled Subpage', undefined, { sourcePaneId: pane.id })}
+              >
+                <FilePlus size={13} /> New Subpage
+              </button>
+            </div>
+          )}
+
+          {childPages.length > 0 && (
+            <section className="subpages-section">
+              <div className="subpages-header">
+                <span>Subpages ({childPages.length})</span>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 22, height: 22, minWidth: 22 }}
+                  title="New child page"
+                  onClick={() => createPage(page.id, 'Untitled Subpage', undefined, { sourcePaneId: pane.id })}
+                >
+                  <Plus size={13} />
+                </button>
+              </div>
+              <div className="subpages-grid">
+                {childPages.map((child) => {
+                  const diagCount = child.blocks.filter((b) => b.type === 'diagram').length;
+                  const grandCount = Object.values(state.pages).filter(
+                    (p) => p.parentId === child.id
+                  ).length;
+                  const link = openDrillLinkMap[child.id];
+                  return (
+                    <button
+                      key={child.id}
+                      type="button"
+                      className={`subpage-card${link ? ' is-open' : ''}${link && hoveredLinkPageId === child.id ? ' is-hot' : ''}`}
+                      style={link ? ({ '--link-color': link.color } as React.CSSProperties) : undefined}
+                      onMouseEnter={link ? () => setHoveredLinkPageId(child.id) : undefined}
+                      onMouseLeave={link ? () => setHoveredLinkPageId(null) : undefined}
+                      title="Click to open · Cmd+Click for new pane"
+                      onClick={(e) =>
+                        openPage(child.id, {
+                          newPane: e.metaKey || e.ctrlKey,
+                          sourcePaneId: pane.id,
+                        })
+                      }
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
+                        {link ? (
+                          <span className="drill-link-badge" style={{ background: link.color }}>
+                            {link.index}
+                          </span>
+                        ) : grandCount > 0 ? (
+                          <Folder size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                        ) : (
+                          <FileText size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                        )}
+                        <span className="subpage-card-title">{child.title}</span>
+                      </div>
+                      <span className="subpage-card-meta">
+                        {diagCount > 0 ? `${diagCount} diag` : ''}
+                        {diagCount > 0 && grandCount > 0 ? ' · ' : ''}
+                        {grandCount > 0 ? `${grandCount} sub` : ''}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+        </div>
+      )}
+    </section>
+  );
+};

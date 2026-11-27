@@ -1,0 +1,221 @@
+import JSZip from 'jszip';
+import { COLOR_MAP, EDGE_MAP, SHAPE_MAP, legacySubgraphRole, normalizeColor } from '../grammar/visualGrammar';
+import type {
+  EdgeKind,
+  NodeShape,
+  PageBlock,
+  PageItem,
+} from '../types/model';
+import { parseMermaidToDiagram } from './parser';
+import { serializeDiagramToMermaid, type DiagramLayoutMeta } from './serializer';
+
+export interface MarkdownExportOptions {
+  /** Emit AI- & human-readable %% @pos / %% @sg / %% @drill directives inside Mermaid blocks */
+  includeLayoutComments: boolean;
+  /** Emit Mermaid classDef & style directives */
+  includeStyles: boolean;
+}
+
+/**
+ * Replaces Diaflex inline visual lookup tokens ([[shape:rect]], [[arrow:dashed]],
+ * [[color:blue]], [[subgraph:red-dashed]]) with clean plain Markdown for external renderers.
+ */
+function expandVisualTokensForMarkdown(md: string): string {
+  return md
+    .replace(/\[\[shape:([a-z-]+)\]\]/g, (_m, id: string) => {
+      const s = SHAPE_MAP[id as NodeShape];
+      return s ? `\`${s.mermaidOpen}…${s.mermaidClose}\`` : id;
+    })
+    .replace(/\[\[arrow:([a-z-]+)\]\]/g, (_m, id: string) => {
+      const e = EDGE_MAP[id as EdgeKind];
+      return e ? `\`${e.mermaidToken}\`` : id;
+    })
+    .replace(/\[\[color:([a-z-]+)\]\]/g, (_m, id: string) => {
+      const color = normalizeColor(id);
+      return color ? `${color} (\`${COLOR_MAP[color].mermaidStroke}\`)` : id;
+    })
+    .replace(/\[\[subgraph:([a-z-]+)\]\]/g, (_m, id: string) => {
+      const legacy = legacySubgraphRole(id);
+      const dashed = legacy?.dashed ?? id.endsWith('-dashed');
+      const color = legacy?.color ?? normalizeColor(id.replace(/-dashed$/, ''));
+      return color ? `${color}${dashed ? ' dashed' : ''} (\`${COLOR_MAP[color].mermaidStroke}\`)` : id;
+    });
+}
+
+export function slugifyFilename(title: string): string {
+  return (
+    title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'untitled'
+  );
+}
+
+/**
+ * Exports a single PageItem to standard GitHub/Obsidian-compatible Markdown.
+ * Supports unlimited interleaved text and diagram blocks throughout the page.
+ */
+export function exportPageToMarkdown(
+  page: PageItem,
+  allPages: Record<string, PageItem>,
+  options: MarkdownExportOptions
+): string {
+  const sections: string[] = [`# ${page.title}`];
+
+  for (const block of page.blocks) {
+    if (block.type === 'markdown') {
+      const trimmed = expandVisualTokensForMarkdown(block.content.trim());
+      if (trimmed) sections.push(trimmed);
+    } else if (block.type === 'diagram') {
+      const mmd = serializeDiagramToMermaid(block.diagram, {
+        includeStyles: options.includeStyles,
+        includePositions: options.includeLayoutComments,
+      });
+      const parts: string[] = [];
+      if (block.title.trim()) {
+        parts.push(`<!-- diagram: ${block.title.trim()} -->`);
+      }
+      parts.push('```mermaid\n' + mmd + '\n```');
+      sections.push(parts.join('\n'));
+    }
+  }
+
+  // Append child directory links if any
+  const children = Object.values(allPages)
+    .filter((p) => p.parentId === page.id)
+    .sort((a, b) => a.order - b.order);
+
+  if (children.length > 0) {
+    const childLines = ['## Subpages', ''];
+    for (const child of children) {
+      const hasGrandchildren = Object.values(allPages).some((p) => p.parentId === child.id);
+      const slug = slugifyFilename(child.title);
+      const href = hasGrandchildren ? `./${slug}/index.md` : `./${slug}.md`;
+      childLines.push(`- [${child.title}](${href})`);
+    }
+    sections.push(childLines.join('\n'));
+  }
+
+  return sections.join('\n\n') + '\n';
+}
+
+/**
+ * Exports the entire Notion-like Page/Dir tree as a nested ZIP archive of .md files.
+ * Pages with children become folders containing `index.md` + their children.
+ * Leaf pages become `<slug>.md`.
+ */
+export async function exportWorkspaceToZip(
+  pages: Record<string, PageItem>,
+  options: MarkdownExportOptions
+): Promise<Blob> {
+  const zip = new JSZip();
+
+  const addChildren = (parentId: string | null, folder: JSZip) => {
+    const siblings = Object.values(pages)
+      .filter((p) => p.parentId === parentId)
+      .sort((a, b) => a.order - b.order);
+
+    const usedNames = new Set<string>();
+    for (const page of siblings) {
+      let base = slugifyFilename(page.title);
+      let idx = 2;
+      while (usedNames.has(base)) {
+        base = `${slugifyFilename(page.title)}-${idx++}`;
+      }
+      usedNames.add(base);
+
+      const md = exportPageToMarkdown(page, pages, options);
+      const hasChildren = Object.values(pages).some((p) => p.parentId === page.id);
+      if (hasChildren) {
+        const sub = folder.folder(base)!;
+        sub.file('index.md', md);
+        addChildren(page.id, sub);
+      } else {
+        folder.file(`${base}.md`, md);
+      }
+    }
+  };
+
+  addChildren(null, zip);
+  return zip.generateAsync({ type: 'blob' });
+}
+
+const FLOWCHART_HEADER = /^\s*(?:%%[^\n]*\n\s*)*(?:flowchart|graph)\s+(?:TD|TB|LR|BT|RL)\b/i;
+
+const blockId = () => `blk-${crypto.randomUUID().slice(0, 8)}`;
+
+/**
+ * Splits Markdown into text blocks and live diagram blocks: every ```mermaid fence that holds
+ * a flowchart becomes a diagram (optionally titled by a preceding `<!-- diagram: Title -->`).
+ * Other fences (sequence diagrams, a snippet of directives…) stay in the text as code.
+ */
+export function splitMarkdownIntoBlocks(body: string): PageBlock[] {
+  const blocks: PageBlock[] = [];
+  // Optional <!-- diagram: Title --> before, optional legacy <!-- diaflex:layout {...} --> after
+  const fenceRegex =
+    /(?:<!--\s*diagram:\s*([^\n]+?)\s*-->\s*\r?\n)?```mermaid[^\S\n]*\r?\n([\s\S]*?)```(?:\s*\r?\n<!--\s*diaflex:layout\s+(\{[\s\S]*?\})\s*-->)?/g;
+
+  let textStart = 0;
+  let diagramCount = 0;
+  let match: RegExpExecArray | null;
+  const pushText = (text: string) => {
+    const content = text.trim();
+    if (content) blocks.push({ id: blockId(), type: 'markdown', content });
+  };
+
+  while ((match = fenceRegex.exec(body)) !== null) {
+    if (!FLOWCHART_HEADER.test(match[2])) continue; // not a flowchart: leave it in the text
+
+    pushText(body.slice(textStart, match.index));
+    diagramCount++;
+    let meta: DiagramLayoutMeta | undefined;
+    if (match[3]) {
+      try {
+        meta = JSON.parse(match[3]) as DiagramLayoutMeta;
+      } catch {
+        meta = undefined;
+      }
+    }
+    const { diagram } = parseMermaidToDiagram(match[2], undefined, meta);
+    blocks.push({
+      id: blockId(),
+      type: 'diagram',
+      title: match[1]?.trim() || `Diagram ${diagramCount}`,
+      diagram,
+    });
+    textStart = fenceRegex.lastIndex;
+  }
+  pushText(body.slice(textStart));
+  return blocks;
+}
+
+/**
+ * Imports a .md or .mmd file into structured Diaflex PageBlocks: a leading `# Title` names
+ * the page, flowchart fences become diagrams, everything else stays text.
+ */
+export function importMarkdownToBlocks(
+  rawText: string,
+  fallbackTitle: string
+): { title: string; blocks: PageBlock[] } {
+  const trimmed = rawText.trim();
+
+  // A raw .mmd file: Mermaid without Markdown around it
+  if (FLOWCHART_HEADER.test(trimmed)) {
+    const { diagram } = parseMermaidToDiagram(trimmed);
+    return { title: fallbackTitle, blocks: [{ id: blockId(), type: 'diagram', title: fallbackTitle, diagram }] };
+  }
+
+  let title = fallbackTitle;
+  let body = rawText;
+  const h1Match = body.match(/^\s*#\s+(.+)\r?\n+/);
+  if (h1Match) {
+    title = h1Match[1].trim();
+    body = body.slice(h1Match[0].length);
+  }
+  // The "## Subpages" list an export appends is navigation, not content
+  body = body.replace(/\n## Subpages\n\n(?:- \[[^\]]*\]\([^)]*\)\n?)+\s*$/, '\n');
+
+  const blocks = splitMarkdownIntoBlocks(body);
+  if (blocks.length === 0) blocks.push({ id: blockId(), type: 'markdown', content: '' });
+  return { title, blocks };
+}
