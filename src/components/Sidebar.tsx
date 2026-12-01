@@ -10,6 +10,7 @@ import {
   FolderOpen,
   Moon,
   MoreHorizontal,
+  Palette,
   PanelLeftClose,
   Pin,
   Plus,
@@ -25,12 +26,15 @@ import { getEffectiveScheme, subscribeColorScheme, toggleColorScheme } from '../
 interface SidebarProps {
   onOpenCommandPalette: () => void;
   onOpenExportModal: (pageId?: string) => void;
+  /** Opens the workspace default colour key */
+  onOpenColorKey: () => void;
   onImportFiles: (parentId: string | null) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
   onOpenCommandPalette,
   onOpenExportModal,
+  onOpenColorKey,
   onImportFiles,
 }) => {
   const {
@@ -388,12 +392,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           type="button"
           className="btn btn-ghost btn-sm"
+          title="Workspace color key: what each color means in every diagram"
+          onClick={onOpenColorKey}
+        >
+          <Palette size={13} />
+          Color key
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
           title={scheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           aria-label={scheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           onClick={() => setScheme(toggleColorScheme())}
         >
           {scheme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
-          <span>{scheme === 'dark' ? 'Light' : 'Dark'}</span>
         </button>
       </div>
 

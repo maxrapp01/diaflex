@@ -1,4 +1,4 @@
-import type { ColorName, DiagramData, EdgeKind, NodeShape, PageItem } from '../types/model';
+import type { ColorKey, ColorName, DiagramData, EdgeKind, NodeShape, PageItem } from '../types/model';
 
 export interface ShapeSpec {
   id: NodeShape;
@@ -383,6 +383,59 @@ export const COLOR_MAP: Record<ColorName, ColorSpec> = Object.fromEntries(
 ) as Record<ColorName, ColorSpec>;
 
 export const COLOR_NAMES: ColorName[] = COLOR_SPECS.map((c) => c.id);
+
+/**
+ * The colour key a diagram actually uses: the workspace default, with the diagram's own
+ * entries on top. A diagram overrides one colour at a time; the rest still inherit.
+ */
+export function effectiveLegend(legend: ColorKey | undefined, workspaceKey: ColorKey | undefined): ColorKey {
+  return { ...(workspaceKey ?? {}), ...(legend ?? {}) };
+}
+
+/** Drops diagram entries that only repeat the workspace default (so they keep inheriting). */
+export function stripInheritedLegend(legend: ColorKey | undefined, workspaceKey: ColorKey | undefined): ColorKey | undefined {
+  if (!legend) return undefined;
+  const out: ColorKey = {};
+  for (const [c, meaning] of Object.entries(legend) as [ColorName, string][]) {
+    if (meaning && meaning.trim() !== (workspaceKey?.[c] ?? '').trim()) out[c] = meaning;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/** Cleans a colour key read from storage or an import: known colours, non-empty meanings. */
+export function normalizeColorKey(raw: unknown): ColorKey {
+  const out: ColorKey = {};
+  if (!raw || typeof raw !== 'object') return out;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const c = normalizeColor(k);
+    if (c && typeof v === 'string' && v.trim()) out[c] = v.trim();
+  }
+  return out;
+}
+
+/**
+ * Red, green and yellow already read as status to almost everyone (bad / good / in progress).
+ * Using them for a team or layer fights that reading, so the key editors nudge (never block).
+ */
+const STATUS_COLOR_READING: Partial<Record<ColorName, string>> = {
+  red: 'broken / risky / rejected',
+  green: 'done / healthy / allowed',
+  yellow: 'in progress / needs attention',
+};
+
+const STATUS_WORDS =
+  /\b(done|complete[d]?|finish(ed)?|healthy|ok(ay)?|good|bad|pass(es|ed|ing)?|succe(ss|ssful|eds?|eded)|live|up|down|broken|fail(s|ed|ing|ure)?|errors?|risk[sy]?|danger(ous)?|sensitive|block(s|ed|er)?|reject(s|ed)?|den(y|ied)|allow(s|ed)?|approv(e|ed|al)|warn(ing)?s?|attention|pending|wip|todo|progress|needs?|review|deprecated|legacy|unstable|stable|critical|incidents?|alerts?|outage|degraded|slow|goals?|target|planned|ready|accept(s|ed)?|goes through|unsafe|safe|secure|insecure|invalid|valid|missing|todo|blocked|stuck|late|overdue|on track|at risk|draft|shipped|released|unhealthy|ok|green|red|yellow|amber)\b/i;
+
+/**
+ * A soft hint when a status colour is given a meaning that does not read as a status
+ * (e.g. red = "Payments team"). Returns undefined when there is nothing to say.
+ */
+export function statusColorHint(color: ColorName, meaning: string | undefined): string | undefined {
+  const reading = STATUS_COLOR_READING[color];
+  const text = meaning?.trim();
+  if (!reading || !text || STATUS_WORDS.test(text)) return undefined;
+  return `Most people read ${color} as a status (${reading}). For a team, layer or category, teal, orange, blue or purple read more clearly.`;
+}
 
 /** Class names used before colours were plain colour names. Still accepted on input. */
 const LEGACY_COLOR: Record<string, ColorName> = {

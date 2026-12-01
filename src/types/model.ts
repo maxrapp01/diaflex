@@ -39,6 +39,9 @@ export type ColorName =
   | 'red'
   | 'purple';
 
+/** What colours mean: per diagram (`DiagramData.legend`) or as the workspace default. */
+export type ColorKey = Partial<Record<ColorName, string>>;
+
 export type FlowDirection = 'TD' | 'LR' | 'BT' | 'RL';
 
 export interface DiagramNode {
@@ -85,8 +88,11 @@ export interface DiagramData {
   nodes: DiagramNode[];
   edges: DiagramEdge[];
   subgraphs: DiagramSubgraph[];
-  /** Colour key: what each colour means in this diagram */
-  legend?: Partial<Record<ColorName, string>>;
+  /**
+   * Colour key: what each colour means in this diagram. Entries override the workspace
+   * default key (WorkspaceState.colorKey) one colour at a time; the rest are inherited.
+   */
+  legend?: ColorKey;
 }
 
 export interface MarkdownBlock {
@@ -162,4 +168,6 @@ export interface WorkspaceState {
   expandedPageIds: Record<string, boolean>;
   sidebarWidth: number;
   sidebarCollapsed: boolean;
+  /** Workspace default colour key, inherited by every diagram unless it overrides a colour */
+  colorKey?: ColorKey;
 }

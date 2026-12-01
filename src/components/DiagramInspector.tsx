@@ -16,6 +16,8 @@ import { ShapeMiniIcon } from './ShapeSvg';
 
 interface DiagramInspectorProps {
   diagram: DiagramData;
+  /** The colour key in effect: this diagram's entries over the workspace default */
+  legend: DiagramData['legend'];
   selection: SelectionState;
   pages: PageItem[];
   currentPageId: string;
@@ -60,6 +62,7 @@ const colorMeaning = (legend: DiagramData['legend'], color: ColorName) =>
 
 export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
   diagram,
+  legend,
   selection,
   pages,
   currentPageId,
@@ -150,9 +153,9 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
         <div className="inspector-field">
           <label className="inspector-label">
             <span>Color</span>
-            {colorMeaning(diagram.legend, node.color)}
+            {colorMeaning(legend, node.color)}
           </label>
-          <ColorSwatches value={node.color} legend={diagram.legend} onPick={(color) => patchNode({ color })} />
+          <ColorSwatches value={node.color} legend={legend} onPick={(color) => patchNode({ color })} />
         </div>
 
         <div className="inspector-field">
@@ -283,7 +286,7 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
         </div>
         <div className="inspector-field">
           <label className="inspector-label">Color (all selected)</label>
-          <ColorSwatches legend={diagram.legend} onPick={(color) => batchPatch({ color })} />
+          <ColorSwatches legend={legend} onPick={(color) => batchPatch({ color })} />
         </div>
         <div className="inspector-field">
           <label className="inspector-label">Shape (all selected)</label>
@@ -478,9 +481,9 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
         <div className="inspector-field">
           <label className="inspector-label">
             <span>Color</span>
-            {colorMeaning(diagram.legend, sg.color)}
+            {colorMeaning(legend, sg.color)}
           </label>
-          <ColorSwatches value={sg.color} legend={diagram.legend} onPick={(color) => patchSg({ color })} />
+          <ColorSwatches value={sg.color} legend={legend} onPick={(color) => patchSg({ color })} />
           <label className="inspector-check" title="Dashed = a looser grouping (outside your control, optional, planned)">
             <input
               type="checkbox"

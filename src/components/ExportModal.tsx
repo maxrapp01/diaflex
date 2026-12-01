@@ -101,8 +101,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     return exportPageToMarkdown(page, state.pages, {
       includeLayoutComments,
       includeStyles,
+      colorKey: state.colorKey,
     });
-  }, [page, state.pages, includeLayoutComments, includeStyles]);
+  }, [page, state.pages, state.colorKey, includeLayoutComments, includeStyles]);
 
   const handleCopy = async () => {
     try {
@@ -125,6 +126,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       const blob = await exportWorkspaceToZip(state.pages, {
         includeLayoutComments,
         includeStyles,
+        colorKey: state.colorKey,
       });
       downloadBlob(blob, 'diaflex-workspace.zip');
     } finally {

@@ -1,10 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createSeedWorkspace } from '../data/seedWorkspace';
-import { normalizePages } from '../grammar/visualGrammar';
+import { normalizeColorKey, normalizePages, stripInheritedLegend } from '../grammar/visualGrammar';
 import { splitMarkdownIntoBlocks } from '../mermaid/markdown';
 import { rewriteWikiLinks } from '../utils/pageLinks';
 import { buildSubgraphChildDiagram, collapseSubgraphToNode, resolveDrillTargets } from './drilldown';
 import type {
+  ColorKey,
+  ColorName,
   DiagramBlock,
   DiagramData,
   DiagramEdge,
@@ -260,6 +262,8 @@ function loadInitialState(): WorkspaceState {
           expandedPageIds: parsed.expandedPageIds ?? {},
           sidebarWidth: parsed.sidebarWidth ?? 232,
           sidebarCollapsed: parsed.sidebarCollapsed ?? false,
+          // Saved before the workspace key existed: start from the built-in default
+          colorKey: 'colorKey' in parsed ? normalizeColorKey(parsed.colorKey) : seed.colorKey,
         };
       }
     }
@@ -328,6 +332,9 @@ export interface WorkspaceContextValue {
   /** Id of a block that was just added and should open ready to type in */
   autoEditBlockId: string | null;
   clearAutoEdit: () => void;
+  // Workspace default colour key (every diagram inherits it unless it overrides a colour)
+  setColorKeyEntry: (color: ColorName, meaning: string) => void;
+  setColorKey: (key: ColorKey) => void;
   // Workspace utilities
   importPage: (parentId: string | null, title: string, blocks: PageBlock[]) => void;
   replaceWorkspace: (next: WorkspaceState) => void;
@@ -461,7 +468,13 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setState((prev) => {
         const siblings = Object.values(prev.pages).filter((p) => p.parentId === parentId);
         const maxOrder = siblings.reduce((m, p) => Math.max(m, p.order), -1);
-        const page: PageItem = { id, title, parentId, order: maxOrder + 1, blocks, createdAt: now, updatedAt: now };
+        // Imported diagrams carry the workspace key in their code; keep only the real overrides
+        const ownBlocks = blocks.map((b) =>
+          b.type === 'diagram' && b.diagram.legend
+            ? { ...b, diagram: { ...b.diagram, legend: stripInheritedLegend(b.diagram.legend, prev.colorKey) } }
+            : b
+        );
+        const page: PageItem = { id, title, parentId, order: maxOrder + 1, blocks: ownBlocks, createdAt: now, updatedAt: now };
         recordUndoSnapshot(prev.pages);
         return navigateTo({ ...prev, pages: { ...prev.pages, [id]: page } }, id, nav);
       });
@@ -697,7 +710,16 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       recordUndoSnapshot(prev.pages);
       const replacement: PageBlock[] = parts.map((b) =>
-        b.type === 'diagram' ? { ...b, diagram: resolveDrillTargets(b.diagram, prev.pages, pageId).diagram } : b
+        b.type === 'diagram'
+          ? {
+              ...b,
+              diagram: {
+                ...resolveDrillTargets(b.diagram, prev.pages, pageId).diagram,
+                // Pasted code carries the workspace key too; keep only the real overrides
+                legend: stripInheritedLegend(b.diagram.legend, prev.colorKey),
+              },
+            }
+          : b
       );
       return {
         ...prev,
@@ -1115,9 +1137,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [createPage]
   );
 
+  const setColorKeyEntry = useCallback((color: ColorName, meaning: string) => {
+    setState((prev) => {
+      const next: ColorKey = { ...prev.colorKey };
+      const text = meaning.trim();
+      if (text) next[color] = text;
+      else delete next[color];
+      return { ...prev, colorKey: next };
+    });
+  }, []);
+
+  const setColorKey = useCallback((key: ColorKey) => {
+    setState((prev) => ({ ...prev, colorKey: normalizeColorKey(key) }));
+  }, []);
+
   const replaceWorkspace = useCallback((next: WorkspaceState) => {
     undoRef.current = { past: [], future: [] };
-    setState({ ...next, pages: normalizePages(next.pages) });
+    setState({ ...next, pages: normalizePages(next.pages), colorKey: normalizeColorKey(next.colorKey) });
   }, []);
 
   const resetToSeed = useCallback(() => {
@@ -1185,6 +1221,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       createAndLinkDrillDown,
       autoEditBlockId,
       clearAutoEdit,
+      setColorKeyEntry,
+      setColorKey,
       importPage,
       replaceWorkspace,
       resetToSeed,
@@ -1234,6 +1272,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       createAndLinkDrillDown,
       autoEditBlockId,
       clearAutoEdit,
+      setColorKeyEntry,
+      setColorKey,
       importPage,
       replaceWorkspace,
       resetToSeed,

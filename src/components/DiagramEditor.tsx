@@ -20,7 +20,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import { SHAPE_MAP } from '../grammar/visualGrammar';
+import { SHAPE_MAP, effectiveLegend, stripInheritedLegend } from '../grammar/visualGrammar';
 import { autoLayoutDiagram } from '../mermaid/layout';
 import { resolveDrillTargets } from '../store/drilldown';
 import { useWorkspace } from '../store/workspaceStore';
@@ -71,6 +71,10 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
   } = useWorkspace();
 
   const [selection, setSelection] = useState<SelectionState>({ kind: 'none' });
+  const legend = useMemo(
+    () => effectiveLegend(block.diagram.legend, state.colorKey),
+    [block.diagram.legend, state.colorKey]
+  );
   const [snapToGrid, setSnapToGrid] = useState(true);
   const [marqueeMode, setMarqueeMode] = useState(false);
   const [showCode, setShowCode] = useState(false);
@@ -489,7 +493,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
             className={`icon-btn${showLegend ? ' active' : ''}`}
             title={
               editMode
-                ? 'Color key: say what each color means in this diagram'
+                ? 'Color key: what each color means here (inherits the workspace key; type to override)'
                 : 'Show / hide the color key'
             }
             onClick={() => setShowLegend((v) => !v)}
@@ -565,6 +569,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
           marqueeMode={marqueeMode}
           showMinimap={showMinimap}
           showLegend={showLegend}
+          colorKey={state.colorKey}
           focused={focused}
           fitTrigger={fitTrigger}
           zoomControl={zoomControl}
@@ -577,6 +582,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
         {editMode && (
           <DiagramInspector
             diagram={block.diagram}
+            legend={legend}
             selection={selection}
             pages={pageList}
             currentPageId={pageId}
@@ -596,9 +602,12 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
       {showCode && (
         <MermaidCodeDrawer
           diagram={block.diagram}
+          colorKey={state.colorKey}
           onApply={(next) => {
+            // The code shows inherited @legend lines too; keep only real overrides
+            const own = { ...next, legend: stripInheritedLegend(next.legend, state.colorKey) };
             // `%% @drill node Page Title` is allowed: turn titles into page ids here
-            const { diagram: resolved, unresolved } = resolveDrillTargets(next, state.pages, pageId);
+            const { diagram: resolved, unresolved } = resolveDrillTargets(own, state.pages, pageId);
             handleChange(() => resolved, true);
             return unresolved.map((ref) => `@drill: no page called "${ref}"`);
           }}

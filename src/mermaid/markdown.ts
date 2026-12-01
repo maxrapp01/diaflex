@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { COLOR_MAP, EDGE_MAP, SHAPE_MAP, legacySubgraphRole, normalizeColor } from '../grammar/visualGrammar';
 import type {
+  ColorKey,
   EdgeKind,
   NodeShape,
   PageBlock,
@@ -14,6 +15,8 @@ export interface MarkdownExportOptions {
   includeLayoutComments: boolean;
   /** Emit Mermaid classDef & style directives */
   includeStyles: boolean;
+  /** Workspace default colour key, written into each diagram as @legend lines */
+  colorKey?: ColorKey;
 }
 
 /**
@@ -70,6 +73,7 @@ export function exportPageToMarkdown(
       const mmd = serializeDiagramToMermaid(block.diagram, {
         includeStyles: options.includeStyles,
         includePositions: options.includeLayoutComments,
+        colorKey: options.colorKey,
       });
       const parts: string[] = [];
       if (block.title.trim()) {

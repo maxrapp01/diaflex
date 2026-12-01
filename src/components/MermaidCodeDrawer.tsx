@@ -2,19 +2,22 @@ import React, { useEffect, useState } from 'react';
 import { Check, Copy, Play } from 'lucide-react';
 import { parseMermaidToDiagram } from '../mermaid/parser';
 import { serializeDiagramToMermaid } from '../mermaid/serializer';
-import type { DiagramData } from '../types/model';
+import type { ColorKey, DiagramData } from '../types/model';
 
 interface MermaidCodeDrawerProps {
   diagram: DiagramData;
+  /** Workspace default colour key, written into the code for the colours this diagram uses */
+  colorKey?: ColorKey;
   /** Applies the parsed diagram; returns any extra warnings to show */
   onApply: (next: DiagramData) => string[] | void;
 }
 
-export const MermaidCodeDrawer: React.FC<MermaidCodeDrawerProps> = ({ diagram, onApply }) => {
+export const MermaidCodeDrawer: React.FC<MermaidCodeDrawerProps> = ({ diagram, colorKey, onApply }) => {
   const [showPositions, setShowPositions] = useState(true);
   const generated = serializeDiagramToMermaid(diagram, {
     includeStyles: true,
     includePositions: showPositions,
+    colorKey,
   });
   const [draft, setDraft] = useState(generated);
   const [dirty, setDirty] = useState(false);

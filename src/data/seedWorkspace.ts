@@ -287,7 +287,7 @@ In text, \`[[Page Title]]\` links to a page. If the page does not exist yet the 
           id: 'blk-colors-intro',
           type: 'markdown',
           content:
-'Colors have plain names and **no built-in meaning**. The shape already says what kind of thing a node is, so color is free to answer one *other* question. Pick that question per diagram and write the answer in the color key (palette icon on the diagram toolbar).\n\n> If a color always shows up with the same shape (every database teal, every decision yellow) it is repeating the shape. Drop it, or pick a different question.',
+'Colors have plain names and **no built-in meaning**. The shape already says what kind of thing a node is, so color is free to answer one *other* question. Write the answer in the color key (palette icon on the diagram toolbar).\n\n**The workspace has a default key** (*Color key* at the bottom of the sidebar) that every diagram inherits, so blue means the same thing from page to page. A diagram can override any single color in its own key when it needs a different question; the rest keep the workspace meaning. Red, green and yellow already read as status to most people, so prefer teal, orange, blue and purple for teams, layers and categories.\n\n> If a color always shows up with the same shape (every database teal, every decision yellow) it is repeating the shape. Drop it, or pick a different question.',
         },
         {
           id: 'blk-colors-nodes-diag',
@@ -295,7 +295,6 @@ In text, \`[[Page Title]]\` links to a page. If the page does not exist yet the 
           title: 'Color = who owns it (see the key)',
           diagram: {
             direction: 'LR',
-            legend: { blue: 'Orders team', teal: 'Platform team', orange: 'Data team', purple: 'Third-party' },
             subgraphs: [
               { id: 'sg_same_shape', title: 'Same shape, four colors: four databases, four owners', color: 'gray', x: 20, y: 20, width: 690, height: 136 },
               { id: 'sg_same_color', title: 'Same color, four shapes: one owner, four kinds of thing', color: 'gray', x: 20, y: 176, width: 690, height: 126 },
@@ -405,12 +404,11 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
           title: 'L1 — System Topology',
           diagram: {
             direction: 'LR',
-            legend: { blue: 'Orders team', orange: 'Platform team', teal: 'Data team' },
             subgraphs: [
               {
                 id: 'sg_edge',
                 title: 'Edge / DMZ',
-                color: 'orange',
+                color: 'teal',
                 x: 214,
                 y: 52,
                 width: 224,
@@ -428,7 +426,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
               {
                 id: 'sg_data',
                 title: 'Data Layer',
-                color: 'teal',
+                color: 'orange',
                 x: 758,
                 y: 36,
                 width: 214,
@@ -451,7 +449,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
                 id: 'api_gw',
                 label: 'API Gateway',
                 shape: 'subroutine',
-                color: 'orange',
+                color: 'teal',
                 x: 238,
                 y: 134,
                 width: 176,
@@ -486,7 +484,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
                 id: 'pg_db',
                 label: 'Orders DB',
                 shape: 'cylinder',
-                color: 'teal',
+                color: 'orange',
                 x: 790,
                 y: 88,
                 width: 150,
@@ -497,7 +495,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
                 id: 'event_bus',
                 label: 'Order\nEvents',
                 shape: 'circle',
-                color: 'teal',
+                color: 'orange',
                 x: 816,
                 y: 202,
                 width: 96,
@@ -723,5 +721,6 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
     },
     sidebarWidth: 256,
     sidebarCollapsed: false,
+    colorKey: { blue: 'Orders team', teal: 'Platform team', orange: 'Data team', purple: 'Third-party' },
   };
 }

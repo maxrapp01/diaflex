@@ -1,5 +1,5 @@
 import { COLOR_MAP, COLOR_NAMES, EDGE_MAP, SHAPE_MAP } from '../grammar/visualGrammar';
-import type { ColorName, DiagramData, DiagramNode, DiagramSubgraph } from '../types/model';
+import type { ColorKey, ColorName, DiagramData, DiagramNode, DiagramSubgraph } from '../types/model';
 
 function sanitizeId(raw: string): string {
   const cleaned = raw.replace(/[^a-zA-Z0-9_]/g, '_');
@@ -32,6 +32,11 @@ export interface SerializeOptions {
    * Ignored by GitHub/Obsidian/Mermaid renderers, read & writable by Diaflex and AI agents.
    */
   includePositions?: boolean;
+  /**
+   * Workspace default colour key. Its meanings for colours this diagram uses are written as
+   * @legend lines too, so copied or exported code keeps its key outside the workspace.
+   */
+  colorKey?: ColorKey;
 }
 
 /**
@@ -137,9 +142,15 @@ export function serializeDiagramToMermaid(
   }
 
   // Colour key: what each colour means in this diagram (comments, so any renderer ignores them)
+  const usedColors = new Set<ColorName>([
+    ...diagram.nodes.map((n) => n.color),
+    ...diagram.subgraphs.map((s) => s.color),
+  ]);
   const legendLines: string[] = [];
   for (const color of COLOR_NAMES) {
-    const meaning = diagram.legend?.[color]?.replace(/\s+/g, ' ').trim();
+    const own = diagram.legend?.[color];
+    const inherited = usedColors.has(color) ? options.colorKey?.[color] : undefined;
+    const meaning = (own || inherited)?.replace(/\s+/g, ' ').trim();
     if (meaning) legendLines.push(`  %% @legend ${color} ${meaning}`);
   }
   if (legendLines.length > 0) {

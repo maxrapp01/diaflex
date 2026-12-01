@@ -9,9 +9,18 @@ import {
   ArrowDownRight,
   Group,
   Trash2,
+  TriangleAlert,
 } from 'lucide-react';
-import { COLOR_MAP, COLOR_NAMES, EDGE_MAP, SHAPE_MAP, subgraphStyle } from '../grammar/visualGrammar';
+import {
+  COLOR_MAP,
+  COLOR_NAMES,
+  EDGE_MAP,
+  SHAPE_MAP,
+  statusColorHint,
+  subgraphStyle,
+} from '../grammar/visualGrammar';
 import type {
+  ColorKey,
   ColorName,
   DiagramData,
   DiagramEdge,
@@ -40,6 +49,8 @@ interface DiagramCanvasProps {
   marqueeMode: boolean;
   showMinimap: boolean;
   showLegend: boolean;
+  /** Workspace default colour key; the diagram's own legend overrides it per colour */
+  colorKey?: ColorKey;
   focused: boolean;
   fitTrigger: number;
   zoomControl?: { dir: 'in' | 'out'; seq: number };
@@ -121,23 +132,38 @@ function findDeepestSubgraphAt(
   return containing[0].id;
 }
 
+/**
+ * One row of the colour key. `meaning` is this diagram's own entry; `inherited` is the
+ * workspace default it falls back to. Clearing a diagram entry goes back to inheriting.
+ */
 const LegendEntry: React.FC<{
   color: ColorName;
   meaning: string;
+  inherited: string;
   editable: boolean;
   onCommit: (meaning: string) => void;
-}> = ({ color, meaning, editable, onCommit }) => {
+}> = ({ color, meaning, inherited, editable, onCommit }) => {
   const [draft, setDraft] = useState(meaning);
   useEffect(() => setDraft(meaning), [meaning]);
   const spec = COLOR_MAP[color];
+  const shown = (editable ? draft.trim() : meaning) || inherited;
+  const fromWorkspace = !(editable ? draft.trim() : meaning) && Boolean(inherited);
+  const hint = statusColorHint(color, shown);
+  const title = editable
+    ? fromWorkspace
+      ? `${color}: "${inherited}" (workspace default). Type to override it in this diagram only.`
+      : inherited
+        ? `${color} in this diagram only. Clear it to go back to the workspace default ("${inherited}").`
+        : `What does ${color} mean in this diagram?`
+    : `${color}: ${shown}${fromWorkspace ? ' (workspace default)' : ''}`;
   return (
-    <div className="canvas-legend-row" title={editable ? `What does ${color} mean in this diagram?` : `${color}: ${meaning}`}>
+    <div className={`canvas-legend-row${fromWorkspace ? ' inherited' : ''}`} title={title}>
       <span className="canvas-legend-dot" style={{ background: spec.fill, borderColor: spec.stroke }} />
       {editable ? (
         <input
           className="canvas-legend-input"
           value={draft}
-          placeholder={`${color} means…`}
+          placeholder={inherited || `${color} means…`}
           aria-label={`Meaning of ${color}`}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => {
@@ -153,7 +179,17 @@ const LegendEntry: React.FC<{
           }}
         />
       ) : (
-        <span>{meaning}</span>
+        <span className="canvas-legend-text">{shown}</span>
+      )}
+      {editable && hint && (
+        <span className="canvas-legend-hint" title={hint} aria-label={hint}>
+          <TriangleAlert size={11} />
+        </span>
+      )}
+      {editable && !fromWorkspace && inherited && (
+        <span className="canvas-legend-tag" title="Overrides the workspace default for this diagram">
+          override
+        </span>
       )}
     </div>
   );
@@ -171,6 +207,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
   marqueeMode,
   showMinimap,
   showLegend,
+  colorKey,
   focused,
   fitTrigger,
   zoomControl,
@@ -917,16 +954,21 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
     onSelect({ kind: 'none' });
   };
 
-  // Colour key rows. Reading: colours the diagram uses and explains. Editing: every colour it
-  // uses (so a meaning can be filled in) plus any explained one (so it can be cleared).
+  // Colour key rows. A meaning comes from this diagram's key, else the workspace default.
+  // Reading: colours the diagram uses and that have a meaning. Editing: every colour it uses
+  // (so a meaning can be filled in or overridden) plus any of its own entries (so they can
+  // be cleared).
   const legendColors = useMemo(() => {
     const used = new Set<ColorName>();
     for (const n of diagram.nodes) used.add(n.color);
     for (const s of diagram.subgraphs) used.add(s.color);
+    const explained = (c: ColorName) => Boolean(diagram.legend?.[c] || colorKey?.[c]);
     return COLOR_NAMES.filter((c) =>
-      editable ? Boolean(diagram.legend?.[c]) || (used.has(c) && c !== 'gray') : Boolean(diagram.legend?.[c]) && used.has(c)
+      editable
+        ? Boolean(diagram.legend?.[c]) || (used.has(c) && (c !== 'gray' || explained(c)))
+        : explained(c) && used.has(c)
     );
-  }, [diagram.nodes, diagram.subgraphs, diagram.legend, editable]);
+  }, [diagram.nodes, diagram.subgraphs, diagram.legend, colorKey, editable]);
 
   // Minimap bounds
   const minimapBounds = useMemo(() => {
@@ -1660,6 +1702,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
               key={color}
               color={color}
               meaning={diagram.legend?.[color] ?? ''}
+              inherited={colorKey?.[color] ?? ''}
               editable={editable}
               onCommit={(meaning) =>
                 onChange((prev) => {

@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { ColorKeyModal } from './components/ColorKeyModal';
 import { CommandPalette } from './components/CommandPalette';
 import { DiagramLightbox } from './components/DiagramLightbox';
 import { ExportModal } from './components/ExportModal';
@@ -21,6 +22,7 @@ const DiaflexShell: React.FC = () => {
   } = useWorkspace();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [exportState, setExportState] = useState<{ open: boolean; pageId?: string }>({ open: false });
+  const [colorKeyOpen, setColorKeyOpen] = useState(false);
   const importTargetParentRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -102,6 +104,7 @@ const DiaflexShell: React.FC = () => {
       <Sidebar
         onOpenCommandPalette={() => setCmdOpen(true)}
         onOpenExportModal={(pageId) => setExportState({ open: true, pageId })}
+        onOpenColorKey={() => setColorKeyOpen(true)}
         onImportFiles={(parentId) => triggerImport(parentId)}
       />
 
@@ -125,6 +128,8 @@ const DiaflexShell: React.FC = () => {
         onClose={() => setExportState({ open: false })}
         onTriggerImport={() => triggerImport(null)}
       />
+
+      <ColorKeyModal open={colorKeyOpen} onClose={() => setColorKeyOpen(false)} />
 
       <input
         ref={fileInputRef}
