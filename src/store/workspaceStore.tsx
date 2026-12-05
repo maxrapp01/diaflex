@@ -31,6 +31,7 @@ import type {
   SketchData,
   WorkspaceState,
 } from '../types/model';
+import { MAIN_SKETCH_TAB_ID, newSketchTabId, withSketchTabData } from '../utils/sketchTabs';
 
 const STORAGE_KEY = 'diaflex.workspace.v3';
 const AUTO_ZOOM_KEY = 'diaflex.auto-zoom.v1';
@@ -354,7 +355,16 @@ export interface WorkspaceContextValue {
   updateDiagramBlockMeta: (pageId: string, blockId: string, patch: Partial<Pick<DiagramBlock, 'title' | 'height'>>) => void;
   updateDiagramData: (pageId: string, blockId: string, updater: (prev: DiagramData) => DiagramData, recordHistory?: boolean) => void;
   updateSketchBlockMeta: (pageId: string, blockId: string, patch: Partial<Pick<SketchBlock, 'title' | 'height'>>) => void;
-  updateSketchData: (pageId: string, blockId: string, sketch: SketchData, recordHistory?: boolean) => void;
+  /** Replaces the drawing of one tab of a sketch block (the main tab when tabId is omitted) */
+  updateSketchData: (pageId: string, blockId: string, sketch: SketchData, recordHistory?: boolean, tabId?: string) => void;
+  /** Which tab each sketch block is showing (blockId -> tabId); not persisted */
+  activeSketchTabs: Record<string, string>;
+  setActiveSketchTab: (blockId: string, tabId: string) => void;
+  /** Adds a tab to a sketch block, makes it the visible one, and returns its id */
+  addSketchTab: (pageId: string, blockId: string, opts?: { title?: string; sketch?: SketchData }) => string;
+  renameSketchTab: (pageId: string, blockId: string, tabId: string, title: string) => void;
+  /** Deletes a tab. Deleting the main tab promotes the next tab to main. */
+  deleteSketchTab: (pageId: string, blockId: string, tabId: string) => void;
   deleteBlock: (pageId: string, blockId: string) => void;
   moveBlock: (pageId: string, blockId: string, direction: 'up' | 'down') => void;
   // Global Undo / Redo (works anywhere with Cmd+Z / Cmd+Shift+Z)
@@ -459,6 +469,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   });
   const [armedCanvasId, setArmedCanvasId] = useState<string | null>(null);
+  const [activeSketchTabs, setActiveSketchTabs] = useState<Record<string, string>>({});
+  const setActiveSketchTab = useCallback((blockId: string, tabId: string) => {
+    setActiveSketchTabs((prev) => (prev[blockId] === tabId ? prev : { ...prev, [blockId]: tabId }));
+  }, []);
   const [hoveredLinkPageId, setHoveredLinkPageId] = useState<string | null>(null);
   const [autoEditBlockId, setAutoEditBlockId] = useState<string | null>(null);
   const clearAutoEdit = useCallback(() => setAutoEditBlockId(null), []);
@@ -1066,7 +1080,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [recordUndoSnapshot]);
 
   const commitMarkdownBlock = useCallback((pageId: string, blockId: string) => {
-    const sketchBlocksToHydrate: Array<{ id: string; sketch: SketchData }> = [];
+    const sketchBlocksToHydrate: Array<{ id: string; sketch: SketchData; tabs?: SketchBlock['tabs'] }> = [];
 
     setState((prev) => {
       const page = prev.pages[pageId];
@@ -1098,8 +1112,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             },
           };
         }
-        if (b.type === 'sketch' && b.sketch.elements.length > 0) {
-          sketchBlocksToHydrate.push({ id: b.id, sketch: b.sketch });
+        if (b.type === 'sketch' && (b.sketch.elements.length > 0 || (b.tabs?.length ?? 0) > 0)) {
+          sketchBlocksToHydrate.push({ id: b.id, sketch: b.sketch, tabs: b.tabs });
         }
         return b;
       });
@@ -1118,7 +1132,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     if (sketchBlocksToHydrate.length > 0) {
       void hydrateParsedSketchBlocks(
-        sketchBlocksToHydrate.map((s) => ({ id: s.id, type: 'sketch', title: '', sketch: s.sketch }))
+        sketchBlocksToHydrate.map((s) => ({ id: s.id, type: 'sketch', title: '', sketch: s.sketch, tabs: s.tabs }))
       ).then((hydrated) => {
         const byId = new Map(flattenLeafBlocks(hydrated).map((b) => [b.id, b]));
         setState((prev) => {
@@ -1132,7 +1146,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
                 ...page,
                 blocks: mapLeafBlocks(page.blocks, (b) => {
                   const h = byId.get(b.id);
-                  return b.type === 'sketch' && h && h.type === 'sketch' ? { ...b, sketch: h.sketch } : b;
+                  return b.type === 'sketch' && h && h.type === 'sketch'
+                    ? { ...b, sketch: h.sketch, ...(h.tabs ? { tabs: h.tabs } : {}) }
+                    : b;
                 }),
               },
             },
@@ -1233,7 +1249,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const updateSketchData = useCallback(
-    (pageId: string, blockId: string, sketch: SketchData, recordHistory = true) => {
+    (pageId: string, blockId: string, sketch: SketchData, recordHistory = true, tabId?: string) => {
       setState((prev) => {
         const page = prev.pages[pageId];
         if (!page) return prev;
@@ -1252,7 +1268,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               ...page,
               updatedAt: Date.now(),
               blocks: mapLeafBlocks(page.blocks, (b) =>
-                b.id === blockId && b.type === 'sketch' ? { ...b, sketch } : b
+                b.id === blockId && b.type === 'sketch' ? withSketchTabData(b, tabId, sketch) : b
               ),
             },
           },
@@ -1260,6 +1276,76 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       });
     },
     [recordUndoSnapshot]
+  );
+
+  /** Applies `fn` to one sketch block on a page, recording an undo snapshot */
+  const mutateSketchBlock = useCallback(
+    (pageId: string, blockId: string, fn: (b: SketchBlock) => SketchBlock) => {
+      setState((prev) => {
+        const page = prev.pages[pageId];
+        if (!page) return prev;
+        const block = findBlockById(page.blocks, blockId);
+        if (!block || block.type !== 'sketch') return prev;
+        recordUndoSnapshot(prev.pages);
+        return {
+          ...prev,
+          pages: {
+            ...prev.pages,
+            [pageId]: {
+              ...page,
+              updatedAt: Date.now(),
+              blocks: mapLeafBlocks(page.blocks, (b) => (b.id === blockId && b.type === 'sketch' ? fn(b) : b)),
+            },
+          },
+        };
+      });
+    },
+    [recordUndoSnapshot]
+  );
+
+  const addSketchTab = useCallback(
+    (pageId: string, blockId: string, opts?: { title?: string; sketch?: SketchData }) => {
+      const id = newSketchTabId();
+      mutateSketchBlock(pageId, blockId, (b) => {
+        const title = opts?.title?.trim() || `Tab ${(b.tabs?.length ?? 0) + 2}`;
+        return { ...b, tabs: [...(b.tabs ?? []), { id, title, sketch: opts?.sketch ?? { elements: [] } }] };
+      });
+      setActiveSketchTab(blockId, id);
+      return id;
+    },
+    [mutateSketchBlock, setActiveSketchTab]
+  );
+
+  const renameSketchTab = useCallback(
+    (pageId: string, blockId: string, tabId: string, title: string) => {
+      const clean = title.trim();
+      if (!clean) return;
+      mutateSketchBlock(pageId, blockId, (b) =>
+        tabId === MAIN_SKETCH_TAB_ID
+          ? { ...b, mainTabTitle: clean }
+          : { ...b, tabs: (b.tabs ?? []).map((t) => (t.id === tabId ? { ...t, title: clean } : t)) }
+      );
+    },
+    [mutateSketchBlock]
+  );
+
+  const deleteSketchTab = useCallback(
+    (pageId: string, blockId: string, tabId: string) => {
+      mutateSketchBlock(pageId, blockId, (b) => {
+        const rest = b.tabs ?? [];
+        if (tabId !== MAIN_SKETCH_TAB_ID) {
+          return { ...b, tabs: rest.filter((t) => t.id !== tabId) };
+        }
+        if (rest.length === 0) return b; // a sketch always keeps one drawing
+        const [next, ...others] = rest;
+        return { ...b, sketch: next.sketch, mainTabTitle: next.title, tabs: others };
+      });
+      setActiveSketchTabs((prev) => {
+        if (prev[blockId] !== tabId && tabId !== MAIN_SKETCH_TAB_ID) return prev;
+        return { ...prev, [blockId]: MAIN_SKETCH_TAB_ID };
+      });
+    },
+    [mutateSketchBlock]
   );
 
   const canUndo = useCallback(() => undoRef.current.past.length > 0, []);
@@ -1720,6 +1806,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       updateDiagramData,
       updateSketchBlockMeta,
       updateSketchData,
+      activeSketchTabs,
+      setActiveSketchTab,
+      addSketchTab,
+      renameSketchTab,
+      deleteSketchTab,
       deleteBlock,
       moveBlock,
       canUndo,
@@ -1787,6 +1878,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       updateDiagramData,
       updateSketchBlockMeta,
       updateSketchData,
+      activeSketchTabs,
+      setActiveSketchTab,
+      addSketchTab,
+      renameSketchTab,
+      deleteSketchTab,
       deleteBlock,
       moveBlock,
       canUndo,

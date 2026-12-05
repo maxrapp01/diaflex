@@ -11,7 +11,7 @@
  *   pnpm diaflex pages
  *   pnpm diaflex page [pageIdOrTitle]
  *   pnpm diaflex markdown [pageIdOrTitle]
- *   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--pdf-page <N>] [--theme light|dark]
+ *   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--theme light|dark]
  *   pnpm diaflex cmd <action> [jsonArgs]
  */
 
@@ -138,7 +138,7 @@ Commands:
   pnpm diaflex pages
   pnpm diaflex page [pageIdOrTitle]
   pnpm diaflex markdown [pageIdOrTitle]
-  pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--pdf-page <N>] [--theme light|dark]
+  pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--theme light|dark]
   pnpm diaflex screenshot [outPath] [--pane active|<paneId|pageTitle>] [--no-sidebar]
   pnpm diaflex cmd <action> [jsonArgs]   (or pipe JSON args on stdin)`);
     return;
@@ -166,6 +166,7 @@ Commands:
     const args = {
       ...(flags.page ? { pageRef: flags.page } : {}),
       ...(flags.block ? { blockId: flags.block } : {}),
+      ...(flags.tab ? { tab: String(flags.tab) } : {}),
       ...(Number.isFinite(pdfPageNum) ? { pdfPage: pdfPageNum } : {}),
       ...(flags.theme === 'light' || flags.theme === 'dark' ? { theme: flags.theme } : {}),
     };
@@ -182,6 +183,7 @@ Commands:
             path: absOut,
             pageId: out.result.pageId,
             blockId: out.result.blockId,
+            ...(out.result.tabId ? { tabId: out.result.tabId } : {}),
             blockType: out.result.blockType,
             title: out.result.title,
             width: out.result.width,

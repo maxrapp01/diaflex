@@ -2615,3 +2615,126 @@ kbd {
   background: light-dark(rgba(239, 68, 68, 0.1), rgba(239, 68, 68, 0.18));
   flex-shrink: 0;
 }
+
+/* Sketch tabs: follow-up drawings kept inside one sketch block */
+.sketch-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 4px 8px 0;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.sketch-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  padding: 5px 8px 6px 12px;
+  margin-bottom: -1px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 7px 7px 0 0;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s;
+}
+
+.sketch-tab:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.sketch-tab.active {
+  background: var(--bg-pane);
+  color: var(--text-primary);
+  font-weight: 600;
+  border-color: var(--border-subtle);
+}
+
+.sketch-tab.active::before {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  top: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.sketch-tab:focus-visible {
+  outline: 2px solid var(--border-accent);
+  outline-offset: -2px;
+}
+
+.sketch-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sketch-tab-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s, background 0.12s;
+}
+
+.sketch-tab:hover .sketch-tab-close,
+.sketch-tab.active .sketch-tab-close {
+  opacity: 1;
+}
+
+.sketch-tab-close:hover {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.sketch-tab-rename {
+  width: 140px;
+  margin-bottom: 3px;
+  padding: 3px 8px;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: var(--bg-pane);
+  border: 1px solid var(--border-accent);
+  border-radius: 6px;
+  outline: none;
+}
+
+.sketch-tab-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0 0 3px 4px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.sketch-tab-add:hover {
+  background: var(--bg-hover);
+  color: var(--accent);
+}

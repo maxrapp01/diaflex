@@ -123,9 +123,20 @@ pnpm diaflex cmd patchSketch <<'JSON'
 JSON
 ```
 
+#### Sketch tabs (follow-up drawings inside one sketch)
+A sketch block can hold several drawings as tabs: the main drawing plus follow-ups (e.g. a "Matmul" side explainer next to an "Overview"). Prefer a new tab over cramming a follow-up into the main canvas or adding another block when the user asks a follow-up about a drawing they are looking at. Pass `"tab": "<title or id>"` to `upsertSketch` / `patchSketch` / `addImageToSketch`: an unknown tab title creates that tab, and drawing into a tab makes it the visible one. The main tab's id is `main`.
+```bash
+pnpm diaflex cmd upsertSketch '{"pageRef":"Topic","blockId":"blk-...","tab":"Matmul","elements":[...]}'
+pnpm diaflex cmd setSketchTab '{"pageRef":"Topic","blockId":"blk-...","tab":"Overview"}'
+pnpm diaflex cmd renameSketchTab '{"pageRef":"Topic","blockId":"blk-...","tab":"main","title":"Overview"}'
+pnpm diaflex cmd deleteSketchTab '{"pageRef":"Topic","blockId":"blk-...","tab":"Matmul"}'
+pnpm diaflex render /tmp/tab.png --page "Topic" --block blk-... --tab Matmul
+```
+`render` without `--tab` renders the tab the user is looking at. `pnpm diaflex page` lists every tab with its compact source; `context` reports `activeTab`. In Markdown, tabs are extra ```excalidraw fences right after the main one, each preceded by `<!-- sketch-tab: Title -->` (and `<!-- sketch-main-tab: Title -->` names the main tab). In the UI: `+` in the sketch toolbar adds a tab, double-click a tab to rename, `[` / `]` switch tabs, `×` deletes (Cmd+Z undoes).
+
 #### Other available live actions
-- `upsertSketch`: `{ "pageRef": "...", "blockId?": "...", "title?": "...", "elements": [...] }`
-- `renderBlock`: `{ "pageRef?": "...", "blockId?": "...", "pdfPage?": 3, "theme?": "light" | "dark" }` (renders a diagram, sketch, OR PDF page to a PNG dataURL; `pnpm diaflex render /tmp/out.png --page "Paper Title" --pdf-page 3` saves it directly so you can visually inspect paper figures and equations)
+- `upsertSketch`: `{ "pageRef": "...", "blockId?": "...", "title?": "...", "tab?": "...", "elements": [...] }`
+- `renderBlock`: `{ "pageRef?": "...", "blockId?": "...", "tab?": "Matmul", "pdfPage?": 3, "theme?": "light" | "dark" }` (renders a diagram, sketch, OR PDF page to a PNG dataURL; `pnpm diaflex render /tmp/out.png --page "Paper Title" --pdf-page 3` saves it directly so you can visually inspect paper figures and equations)
 - `openPdf`: `{ "path": "/abs/path/to/paper.pdf", "title?": "Paper Title", "parent?": "Folder", "newPane?": true }` (opens a local PDF file in a Diaflex PDF reader pane)
 - `getPdfText`: `{ "pageRef": "Paper Title", "startPage?": 1, "endPage?": 5 }` (returns extracted text per page from an imported PDF; `pnpm diaflex context` also includes `currentPage`, `visiblePages`, `selectedText`, and `currentPageText` for any open PDF pane)
 - `splitBlockIntoColumns`: `{ "pageRef": "...", "blockId": "blk-..." }` (wraps a block into column 1 and adds a new column 2 beside it)

@@ -122,12 +122,24 @@ export interface SketchData {
   fileIds?: string[];
 }
 
+/** An extra drawing inside a sketch block, shown as a tab next to the main drawing */
+export interface SketchTab {
+  id: string;
+  title: string;
+  sketch: SketchData;
+}
+
 export interface SketchBlock {
   id: string;
   type: 'sketch';
   title: string;
   height?: number;
+  /** The main (first) tab's drawing */
   sketch: SketchData;
+  /** Label of the main tab (defaults to "Main") */
+  mainTabTitle?: string;
+  /** Follow-up drawings shown as tabs after the main one */
+  tabs?: SketchTab[];
 }
 
 export type LeafBlock = MarkdownBlock | DiagramBlock | SketchBlock;

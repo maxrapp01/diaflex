@@ -7,12 +7,14 @@ import type {
   NodeShape,
   PageBlock,
   PageItem,
+  SketchData,
 } from '../types/model';
 import { flattenLeafBlocks, normalizeColumnRatios } from '../utils/pageBlocks';
 import { parseMermaidToDiagram } from './parser';
 import { serializeDiagramToMermaid, type DiagramLayoutMeta } from './serializer';
 import { hydrateSketchInput, serializeSketchCompactJson } from '../utils/sketchCodec';
 import { extractReferencedFileIds, renderSketchToSvgString } from '../utils/sketchExport';
+import { newSketchTabId } from '../utils/sketchTabs';
 
 export interface MarkdownExportOptions {
   /** Emit AI- & human-readable %% @pos / %% @sg / %% @drill directives inside Mermaid blocks */
@@ -90,7 +92,15 @@ function exportLeafBlockToMarkdown(
   if (block.title.trim()) {
     parts.push(`<!-- sketch: ${block.title.trim()} -->`);
   }
+  if (block.mainTabTitle?.trim()) {
+    parts.push(`<!-- sketch-main-tab: ${block.mainTabTitle.trim()} -->`);
+  }
   parts.push('```excalidraw\n' + serializeSketchCompactJson(block.sketch) + '\n```');
+  // Extra tabs follow the main drawing, each tagged so the parser folds it back into this block
+  for (const tab of block.tabs ?? []) {
+    parts.push(`<!-- sketch-tab: ${tab.title.trim() || 'Tab'} -->`);
+    parts.push('```excalidraw\n' + serializeSketchCompactJson(tab.sketch) + '\n```');
+  }
   return parts.join('\n');
 }
 
@@ -223,9 +233,10 @@ const blockId = () => `blk-${crypto.randomUUID().slice(0, 8)}`;
  */
 function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
   const blocks: LeafBlock[] = [];
-  // Optional <!-- diagram|sketch: Title --> before, optional legacy <!-- diaflex:layout {...} --> after
+  // Optional <!-- diagram|sketch: Title --> before (or <!-- sketch-tab: Title --> for a follow-up tab of the
+  // previous sketch), optional <!-- sketch-main-tab: Title -->, optional legacy <!-- diaflex:layout {...} --> after
   const fenceRegex =
-    /(?:<!--\s*(?:diagram|sketch):\s*([^\n]+?)\s*-->\s*\r?\n)?```(mermaid|excalidraw|sketch)[^\S\n]*\r?\n([\s\S]*?)```(?:\s*\r?\n<!--\s*diaflex:layout\s+(\{[\s\S]*?\})\s*-->)?/g;
+    /(?:<!--\s*(diagram|sketch|sketch-tab):\s*([^\n]+?)\s*-->\s*\r?\n)?(?:<!--\s*sketch-main-tab:\s*([^\n]+?)\s*-->\s*\r?\n)?```(mermaid|excalidraw|sketch)[^\S\n]*\r?\n([\s\S]*?)```(?:\s*\r?\n<!--\s*diaflex:layout\s+(\{[\s\S]*?\})\s*-->)?/g;
 
   let textStart = 0;
   let diagramCount = 0;
@@ -237,8 +248,11 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
   };
 
   while ((match = fenceRegex.exec(body)) !== null) {
-    const lang = match[2].toLowerCase();
-    const fenceBody = match[3];
+    const commentKind = match[1]?.toLowerCase();
+    const commentTitle = match[2]?.trim();
+    const mainTabTitle = match[3]?.trim();
+    const lang = match[4].toLowerCase();
+    const fenceBody = match[5];
 
     if (lang === 'mermaid') {
       if (!FLOWCHART_HEADER.test(fenceBody)) continue; // not a flowchart: leave it in the text
@@ -246,9 +260,9 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
       pushText(body.slice(textStart, match.index));
       diagramCount++;
       let meta: DiagramLayoutMeta | undefined;
-      if (match[4]) {
+      if (match[6]) {
         try {
-          meta = JSON.parse(match[4]) as DiagramLayoutMeta;
+          meta = JSON.parse(match[6]) as DiagramLayoutMeta;
         } catch {
           meta = undefined;
         }
@@ -257,7 +271,7 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
       blocks.push({
         id: blockId(),
         type: 'diagram',
-        title: match[1]?.trim() || `Diagram ${diagramCount}`,
+        title: commentTitle || `Diagram ${diagramCount}`,
         diagram,
       });
       textStart = fenceRegex.lastIndex;
@@ -277,8 +291,13 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
           : null;
         if (!rawElements) continue;
 
-        pushText(body.slice(textStart, match.index));
-        sketchCount++;
+        const between = body.slice(textStart, match.index);
+        const prev = blocks[blocks.length - 1];
+        const isTab = commentKind === 'sketch-tab' && prev?.type === 'sketch' && !between.trim();
+        if (!isTab) {
+          pushText(between);
+          sketchCount++;
+        }
         const elements = rawElements.filter((el) => el && typeof el === 'object' && !el.isDeleted);
         const referenced = extractReferencedFileIds(elements);
         const appState = !Array.isArray(parsed) && parsed.appState
@@ -294,16 +313,25 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
             : !Array.isArray(parsed) && parsed.fileIds?.length
             ? parsed.fileIds
             : undefined;
-        blocks.push({
-          id: blockId(),
-          type: 'sketch',
-          title: match[1]?.trim() || `Sketch ${sketchCount}`,
-          sketch: {
-            elements,
-            ...(appState ? { appState } : {}),
-            ...(fileIds && fileIds.length > 0 ? { fileIds } : {}),
-          },
-        });
+        const sketch = {
+          elements,
+          ...(appState ? { appState } : {}),
+          ...(fileIds && fileIds.length > 0 ? { fileIds } : {}),
+        };
+        if (isTab && prev?.type === 'sketch') {
+          prev.tabs = [
+            ...(prev.tabs ?? []),
+            { id: newSketchTabId(), title: commentTitle || `Tab ${(prev.tabs?.length ?? 0) + 2}`, sketch },
+          ];
+        } else {
+          blocks.push({
+            id: blockId(),
+            type: 'sketch',
+            title: commentTitle || `Sketch ${sketchCount}`,
+            ...(mainTabTitle ? { mainTabTitle } : {}),
+            sketch,
+          });
+        }
         textStart = fenceRegex.lastIndex;
       } catch {
         continue;
@@ -366,16 +394,25 @@ export function splitMarkdownIntoBlocks(body: string): PageBlock[] {
  */
 export async function hydrateParsedSketchBlocks(blocks: PageBlock[]): Promise<PageBlock[]> {
   const hydrateLeaf = async (b: LeafBlock): Promise<LeafBlock> => {
-    if (b.type !== 'sketch' || b.sketch.elements.length === 0) return b;
-    try {
-      const { sketch } = await hydrateSketchInput(b.sketch);
-      return { ...b, sketch };
-    } catch {
-      return b;
-    }
+    if (b.type !== 'sketch') return b;
+    const hydrate = async (data: SketchData): Promise<SketchData> => {
+      if (data.elements.length === 0) return data;
+      try {
+        return (await hydrateSketchInput(data)).sketch;
+      } catch {
+        return data;
+      }
+    };
+    const sketch = await hydrate(b.sketch);
+    const tabs = b.tabs
+      ? await Promise.all(b.tabs.map(async (t) => ({ ...t, sketch: await hydrate(t.sketch) })))
+      : undefined;
+    return { ...b, sketch, ...(tabs ? { tabs } : {}) };
   };
 
-  const hasSketch = flattenLeafBlocks(blocks).some((b) => b.type === 'sketch' && b.sketch.elements.length > 0);
+  const hasSketch = flattenLeafBlocks(blocks).some(
+    (b) => b.type === 'sketch' && (b.sketch.elements.length > 0 || (b.tabs?.length ?? 0) > 0)
+  );
   if (!hasSketch) return blocks;
 
   return Promise.all(

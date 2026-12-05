@@ -9,7 +9,9 @@ import {
   Minimize2,
   PenTool,
   Pencil,
+  Plus,
   Scan,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -20,6 +22,7 @@ import { resolvePageRef } from '../utils/pageLinks';
 import { computeSketchSignature, renderSketchToSvgString } from '../utils/sketchExport';
 import { getEffectiveScheme, subscribeColorScheme } from '../utils/theme';
 import { SketchCodeDrawer } from './SketchCodeDrawer';
+import { MAIN_SKETCH_TAB_ID, listSketchTabs } from '../utils/sketchTabs';
 import type { ExcalidrawViewport } from './ExcalidrawCanvas';
 
 const ExcalidrawCanvas = lazy(() => import('./ExcalidrawCanvas'));
@@ -67,7 +70,22 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
     openPage,
     openLightbox,
     closeLightbox,
+    activeSketchTabs,
+    setActiveSketchTab,
+    addSketchTab,
+    renameSketchTab,
+    deleteSketchTab,
   } = useWorkspace();
+
+  // Tabs: the main drawing plus any follow-up drawings kept in the same sketch block
+  const tabs = useMemo(() => listSketchTabs(block), [block]);
+  const requestedTabId = activeSketchTabs[block.id];
+  const activeTab = tabs.find((t) => t.id === requestedTabId) ?? tabs[0];
+  const activeTabId = activeTab.id;
+  const activeSketch = activeTab.sketch;
+  const hasTabs = tabs.length > 1;
+  const [renamingTabId, setRenamingTabId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
 
   const [scheme, setScheme] = useState<'light' | 'dark'>(getEffectiveScheme);
   const [preview, setPreview] = useState<{
@@ -105,14 +123,14 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
   useEffect(() => subscribeColorScheme(() => setScheme(getEffectiveScheme())), []);
 
   const elementCount = useMemo(
-    () => (block.sketch.elements ?? []).filter((el) => !el.isDeleted).length,
-    [block.sketch.elements]
+    () => (activeSketch.elements ?? []).filter((el) => !el.isDeleted).length,
+    [activeSketch.elements]
   );
 
-  const signature = useMemo(() => computeSketchSignature(block.sketch), [block.sketch]);
+  const signature = useMemo(() => computeSketchSignature(activeSketch), [activeSketch]);
 
   // Match Excalidraw's solid canvas background so View -> Edit transition is seamless
-  const customBg = block.sketch.appState?.viewBackgroundColor;
+  const customBg = activeSketch.appState?.viewBackgroundColor;
   const canvasBg =
     scheme === 'dark'
       ? '#121212'
@@ -173,7 +191,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
       applyPreview(cached);
     } else {
       setPreviewLoading(true);
-      renderSketchToSvgString(block.sketch, scheme, {
+      renderSketchToSvgString(activeSketch, scheme, {
         padding: 20,
         exportBackground: false,
       })
@@ -193,7 +211,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [block.sketch, editMode, elementCount, scheme, signature]);
+  }, [activeSketch, editMode, elementCount, scheme, signature]);
 
   const fitView = useCallback(() => {
     const host = viewportRef.current;
@@ -220,7 +238,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
     hasFittedRef.current = false;
     userMovedRef.current = false;
     pendingReturnViewportRef.current = null;
-  }, [block.id, focused]);
+  }, [block.id, focused, activeTabId]);
 
   useEffect(() => {
     if (editMode || !preview) return;
@@ -333,6 +351,13 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
         fitView();
         return;
       }
+      if ((e.key === '[' || e.key === ']') && tabs.length > 1) {
+        e.preventDefault();
+        const idx = tabs.findIndex((t) => t.id === activeTabId);
+        const next = tabs[(idx + (e.key === ']' ? 1 : -1) + tabs.length) % tabs.length];
+        setActiveSketchTab(block.id, next.id);
+        return;
+      }
       if (e.key.toLowerCase() === 'e' && !e.metaKey && !e.ctrlKey && !e.altKey && !inLightbox) {
         e.preventDefault();
         openLightbox({ pageId, blockId: block.id, paneId });
@@ -340,7 +365,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
     };
     el.addEventListener('keydown', onKeyDown);
     return () => el.removeEventListener('keydown', onKeyDown);
-  }, [block.id, editMode, fitView, inLightbox, openLightbox, pageId, paneId]);
+  }, [activeTabId, block.id, editMode, fitView, inLightbox, openLightbox, pageId, paneId, setActiveSketchTab, tabs]);
 
   const onViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!focused && !autoZoom) setArmedCanvasId(block.id);
@@ -393,9 +418,9 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
 
   const handleSketchChange = useCallback(
     (next: SketchData) => {
-      updateSketchData(pageId, block.id, next, true);
+      updateSketchData(pageId, block.id, next, true, activeTabId);
     },
-    [block.id, pageId, updateSketchData]
+    [activeTabId, block.id, pageId, updateSketchData]
   );
 
   const handleOpenPageLink = useCallback(
@@ -411,7 +436,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
 
   const handleDownloadSvg = useCallback(async () => {
     if (elementCount === 0) return;
-    const rendered = await renderSketchToSvgString(block.sketch, scheme, {
+    const rendered = await renderSketchToSvgString(activeSketch, scheme, {
       embedScene: true,
       padding: 20,
       exportBackground: true,
@@ -421,12 +446,13 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${slugifyFilename(block.title || 'sketch')}.excalidraw.svg`;
+    const tabSuffix = activeTabId === MAIN_SKETCH_TAB_ID ? '' : `-${activeTab.title}`;
+    a.download = `${slugifyFilename(`${block.title || 'sketch'}${tabSuffix}`)}.excalidraw.svg`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     URL.revokeObjectURL(url);
-  }, [block.sketch, block.title, elementCount, scheme]);
+  }, [activeSketch, activeTab.title, activeTabId, block.title, elementCount, scheme]);
 
   const startResizeHeight = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -506,6 +532,17 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
               <div className="toolbar-sep" />
             </>
           )}
+          {!hasTabs && (
+            <button
+              type="button"
+              className="icon-btn"
+              title="Add a tab: another drawing inside this sketch"
+              aria-label="Add a sketch tab"
+              onClick={() => addSketchTab(pageId, block.id)}
+            >
+              <Plus size={14} />
+            </button>
+          )}
           <button
             type="button"
             className={`icon-btn${showCode ? ' active' : ''}`}
@@ -571,6 +608,74 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
         </div>
       </div>
 
+      {hasTabs && (
+        <div className="sketch-tabs" role="tablist" aria-label="Sketch tabs">
+          {tabs.map((tab, i) => {
+            const isActive = tab.id === activeTabId;
+            if (renamingTabId === tab.id) {
+              const commit = () => {
+                renameSketchTab(pageId, block.id, tab.id, renameDraft);
+                setRenamingTabId(null);
+              };
+              return (
+                <input
+                  key={tab.id}
+                  className="sketch-tab-rename"
+                  value={renameDraft}
+                  autoFocus
+                  aria-label="Tab name"
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  onBlur={commit}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') commit();
+                    if (e.key === 'Escape') setRenamingTabId(null);
+                    e.stopPropagation();
+                  }}
+                />
+              );
+            }
+            return (
+              <div
+                key={tab.id}
+                role="tab"
+                aria-selected={isActive}
+                tabIndex={0}
+                className={`sketch-tab${isActive ? ' active' : ''}`}
+                title={`${tab.title} · double-click to rename${i < 9 ? ' · [ ] to switch' : ''}`}
+                onClick={() => setActiveSketchTab(block.id, tab.id)}
+                onDoubleClick={() => {
+                  setRenameDraft(tab.title);
+                  setRenamingTabId(tab.id);
+                }}
+              >
+                <span className="sketch-tab-label">{tab.title}</span>
+                <button
+                  type="button"
+                  className="sketch-tab-close"
+                  title={`Delete tab "${tab.title}" (Cmd+Z to undo)`}
+                  aria-label={`Delete tab ${tab.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    deleteSketchTab(pageId, block.id, tab.id);
+                  }}
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            className="sketch-tab-add"
+            title="Add a tab: another drawing inside this sketch"
+            aria-label="Add a sketch tab"
+            onClick={() => addSketchTab(pageId, block.id)}
+          >
+            <Plus size={13} />
+          </button>
+        </div>
+      )}
+
       <div
         ref={workspaceRef}
         className="diagram-workspace sketch-workspace"
@@ -585,8 +690,9 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
             }
           >
             <ExcalidrawCanvas
+              key={`${block.id}:${activeTabId}`}
               blockId={block.id}
-              sketch={block.sketch}
+              sketch={activeSketch}
               theme={scheme}
               title={block.title}
               initialViewport={initialEditViewport}
@@ -644,7 +750,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
                     width: `${preview.width * view.zoom}px`,
                     height: `${preview.height * view.zoom}px`,
                   }}
-                  alt={block.title || 'Sketch preview'}
+                  alt={activeTab.title || block.title || 'Sketch preview'}
                   draggable={false}
                 />
               </div>
@@ -680,7 +786,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
 
       {showCode && (
         <SketchCodeDrawer
-          sketch={block.sketch}
+          sketch={activeSketch}
           onApply={(next) => handleSketchChange(next)}
         />
       )}
