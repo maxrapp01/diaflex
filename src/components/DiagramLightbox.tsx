@@ -70,11 +70,14 @@ export const DiagramLightbox: React.FC = () => {
     <dialog
       ref={dialogRef}
       className="diagram-lightbox"
-      aria-labelledby="lightbox-diagram-title"
+      aria-labelledby={block?.type === 'sketch' ? undefined : 'lightbox-diagram-title'}
+      aria-label={block?.type === 'sketch' ? block.title || 'Sketch' : undefined}
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       {page && block && (block.type === 'diagram' || block.type === 'sketch') && lightboxTarget && (
         <>
+          {/* Sketches skip this header: their toolbar (tabs + close button) is the top row */}
+          {block.type === 'diagram' && (
           <div className="lightbox-header">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
               <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{page.title}</span>
@@ -97,6 +100,7 @@ export const DiagramLightbox: React.FC = () => {
               </button>
             </div>
           </div>
+          )}
           <div className="lightbox-body">
             {block.type === 'diagram' ? (
               <DiagramEditor
@@ -115,6 +119,7 @@ export const DiagramLightbox: React.FC = () => {
                 focused
                 inLightbox
                 onToggleFocus={() => dialogRef.current?.close()}
+                onCloseLightbox={() => dialogRef.current?.close()}
               />
             )}
           </div>

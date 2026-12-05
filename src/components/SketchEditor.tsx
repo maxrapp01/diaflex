@@ -46,6 +46,8 @@ interface SketchEditorProps {
   inLightbox?: boolean;
   onToggleFocus: () => void;
   onOpenInNewPane?: () => void;
+  /** Shown as a close button at the end of the toolbar when the sketch is popped out */
+  onCloseLightbox?: () => void;
 }
 
 export const SketchEditor: React.FC<SketchEditorProps> = ({
@@ -56,6 +58,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
   inLightbox = false,
   onToggleFocus,
   onOpenInNewPane,
+  onCloseLightbox,
 }) => {
   const {
     state,
@@ -674,6 +677,17 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
             {editMode ? <Check size={13} /> : <Pencil size={13} />}
             <span style={{ fontSize: 11.5 }}>{editMode ? 'Done' : 'Edit'}</span>
           </button>
+          {onCloseLightbox && (
+            <button
+              type="button"
+              className="icon-btn"
+              title="Close (Esc or click outside)"
+              aria-label="Close overlay"
+              onClick={onCloseLightbox}
+            >
+              <X size={15} />
+            </button>
+          )}
         </div>
       </div>
 
