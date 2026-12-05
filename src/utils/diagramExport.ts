@@ -271,8 +271,9 @@ export function renderDiagramToSvgString(
     );
   }
 
-  // 2. Edges
+  // 2. Edges (defer label pills until after nodes so no crossing arrow or node clips a label)
   const nodeMap = new Map(diagram.nodes.map((n) => [n.id, n]));
+  const edgeLabelParts: string[] = [];
   for (const edge of diagram.edges) {
     const src = nodeMap.get(edge.source);
     const tgt = nodeMap.get(edge.target);
@@ -298,17 +299,34 @@ export function renderDiagramToSvgString(
         ? 'marker-end="url(#dg-cross)"'
         : '';
 
+    const strokeCol = edge.kind === 'cross' ? dangerStroke : edgeStroke;
     parts.push(
-      `<path d="${d}" fill="none" stroke="${edgeStroke}" stroke-width="${spec.strokeWidth}" ${dash} ${mStart} ${mEnd} />`
+      `<path d="${d}" fill="none" stroke="${strokeCol}" stroke-width="${spec.strokeWidth}" ${dash} ${mStart} ${mEnd} />`
     );
 
     if (edge.label?.trim()) {
       const lbl = edge.label.trim();
-      const lw = Math.max(36, Math.round(lbl.length * 6.8 + 14));
-      parts.push(
-        `<g transform="translate(${Math.round(midX - lw / 2)}, ${Math.round(midY - 10)})">` +
-          `<rect x="0" y="0" width="${lw}" height="20" rx="5" fill="${pillBg}" stroke="${pillBorder}" stroke-width="1" />` +
-          `<text x="${lw / 2}" y="13.5" text-anchor="middle" font-family="${escXml(font)}" font-size="11" fill="${pillText}">${escXml(lbl)}</text>` +
+      const dx = Math.abs(p2.x - p1.x);
+      const dy = Math.abs(p2.y - p1.y);
+      const span = Math.hypot(dx, dy);
+      const singleW = Math.max(36, Math.round(lbl.length * 6.8 + 14));
+      let lines = [lbl];
+      if (dx > dy && span < 116 && singleW > span - 8 && lbl.includes(' ')) {
+        const words = lbl.split(/\s+/);
+        const half = Math.ceil(words.length / 2);
+        lines = [words.slice(0, half).join(' '), words.slice(half).join(' ')];
+      }
+      const lw = Math.max(36, ...lines.map((l) => Math.round(l.length * 6.8 + 14)));
+      const lh = lines.length > 1 ? lines.length * 13 + 8 : 20;
+      const rx = lines.length > 1 ? 8 : 10;
+      const startY = lines.length > 1 ? 13 : 13.5;
+      const tspans = lines
+        .map((l, idx) => `<tspan x="${lw / 2}" y="${startY + idx * 13}">${escXml(l)}</tspan>`)
+        .join('');
+      edgeLabelParts.push(
+        `<g transform="translate(${Math.round(midX - lw / 2)}, ${Math.round(midY - lh / 2)})">` +
+          `<rect x="0" y="0" width="${lw}" height="${lh}" rx="${rx}" fill="${pillBg}" stroke="${pillBorder}" stroke-width="1" />` +
+          `<text text-anchor="middle" font-family="${escXml(font)}" font-size="11" fill="${pillText}">${tspans}</text>` +
           `</g>`
       );
     }
@@ -345,6 +363,9 @@ export function renderDiagramToSvgString(
         `</g>`
     );
   }
+
+  // 4. Edge label pills on top of edges and nodes
+  parts.push(...edgeLabelParts);
 
   parts.push('</g></svg>');
   return { svg: parts.join('\n'), width, height };

@@ -1307,7 +1307,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
             );
           })}
 
-          {/* 2. Edges */}
+          {/* 2. Edges (paths only; label pills render in a top layer after nodes so no arrow or node clips them) */}
           {diagram.edges.map((edge: DiagramEdge) => {
             const src = nodeMap.get(edge.source);
             const tgt = nodeMap.get(edge.target);
@@ -1319,7 +1319,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
             const tp = edge.targetPort ?? autoPorts.tp;
             const p1 = getPortPoint(src, sp);
             const p2 = getPortPoint(tgt, tp);
-            const { d, midX, midY } = buildEdgePath(p1, p2, sp, tp);
+            const { d } = buildEdgePath(p1, p2, sp, tp);
             const isSel = selection.kind === 'edge' && selection.id === edge.id;
             const strokeColor =
               edge.kind === 'cross' && !isSel
@@ -1369,65 +1369,6 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                   markerEnd={endMarkerUrl}
                   style={{ pointerEvents: 'none' }}
                 />
-
-                {/* Edge Label Pill or Inline Editor */}
-                {editingEdgeId === edge.id ? (
-                  <foreignObject x={midX - 64} y={midY - 13} width={128} height={26}>
-                    <input
-                      autoFocus
-                      value={inlineDraft}
-                      placeholder="Label…"
-                      onClick={(e) => e.stopPropagation()}
-                      onPointerDown={(e) => e.stopPropagation()}
-                      onChange={(e) => setInlineDraft(e.target.value)}
-                      onBlur={() => {
-                        onChange((prev) => ({
-                          ...prev,
-                          edges: prev.edges.map((ed) =>
-                            ed.id === edge.id
-                              ? { ...ed, label: inlineDraft.trim() || undefined }
-                              : ed
-                          ),
-                        }));
-                        setEditingEdgeId(null);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
-                        if (e.key === 'Escape') setEditingEdgeId(null);
-                      }}
-                      style={{
-                        width: '100%',
-                        fontSize: 11,
-                        textAlign: 'center',
-                        padding: '2px 6px',
-                        borderRadius: 5,
-                        border: '1px solid var(--accent)',
-                        background: 'var(--bg-elevated)',
-                        color: 'var(--text-primary)',
-                        outline: 'none',
-                      }}
-                    />
-                  </foreignObject>
-                ) : edge.label ? (
-                  <foreignObject x={midX - 75} y={midY - 12} width={150} height={24} style={{ overflow: 'visible', pointerEvents: 'none' }}>
-                    <div style={{ display: 'flex', justifyContent: 'center' }}>
-                      <span
-                        style={{
-                          padding: '1px 6px',
-                          borderRadius: 999,
-                          background: 'var(--edge-label-bg)',
-                          border: `1px solid ${isSel ? 'var(--accent)' : 'var(--border-subtle)'}`,
-                          color: isSel ? 'var(--accent)' : 'var(--text-secondary)',
-                          fontSize: 10.5,
-                          fontWeight: 500,
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {edge.label}
-                      </span>
-                    </div>
-                  </foreignObject>
-                ) : null}
               </g>
             );
           })}
@@ -1709,6 +1650,108 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                   />
                 )}
               </g>
+            );
+          })}
+
+          {/* 5b. Edge Label Pills & Inline Editor (top layer above all edges & nodes) */}
+          {diagram.edges.map((edge: DiagramEdge) => {
+            if (editingEdgeId !== edge.id && !edge.label) return null;
+            const src = nodeMap.get(edge.source);
+            const tgt = nodeMap.get(edge.target);
+            if (!src || !tgt) return null;
+
+            const autoPorts = chooseBestPorts(src, tgt);
+            const sp = edge.sourcePort ?? autoPorts.sp;
+            const tp = edge.targetPort ?? autoPorts.tp;
+            const p1 = getPortPoint(src, sp);
+            const p2 = getPortPoint(tgt, tp);
+            const { midX, midY } = buildEdgePath(p1, p2, sp, tp);
+            const dx = Math.abs(p2.x - p1.x);
+            const dy = Math.abs(p2.y - p1.y);
+            const span = Math.hypot(dx, dy);
+            const isSel = selection.kind === 'edge' && selection.id === edge.id;
+            const isTightHorizontal = dx > dy && span < 116;
+            const wrapMaxW = isTightHorizontal ? Math.max(50, Math.round(span - 8)) : undefined;
+
+            if (editingEdgeId === edge.id) {
+              return (
+                <foreignObject key={`lbl-${edge.id}`} x={midX - 64} y={midY - 13} width={128} height={26}>
+                  <input
+                    autoFocus
+                    value={inlineDraft}
+                    placeholder="Label…"
+                    onClick={(e) => e.stopPropagation()}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onChange={(e) => setInlineDraft(e.target.value)}
+                    onBlur={() => {
+                      onChange((prev) => ({
+                        ...prev,
+                        edges: prev.edges.map((ed) =>
+                          ed.id === edge.id
+                            ? { ...ed, label: inlineDraft.trim() || undefined }
+                            : ed
+                        ),
+                      }));
+                      setEditingEdgeId(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') (e.currentTarget as HTMLInputElement).blur();
+                      if (e.key === 'Escape') setEditingEdgeId(null);
+                    }}
+                    style={{
+                      width: '100%',
+                      fontSize: 11,
+                      textAlign: 'center',
+                      padding: '2px 6px',
+                      borderRadius: 5,
+                      border: '1px solid var(--accent)',
+                      background: 'var(--bg-elevated)',
+                      color: 'var(--text-primary)',
+                      outline: 'none',
+                    }}
+                  />
+                </foreignObject>
+              );
+            }
+
+            return (
+              <foreignObject
+                key={`lbl-${edge.id}`}
+                x={midX - 75}
+                y={midY - 22}
+                width={150}
+                height={44}
+                style={{ overflow: 'visible', pointerEvents: 'none' }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    width: '100%',
+                    height: '100%',
+                  }}
+                >
+                  <span
+                    style={{
+                      padding: wrapMaxW ? '2px 6px' : '1px 6px',
+                      borderRadius: wrapMaxW ? 8 : 999,
+                      background: 'var(--edge-label-bg)',
+                      border: `1px solid ${isSel ? 'var(--accent)' : 'var(--border-subtle)'}`,
+                      color: isSel ? 'var(--accent)' : 'var(--text-secondary)',
+                      fontSize: 10.5,
+                      fontWeight: 500,
+                      lineHeight: 1.2,
+                      textAlign: 'center',
+                      maxWidth: wrapMaxW,
+                      whiteSpace: wrapMaxW ? 'normal' : 'nowrap',
+                      overflowWrap: 'anywhere',
+                    }}
+                  >
+                    {edge.label}
+                  </span>
+                </div>
+              </foreignObject>
             );
           })}
 
