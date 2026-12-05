@@ -634,14 +634,16 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
               <div
                 className="sketch-transform-layer"
                 style={{
-                  transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
+                  transform: `translate(${view.x}px, ${view.y}px)`,
                 }}
               >
                 <img
                   className="sketch-canvas-img"
                   src={preview.url}
-                  width={preview.width}
-                  height={preview.height}
+                  style={{
+                    width: `${preview.width * view.zoom}px`,
+                    height: `${preview.height * view.zoom}px`,
+                  }}
                   alt={block.title || 'Sketch preview'}
                   draggable={false}
                 />
