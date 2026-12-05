@@ -54,16 +54,27 @@ pnpm diaflex page "Visual Grammar"
 pnpm diaflex markdown "Visual Grammar"
 ```
 
-### Visual Feedback for BOTH Mermaid Diagrams and Excalidraw Sketches (MANDATORY!)
-Never ship a diagram or sketch blind. Render it to a PNG and inspect the image with your image-reading tool to catch overlapping arrow labels, cramped gaps, clipped text, or awkward routing:
+### Visual Feedback: `render` (single block / PDF page) vs `screenshot` (live viewport)
+Never ship a diagram or sketch blind. Use `render` by default for crisp, full-resolution inspection of a single diagram, sketch, or PDF page:
 ```bash
-# Render whatever diagram or sketch the user is currently looking at:
+# Default: render the active diagram, sketch, or PDF page to PNG
 pnpm diaflex render /tmp/diaflex-check.png
 
-# Or target a specific page / block (works for BOTH diagram and sketch blocks):
+# Target a specific page, block, or PDF page number:
 pnpm diaflex render /tmp/diaflex-check.png --page "CPU vs RAM" --block blk-12345678 --theme light
+pnpm diaflex render /tmp/pdf-page.png --page "Paper Title" --pdf-page 3
 ```
-Inspect `/tmp/diaflex-check.png` visually. If any label overlaps a box or arrow, fix it immediately and re-render to verify.
+Inspect the PNG visually. If any label overlaps a box or arrow, fix it immediately and re-render to verify.
+
+Optionally, when you want to see the **exact live viewport** the user currently has open (all split panes, scroll positions, columns, prose, and open PDFs together):
+```bash
+# Full live Diaflex window as currently displayed:
+pnpm diaflex screenshot /tmp/diaflex-screen.png
+
+# Or just the active pane / panes without the sidebar:
+pnpm diaflex screenshot /tmp/diaflex-pane.png --pane active
+pnpm diaflex screenshot /tmp/diaflex-panes.png --no-sidebar
+```
 
 ### Create or update content live in place (`pnpm diaflex cmd <action>`)
 
@@ -114,7 +125,9 @@ JSON
 
 #### Other available live actions
 - `upsertSketch`: `{ "pageRef": "...", "blockId?": "...", "title?": "...", "elements": [...] }`
-- `renderBlock`: `{ "pageRef?": "...", "blockId?": "...", "theme?": "light" | "dark" }` (renders diagram OR sketch to PNG dataURL)
+- `renderBlock`: `{ "pageRef?": "...", "blockId?": "...", "pdfPage?": 3, "theme?": "light" | "dark" }` (renders a diagram, sketch, OR PDF page to a PNG dataURL; `pnpm diaflex render /tmp/out.png --page "Paper Title" --pdf-page 3` saves it directly so you can visually inspect paper figures and equations)
+- `openPdf`: `{ "path": "/abs/path/to/paper.pdf", "title?": "Paper Title", "parent?": "Folder", "newPane?": true }` (opens a local PDF file in a Diaflex PDF reader pane)
+- `getPdfText`: `{ "pageRef": "Paper Title", "startPage?": 1, "endPage?": 5 }` (returns extracted text per page from an imported PDF; `pnpm diaflex context` also includes `currentPage`, `visiblePages`, `selectedText`, and `currentPageText` for any open PDF pane)
 - `splitBlockIntoColumns`: `{ "pageRef": "...", "blockId": "blk-..." }` (wraps a block into column 1 and adds a new column 2 beside it)
 - `unwrapColumns`: `{ "pageRef": "...", "blockId": "blk-..." }` (flattens a columns row back into stacked vertical blocks)
 - `openPage`: `{ "ref": "Page Title", "newPane": true, "focusedBlockId": "blk-..." }`

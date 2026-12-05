@@ -8,7 +8,19 @@ export type BlockSelectionSnapshot =
   | { kind: 'diagram'; selectionKind: 'nodes' | 'edge' | 'subgraph'; ids: string[] }
   | { kind: 'sketch'; ids: string[] };
 
+export interface PdfViewSnapshot {
+  pageId: string;
+  fileId: string;
+  fileName: string;
+  currentPage: number;
+  visiblePages: number[];
+  pageCount: number;
+  selectedText?: string;
+  currentPageText?: string;
+}
+
 const selections = new Map<string, BlockSelectionSnapshot>();
+const pdfViews = new Map<string, PdfViewSnapshot>();
 let lastInteractedBlockId: string | null = null;
 
 export function reportDiagramSelection(
@@ -59,4 +71,16 @@ export function getLastInteractedBlockId(): string | null {
 
 export function getAllSelections(): Record<string, BlockSelectionSnapshot> {
   return Object.fromEntries(selections.entries());
+}
+
+export function reportPdfViewState(pageId: string, snapshot: PdfViewSnapshot): void {
+  pdfViews.set(pageId, snapshot);
+}
+
+export function clearPdfViewState(pageId: string): void {
+  pdfViews.delete(pageId);
+}
+
+export function getPdfViewState(pageId: string): PdfViewSnapshot | null {
+  return pdfViews.get(pageId) ?? null;
 }

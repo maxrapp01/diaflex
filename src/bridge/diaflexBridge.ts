@@ -8,11 +8,13 @@ import {
 import { parseMermaidToDiagram } from '../mermaid/parser';
 import { serializeDiagramToMermaid } from '../mermaid/serializer';
 import { resolveDrillTargets } from '../store/drilldown';
+import { savePdfFile } from '../store/pdfFilesDb';
 import { saveSketchFiles } from '../store/sketchFilesDb';
 import { useWorkspace, type WorkspaceContextValue } from '../store/workspaceStore';
 import type { PageBlock, PageItem } from '../types/model';
 import { findBlockById, flattenLeafBlocks } from '../utils/pageBlocks';
 import { resolvePageRef } from '../utils/pageLinks';
+import { getOrExtractPdfTexts, renderPdfPageToPngDataUrl } from '../utils/pdfEngine';
 import {
   applySketchPatch,
   hydrateSketchInput,
@@ -23,7 +25,13 @@ import {
 import { renderDiagramToPngDataUrl } from '../utils/diagramExport';
 import { renderSketchToPngDataUrl } from '../utils/sketchExport';
 import { getEffectiveScheme } from '../utils/theme';
-import { getAllSelections, getBlockSelection, getLastInteractedBlockId } from './liveContext';
+import { captureLiveViewportPng, type ScreenshotResult } from '../utils/viewportScreenshot';
+import {
+  getAllSelections,
+  getBlockSelection,
+  getLastInteractedBlockId,
+  getPdfViewState,
+} from './liveContext';
 
 export interface DiaflexLiveApi {
   getContext: () => unknown;
@@ -97,21 +105,46 @@ export interface DiaflexLiveApi {
   renderBlock: (
     pageRef?: string,
     blockId?: string,
-    opts?: { theme?: 'light' | 'dark' }
+    opts?: { theme?: 'light' | 'dark'; pdfPage?: number }
   ) => Promise<{
     pageId: string;
     blockId: string;
-    blockType: 'diagram' | 'sketch';
+    blockType: 'diagram' | 'sketch' | 'pdf';
     title: string;
     dataURL: string;
     width: number;
     height: number;
+    pdfPage?: number;
+    pageCount?: number;
+  }>;
+  openPdf: (opts: {
+    dataBase64: string;
+    fileName: string;
+    title?: string;
+    parent?: string | null;
+    newPane?: boolean;
+  }) => Promise<{ pageId: string; title: string; fileId: string; fileName: string }>;
+  getPdfText: (
+    pageRef?: string,
+    startPage?: number,
+    endPage?: number
+  ) => Promise<{
+    pageId: string;
+    title: string;
+    fileName: string;
+    pageCount: number;
+    pages: Array<{ page: number; text: string }>;
   }>;
   renderSketch: (
     pageRef?: string,
     blockId?: string,
     opts?: { theme?: 'light' | 'dark' }
   ) => Promise<{ pageId: string; blockId: string; dataURL: string; width: number; height: number }>;
+  captureScreenshot: (opts?: {
+    pane?: string;
+    scope?: 'window' | 'workspace' | 'pane';
+    scale?: number;
+  }) => Promise<ScreenshotResult>;
   deleteBlock: (pageRef: string, blockId: string) => { pageId: string; deletedBlockId: string };
   setEditMode: (editing: boolean) => { editMode: boolean };
 }
@@ -311,6 +344,28 @@ export function useDiaflexLiveBridge(): void {
 
         const openPanes = c.state.panes.map((pane) => {
           const pg = c.state.pages[pane.pageId];
+          if (pg?.pdf) {
+            const pdfView = getPdfViewState(pg.id);
+            return {
+              paneId: pane.id,
+              isActive: pane.id === c.state.activePaneId,
+              sticky: pane.sticky,
+              pageId: pane.pageId,
+              pageTitle: pg.title,
+              kind: 'pdf' as const,
+              pdf: {
+                fileName: pg.pdf.fileName,
+                currentPage: pdfView?.currentPage ?? pg.pdf.lastPage ?? 1,
+                visiblePages: pdfView?.visiblePages ?? [pg.pdf.lastPage ?? 1],
+                pageCount: pdfView?.pageCount ?? pg.pdf.pageCount ?? 0,
+                selectedText: pdfView?.selectedText,
+                currentPageText: pdfView?.currentPageText,
+              },
+              focusedBlockId: null,
+              visibleBlocks: [],
+            };
+          }
+
           const vis = measureVisibleBlocksInPane(pane.id);
           const visibleBlocks = flattenLeafBlocks(pg?.blocks ?? [])
             .filter((b) => (pane.focusedBlockId ? b.id === pane.focusedBlockId : (vis.get(b.id) ?? 0) > 0))
@@ -326,6 +381,7 @@ export function useDiaflexLiveBridge(): void {
             sticky: pane.sticky,
             pageId: pane.pageId,
             pageTitle: pg?.title ?? '',
+            kind: 'page' as const,
             focusedBlockId: pane.focusedBlockId ?? null,
             visibleBlocks,
           };
@@ -372,6 +428,8 @@ export function useDiaflexLiveBridge(): void {
               id: p.id,
               title: p.title,
               parentId: p.parentId,
+              kind: p.pdf ? 'pdf' : 'page',
+              ...(p.pdf ? { pdf: p.pdf } : {}),
               blocks: p.blocks.map(summarizeBlock),
             })),
         };
@@ -380,10 +438,28 @@ export function useDiaflexLiveBridge(): void {
       getPage(ref?: string) {
         const c = ctxRef.current;
         const page = findPage(c, ref);
+        if (page.pdf) {
+          const pdfView = getPdfViewState(page.id);
+          return {
+            id: page.id,
+            title: page.title,
+            parentId: page.parentId,
+            kind: 'pdf',
+            pdf: {
+              ...page.pdf,
+              currentPage: pdfView?.currentPage ?? page.pdf.lastPage ?? 1,
+              visiblePages: pdfView?.visiblePages ?? [page.pdf.lastPage ?? 1],
+              selectedText: pdfView?.selectedText,
+              currentPageText: pdfView?.currentPageText,
+            },
+            blocks: [],
+          };
+        }
         return {
           id: page.id,
           title: page.title,
           parentId: page.parentId,
+          kind: 'page',
           blocks: page.blocks.map((b) => serializeBlockFull(c, b)),
         };
       },
@@ -641,6 +717,29 @@ export function useDiaflexLiveBridge(): void {
         if (!targetPage) {
           targetPage = findPage(c, pageRef);
         }
+
+        // If the target page is a PDF page, render its active (or requested) page as PNG!
+        if (targetPage.pdf) {
+          const pdfView = getPdfViewState(targetPage.id);
+          const targetPdfPage =
+            opts?.pdfPage ?? pdfView?.currentPage ?? targetPage.pdf.lastPage ?? 1;
+          const rendered = await renderPdfPageToPngDataUrl(targetPage.pdf.fileId, targetPdfPage);
+          if (!rendered) {
+            throw new Error(`PDF "${targetPage.title}" binary was not found in IndexedDB.`);
+          }
+          return {
+            pageId: targetPage.id,
+            blockId: `pdf-page-${rendered.pageNumber}`,
+            blockType: 'pdf',
+            title: `${targetPage.title} (p.${rendered.pageNumber}/${rendered.pageCount})`,
+            dataURL: rendered.dataURL,
+            width: rendered.width,
+            height: rendered.height,
+            pdfPage: rendered.pageNumber,
+            pageCount: rendered.pageCount,
+          };
+        }
+
         if (!targetBlock) {
           const found = blockId
             ? findBlockById(targetPage.blocks, blockId)
@@ -694,6 +793,62 @@ export function useDiaflexLiveBridge(): void {
         };
       },
 
+      async openPdf(opts) {
+        const c = ctxRef.current;
+        const parentId =
+          opts.parent === null || opts.parent === undefined || opts.parent === ''
+            ? null
+            : findPage(c, opts.parent).id;
+        const raw = atob(opts.dataBase64);
+        const bytes = new Uint8Array(raw.length);
+        for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+        const fileId = `pdf-${crypto.randomUUID().slice(0, 10)}`;
+        const fileName = opts.fileName || 'document.pdf';
+        await savePdfFile({
+          id: fileId,
+          fileName,
+          data: bytes.buffer,
+          sizeBytes: bytes.byteLength,
+          createdAt: Date.now(),
+        });
+        const title =
+          opts.title?.trim() || fileName.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() || 'PDF Document';
+        const pageId = c.importPdfPage(
+          parentId,
+          title,
+          { fileId, fileName, sizeBytes: bytes.byteLength, lastPage: 1 },
+          opts.newPane ? { newPane: true } : undefined
+        );
+        return { pageId, title, fileId, fileName };
+      },
+
+      async getPdfText(pageRef, startPage, endPage) {
+        const c = ctxRef.current;
+        const page = findPage(c, pageRef);
+        if (!page.pdf) {
+          throw new Error(`Page "${page.title}" is not a PDF page.`);
+        }
+        const extracted = await getOrExtractPdfTexts(page.pdf.fileId);
+        if (!extracted) {
+          throw new Error(`PDF "${page.title}" binary was not found in IndexedDB.`);
+        }
+        const pdfView = getPdfViewState(page.id);
+        const cur = pdfView?.currentPage ?? page.pdf.lastPage ?? 1;
+        const from = Math.max(1, Math.min(extracted.pageCount, startPage ?? cur));
+        const to = Math.max(from, Math.min(extracted.pageCount, endPage ?? Math.min(extracted.pageCount, from + 4)));
+        const pages: Array<{ page: number; text: string }> = [];
+        for (let p = from; p <= to; p++) {
+          pages.push({ page: p, text: extracted.pageTexts[p - 1] ?? '' });
+        }
+        return {
+          pageId: page.id,
+          title: page.title,
+          fileName: page.pdf.fileName,
+          pageCount: extracted.pageCount,
+          pages,
+        };
+      },
+
       async renderSketch(pageRef, blockId, opts) {
         const res = await api.renderBlock(pageRef, blockId, opts);
         return {
@@ -703,6 +858,27 @@ export function useDiaflexLiveBridge(): void {
           width: res.width,
           height: res.height,
         };
+      },
+
+      async captureScreenshot(opts) {
+        const c = ctxRef.current;
+        let paneId: string | undefined;
+        if (opts?.pane === 'active') {
+          paneId = c.state.activePaneId;
+        } else if (typeof opts?.pane === 'string' && opts.pane.trim()) {
+          const matched = c.state.panes.find(
+            (p) =>
+              p.id === opts.pane ||
+              p.pageId === opts.pane ||
+              c.state.pages[p.pageId]?.title.toLowerCase() === opts.pane!.toLowerCase()
+          );
+          paneId = matched?.id ?? opts.pane;
+        }
+        return captureLiveViewportPng({
+          scope: paneId ? 'pane' : opts?.scope ?? 'window',
+          paneId,
+          scale: opts?.scale,
+        });
       },
 
       deleteBlock(pageRef, blockId) {
@@ -823,7 +999,20 @@ export function useDiaflexLiveBridge(): void {
               result = await api.renderBlock(
                 (args.pageRef as string | undefined) ?? (args.page as string | undefined),
                 args.blockId as string | undefined,
-                args.theme ? { theme: args.theme === 'dark' ? 'dark' : 'light' } : undefined
+                {
+                  ...(args.theme ? { theme: args.theme === 'dark' ? 'dark' : 'light' } : {}),
+                  ...(typeof args.pdfPage === 'number' ? { pdfPage: args.pdfPage } : {}),
+                }
+              );
+              break;
+            case 'openPdf':
+              result = await api.openPdf(args as Parameters<DiaflexLiveApi['openPdf']>[0]);
+              break;
+            case 'getPdfText':
+              result = await api.getPdfText(
+                (args.pageRef as string | undefined) ?? (args.page as string | undefined),
+                typeof args.startPage === 'number' ? args.startPage : undefined,
+                typeof args.endPage === 'number' ? args.endPage : undefined
               );
               break;
             case 'renderSketch':
@@ -832,6 +1021,13 @@ export function useDiaflexLiveBridge(): void {
                 args.blockId as string | undefined,
                 args.theme ? { theme: args.theme === 'dark' ? 'dark' : 'light' } : undefined
               );
+              break;
+            case 'captureScreenshot':
+              result = await api.captureScreenshot({
+                pane: args.pane as string | undefined,
+                scope: args.scope as 'window' | 'workspace' | 'pane' | undefined,
+                scale: typeof args.scale === 'number' ? args.scale : undefined,
+              });
               break;
             case 'deleteBlock':
               result = api.deleteBlock(

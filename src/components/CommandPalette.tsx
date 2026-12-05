@@ -19,6 +19,7 @@ interface CommandPaletteProps {
   onClose: () => void;
   onOpenExport: () => void;
   onTriggerImport: () => void;
+  onTriggerPdfOpen: () => void;
 }
 
 interface PaletteItem {
@@ -35,6 +36,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onClose,
   onOpenExport,
   onTriggerImport,
+  onTriggerPdfOpen,
 }) => {
   const { state, openPage, createPage, toggleSidebar, autoZoom, toggleAutoZoom, getPagePath } = useWorkspace();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
@@ -128,9 +130,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         run: () => onOpenExport(),
       },
       {
+        id: 'act-open-pdf',
+        label: 'Open PDF in Pane',
+        sub: 'Load a research paper or PDF file to read beside notes',
+        kind: 'action',
+        run: () => onTriggerPdfOpen(),
+      },
+      {
         id: 'act-import',
-        label: 'Import .md / .mmd / .excalidraw File',
-        sub: 'Parse Markdown, Mermaid, or Excalidraw into a page',
+        label: 'Import .pdf / .md / .excalidraw File',
+        sub: 'Import PDF, Markdown, Mermaid, or Excalidraw into a page',
         kind: 'action',
         run: () => onTriggerImport(),
       },

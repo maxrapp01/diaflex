@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FileText } from 'lucide-react';
 import { ColorKeyModal } from './components/ColorKeyModal';
 import { CommandPalette } from './components/CommandPalette';
 import { DiagramLightbox } from './components/DiagramLightbox';
@@ -7,6 +8,7 @@ import { Sidebar } from './components/Sidebar';
 import { WorkspacePanes } from './components/WorkspacePanes';
 import { useDiaflexLiveBridge } from './bridge/diaflexBridge';
 import { hydrateParsedSketchBlocks, importMarkdownToBlocks } from './mermaid/markdown';
+import { savePdfFile } from './store/pdfFilesDb';
 import { saveSketchFiles, type StoredSketchFile } from './store/sketchFilesDb';
 import { WorkspaceProvider, useWorkspace } from './store/workspaceStore';
 import type { WorkspaceState } from './types/model';
@@ -17,6 +19,7 @@ const DiaflexShell: React.FC = () => {
   const {
     state,
     importPage,
+    importPdfPage,
     replaceWorkspace,
     undo,
     redo,
@@ -30,8 +33,11 @@ const DiaflexShell: React.FC = () => {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [exportState, setExportState] = useState<{ open: boolean; pageId?: string }>({ open: false });
   const [colorKeyOpen, setColorKeyOpen] = useState(false);
+  const [draggingPdf, setDraggingPdf] = useState(false);
+  const dragDepthRef = useRef(0);
   const importTargetParentRef = useRef<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -117,12 +123,93 @@ const DiaflexShell: React.FC = () => {
     fileInputRef.current?.click();
   };
 
+  const triggerPdfOpen = (parentId: string | null = null) => {
+    importTargetParentRef.current = parentId;
+    pdfInputRef.current?.click();
+  };
+
+  const openPdfFile = useCallback(
+    async (file: File, parentId: string | null, openInNewPane = false) => {
+      const data = await file.arrayBuffer();
+      const fileId = `pdf-${crypto.randomUUID().slice(0, 10)}`;
+      await savePdfFile({
+        id: fileId,
+        fileName: file.name,
+        data,
+        sizeBytes: file.size,
+        createdAt: Date.now(),
+      });
+      const title = file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim() || 'PDF Document';
+      importPdfPage(
+        parentId,
+        title,
+        {
+          fileId,
+          fileName: file.name,
+          sizeBytes: file.size,
+          lastPage: 1,
+        },
+        openInNewPane ? { newPane: true } : undefined
+      );
+    },
+    [importPdfPage]
+  );
+
+  // Global drag-and-drop for opening PDF files anywhere in the workspace
+  useEffect(() => {
+    const hasFilePayload = (e: DragEvent) =>
+      Array.from(e.dataTransfer?.types ?? []).includes('Files');
+
+    const onDragEnter = (e: DragEvent) => {
+      if (!hasFilePayload(e)) return;
+      dragDepthRef.current += 1;
+      setDraggingPdf(true);
+    };
+    const onDragOver = (e: DragEvent) => {
+      if (!hasFilePayload(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    };
+    const onDragLeave = (e: DragEvent) => {
+      if (!hasFilePayload(e)) return;
+      dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+      if (dragDepthRef.current === 0) setDraggingPdf(false);
+    };
+    const onDrop = (e: DragEvent) => {
+      dragDepthRef.current = 0;
+      setDraggingPdf(false);
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      const pdfs = files.filter((f) => f.name.toLowerCase().endsWith('.pdf') || f.type === 'application/pdf');
+      if (pdfs.length === 0) return;
+      e.preventDefault();
+      const openBeside = e.metaKey || e.ctrlKey || e.shiftKey;
+      for (const pdfFile of pdfs) {
+        void openPdfFile(pdfFile, null, openBeside);
+      }
+    };
+
+    window.addEventListener('dragenter', onDragEnter);
+    window.addEventListener('dragover', onDragOver);
+    window.addEventListener('dragleave', onDragLeave);
+    window.addEventListener('drop', onDrop);
+    return () => {
+      window.removeEventListener('dragenter', onDragEnter);
+      window.removeEventListener('dragover', onDragOver);
+      window.removeEventListener('dragleave', onDragLeave);
+      window.removeEventListener('drop', onDrop);
+    };
+  }, [openPdfFile]);
+
   const onFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
     for (const file of Array.from(files)) {
       const lowerName = file.name.toLowerCase();
+      if (lowerName.endsWith('.pdf') || file.type === 'application/pdf') {
+        await openPdfFile(file, importTargetParentRef.current, false);
+        continue;
+      }
       if (lowerName.endsWith('.excalidraw') || lowerName.endsWith('.svg')) {
         const parsedSketch = await parseExcalidrawFile(file);
         if (parsedSketch) {
@@ -171,6 +258,7 @@ const DiaflexShell: React.FC = () => {
         onOpenExportModal={(pageId) => setExportState({ open: true, pageId })}
         onOpenColorKey={() => setColorKeyOpen(true)}
         onImportFiles={(parentId) => triggerImport(parentId)}
+        onOpenPdf={(parentId) => triggerPdfOpen(parentId)}
       />
 
       <WorkspacePanes
@@ -185,6 +273,7 @@ const DiaflexShell: React.FC = () => {
         onClose={() => setCmdOpen(false)}
         onOpenExport={() => setExportState({ open: true })}
         onTriggerImport={() => triggerImport(null)}
+        onTriggerPdfOpen={() => triggerPdfOpen(null)}
       />
 
       <ExportModal
@@ -199,11 +288,32 @@ const DiaflexShell: React.FC = () => {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".md,.markdown,.mmd,.excalidraw,.svg,.json,text/markdown,text/plain,image/svg+xml"
+        accept=".pdf,.md,.markdown,.mmd,.excalidraw,.svg,.json,application/pdf,text/markdown,text/plain,image/svg+xml"
         multiple
         style={{ display: 'none' }}
         onChange={onFilesSelected}
       />
+
+      <input
+        ref={pdfInputRef}
+        type="file"
+        accept=".pdf,application/pdf"
+        multiple
+        style={{ display: 'none' }}
+        onChange={onFilesSelected}
+      />
+
+      {draggingPdf && (
+        <div className="pdf-drop-overlay">
+          <div className="pdf-drop-card">
+            <FileText size={28} style={{ color: 'var(--accent)' }} />
+            <span>Drop PDF to open in Diaflex</span>
+            <span style={{ fontSize: 12, fontWeight: 400, color: 'var(--text-muted)' }}>
+              Hold Cmd or Shift while dropping to open in a split pane
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

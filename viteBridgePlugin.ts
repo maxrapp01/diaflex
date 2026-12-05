@@ -65,6 +65,19 @@ export function diaflexAiBridgePlugin(): Plugin {
           return Promise.resolve({ ok: true, result: { connectedTabs: clients.size } });
         }
 
+        if (action === 'openPdf' && typeof args.path === 'string' && !args.dataBase64) {
+          const pdfPath = path.resolve(args.path);
+          if (!fs.existsSync(pdfPath)) {
+            return Promise.resolve({ ok: false, error: `PDF file not found: ${pdfPath}` });
+          }
+          const buf = fs.readFileSync(pdfPath);
+          args = {
+            ...args,
+            dataBase64: buf.toString('base64'),
+            fileName: typeof args.fileName === 'string' && args.fileName ? args.fileName : path.basename(pdfPath),
+          };
+        }
+
         const tab = Array.from(clients).pop();
         if (!tab) {
           return Promise.resolve({
@@ -265,14 +278,17 @@ export function diaflexAiBridgePlugin(): Plugin {
           return;
         }
 
-        // 6. Visual feedback endpoint: renders ANY diagram or sketch block to PNG bytes
+        // 6. Visual feedback endpoint: renders ANY diagram, sketch, or PDF page to PNG bytes
         if (req.method === 'GET' && pathname === '/__diaflex/render') {
           const page = parsed.searchParams.get('page') ?? parsed.searchParams.get('ref') ?? '';
           const blockId = parsed.searchParams.get('blockId') ?? parsed.searchParams.get('block') ?? '';
+          const pdfPageRaw = parsed.searchParams.get('pdfPage');
+          const pdfPage = pdfPageRaw ? parseInt(pdfPageRaw, 10) : NaN;
           const themeParam = parsed.searchParams.get('theme');
           const out = await dispatchToTab('renderBlock', {
             pageRef: page || undefined,
             blockId: blockId || undefined,
+            ...(Number.isFinite(pdfPage) ? { pdfPage } : {}),
             ...(themeParam === 'light' || themeParam === 'dark' ? { theme: themeParam } : {}),
           });
           const resObj = out.result as { dataURL?: string } | undefined;
@@ -285,6 +301,28 @@ export function diaflexAiBridgePlugin(): Plugin {
             res.end(buf);
           } else {
             sendJson(res, 404, out);
+          }
+          return;
+        }
+
+        // 6b. Live viewport screenshot endpoint: captures the exact open Diaflex window or pane
+        if (req.method === 'GET' && pathname === '/__diaflex/screenshot') {
+          const pane = parsed.searchParams.get('pane') ?? undefined;
+          const scope = parsed.searchParams.get('scope') ?? undefined;
+          const out = await dispatchToTab('captureScreenshot', {
+            ...(pane ? { pane } : {}),
+            ...(scope ? { scope } : {}),
+          });
+          const resObj = out.result as { dataURL?: string } | undefined;
+          if (out.ok && resObj?.dataURL?.startsWith('data:image/png;base64,')) {
+            const b64 = resObj.dataURL.slice('data:image/png;base64,'.length);
+            const buf = Buffer.from(b64, 'base64');
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'image/png');
+            res.setHeader('Content-Length', String(buf.length));
+            res.end(buf);
+          } else {
+            sendJson(res, 500, out);
           }
           return;
         }

@@ -143,6 +143,19 @@ export interface ColumnsBlock {
 
 export type PageBlock = LeafBlock | ColumnsBlock;
 
+export interface PdfMetadata {
+  /** IndexedDB key in `diaflex-pdf-files` */
+  fileId: string;
+  /** Original file name (e.g. "attention-is-all-you-need.pdf") */
+  fileName: string;
+  /** Total page count once loaded */
+  pageCount?: number;
+  /** File size in bytes */
+  sizeBytes?: number;
+  /** Last viewed 1-based page number */
+  lastPage?: number;
+}
+
 export interface PageItem {
   id: string;
   title: string;
@@ -150,6 +163,8 @@ export interface PageItem {
   order: number;
   icon?: string;
   blocks: PageBlock[];
+  /** When present, this page renders as an interactive PDF reader pane */
+  pdf?: PdfMetadata;
   createdAt: number;
   updatedAt: number;
 }

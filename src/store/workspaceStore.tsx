@@ -13,6 +13,7 @@ import {
   replaceLeafBlock,
 } from '../utils/pageBlocks';
 import { buildSubgraphChildDiagram, collapseSubgraphToNode, resolveDrillTargets } from './drilldown';
+import { deletePdfFile } from './pdfFilesDb';
 import type {
   ColorKey,
   ColorName,
@@ -25,6 +26,7 @@ import type {
   PageItem,
   PaneItem,
   PaneLayoutMode,
+  PdfMetadata,
   SketchBlock,
   SketchData,
   WorkspaceState,
@@ -398,6 +400,8 @@ export interface WorkspaceContextValue {
   setColorKey: (key: ColorKey) => void;
   // Workspace utilities
   importPage: (parentId: string | null, title: string, blocks: PageBlock[]) => void;
+  importPdfPage: (parentId: string | null, title: string, pdf: PdfMetadata, nav?: NavOptions) => string;
+  updatePdfMeta: (pageId: string, patch: Partial<PdfMetadata>) => void;
   replaceWorkspace: (next: WorkspaceState) => void;
   resetToSeed: () => void;
   // Ancestor breadcrumb helper
@@ -628,7 +632,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       const remaining: Record<string, PageItem> = {};
       for (const [k, v] of Object.entries(prev.pages)) {
-        if (!toRemove.has(k)) {
+        if (toRemove.has(k)) {
+          if (v.pdf?.fileId) void deletePdfFile(v.pdf.fileId);
+          continue;
+        }
+        {
           // Clean up broken drillDownPageId links
           const cleanedBlocks = mapLeafBlocks(v.blocks, (blk) => {
             if (blk.type !== 'diagram') return blk;
@@ -1585,6 +1593,57 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [createPage]
   );
 
+  const importPdfPage = useCallback(
+    (parentId: string | null, title: string, pdf: PdfMetadata, nav?: NavOptions): string => {
+      const id = newPageId();
+      const now = Date.now();
+      const cleanTitle = title.trim() || pdf.fileName.replace(/\.pdf$/i, '') || 'PDF Document';
+
+      setState((prev) => {
+        const siblings = Object.values(prev.pages).filter((p) => p.parentId === parentId);
+        const maxOrder = siblings.reduce((m, p) => Math.max(m, p.order), -1);
+        const page: PageItem = {
+          id,
+          title: cleanTitle,
+          parentId,
+          order: maxOrder + 1,
+          blocks: [],
+          pdf,
+          createdAt: now,
+          updatedAt: now,
+        };
+        recordUndoSnapshot(prev.pages);
+        return navigateTo({ ...prev, pages: { ...prev.pages, [id]: page } }, id, nav);
+      });
+      return id;
+    },
+    [recordUndoSnapshot]
+  );
+
+  const updatePdfMeta = useCallback((pageId: string, patch: Partial<PdfMetadata>) => {
+    setState((prev) => {
+      const page = prev.pages[pageId];
+      if (!page?.pdf) return prev;
+      const nextPdf: PdfMetadata = { ...page.pdf, ...patch };
+      if (
+        nextPdf.fileId === page.pdf.fileId &&
+        nextPdf.fileName === page.pdf.fileName &&
+        nextPdf.pageCount === page.pdf.pageCount &&
+        nextPdf.sizeBytes === page.pdf.sizeBytes &&
+        nextPdf.lastPage === page.pdf.lastPage
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        pages: {
+          ...prev.pages,
+          [pageId]: { ...page, pdf: nextPdf },
+        },
+      };
+    });
+  }, []);
+
   const setColorKeyEntry = useCallback((color: ColorName, meaning: string) => {
     setState((prev) => {
       const next: ColorKey = { ...prev.colorKey };
@@ -1686,6 +1745,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setColorKeyEntry,
       setColorKey,
       importPage,
+      importPdfPage,
+      updatePdfMeta,
       replaceWorkspace,
       resetToSeed,
       getPagePath,
@@ -1751,6 +1812,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setColorKeyEntry,
       setColorKey,
       importPage,
+      importPdfPage,
+      updatePdfMeta,
       replaceWorkspace,
       resetToSeed,
       getPagePath,

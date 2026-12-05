@@ -11,7 +11,7 @@
  *   pnpm diaflex pages
  *   pnpm diaflex page [pageIdOrTitle]
  *   pnpm diaflex markdown [pageIdOrTitle]
- *   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--theme light|dark]
+ *   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--pdf-page <N>] [--theme light|dark]
  *   pnpm diaflex cmd <action> [jsonArgs]
  */
 
@@ -138,7 +138,8 @@ Commands:
   pnpm diaflex pages
   pnpm diaflex page [pageIdOrTitle]
   pnpm diaflex markdown [pageIdOrTitle]
-  pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--theme light|dark]
+  pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--pdf-page <N>] [--theme light|dark]
+  pnpm diaflex screenshot [outPath] [--pane active|<paneId|pageTitle>] [--no-sidebar]
   pnpm diaflex cmd <action> [jsonArgs]   (or pipe JSON args on stdin)`);
     return;
   }
@@ -161,9 +162,11 @@ Commands:
   } else if (sub === 'render') {
     const { positional, flags } = parseFlags(rest);
     const outPath = positional[0] || path.join('/tmp', `diaflex-render-${Date.now()}.png`);
+    const pdfPageNum = flags['pdf-page'] ? parseInt(String(flags['pdf-page']), 10) : NaN;
     const args = {
       ...(flags.page ? { pageRef: flags.page } : {}),
       ...(flags.block ? { blockId: flags.block } : {}),
+      ...(Number.isFinite(pdfPageNum) ? { pdfPage: pdfPageNum } : {}),
       ...(flags.theme === 'light' || flags.theme === 'dark' ? { theme: flags.theme } : {}),
     };
     out = await dispatch('renderBlock', args);
@@ -181,6 +184,35 @@ Commands:
             blockId: out.result.blockId,
             blockType: out.result.blockType,
             title: out.result.title,
+            width: out.result.width,
+            height: out.result.height,
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
+  } else if (sub === 'screenshot') {
+    const { positional, flags } = parseFlags(rest);
+    const outPath = positional[0] || path.join('/tmp', `diaflex-screenshot-${Date.now()}.png`);
+    const args = {
+      ...(flags.pane ? { pane: String(flags.pane) } : {}),
+      ...(flags['no-sidebar'] ? { scope: 'workspace' } : {}),
+    };
+    out = await dispatch('captureScreenshot', args);
+    if (out.ok && out.result?.dataURL?.startsWith('data:image/png;base64,')) {
+      const b64 = out.result.dataURL.slice('data:image/png;base64,'.length);
+      const absOut = path.resolve(outPath);
+      fs.mkdirSync(path.dirname(absOut), { recursive: true });
+      fs.writeFileSync(absOut, Buffer.from(b64, 'base64'));
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            path: absOut,
+            scope: out.result.scope,
+            ...(out.result.paneId ? { paneId: out.result.paneId } : {}),
             width: out.result.width,
             height: out.result.height,
           },

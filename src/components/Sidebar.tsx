@@ -30,6 +30,7 @@ interface SidebarProps {
   /** Opens the workspace default colour key */
   onOpenColorKey: () => void;
   onImportFiles: (parentId: string | null) => void;
+  onOpenPdf: (parentId: string | null) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -37,6 +38,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenExportModal,
   onOpenColorKey,
   onImportFiles,
+  onOpenPdf,
 }) => {
   const {
     state,
@@ -238,6 +240,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
           <div className="tree-badges">
             {isSticky && <span className="tree-dot-pin" title="Pinned in sticky pane" />}
+            {page.pdf && <span className="pdf-tree-badge">PDF</span>}
             {diagramCount > 0 && (
               <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{diagramCount}</span>
             )}
@@ -327,8 +330,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
             type="button"
             className="icon-btn"
             style={{ width: 22, height: 22, minWidth: 22 }}
-            title="Import .md or .mmd"
-            aria-label="Import Markdown or Mermaid file"
+            title="Open PDF in pane"
+            aria-label="Open PDF in pane"
+            onClick={() => onOpenPdf(null)}
+          >
+            <FileText size={13} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn"
+            style={{ width: 22, height: 22, minWidth: 22 }}
+            title="Import .pdf, .md, .excalidraw, or .json"
+            aria-label="Import file"
             onClick={() => onImportFiles(null)}
           >
             <Upload size={13} />

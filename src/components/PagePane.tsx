@@ -25,6 +25,7 @@ import { findBlockById, flattenLeafBlocks } from '../utils/pageBlocks';
 import { ColumnsBlockView } from './ColumnsBlockView';
 import { DiagramEditor } from './DiagramEditor';
 import { MarkdownBlockView } from './MarkdownBlock';
+import { PdfPaneView } from './PdfPaneView';
 import { SketchEditor } from './SketchEditor';
 
 export interface DrillParentSource {
@@ -344,15 +345,17 @@ export const PagePane: React.FC<PagePaneProps> = ({
           >
             <Columns2 size={14} />
           </button>
-          <button
-            type="button"
-            className="icon-btn"
-            title="Export page as Markdown"
-            aria-label="Export page as Markdown"
-            onClick={() => onExportPage(page.id)}
-          >
-            <Download size={14} />
-          </button>
+          {!page.pdf && (
+            <button
+              type="button"
+              className="icon-btn"
+              title="Export page as Markdown"
+              aria-label="Export page as Markdown"
+              onClick={() => onExportPage(page.id)}
+            >
+              <Download size={14} />
+            </button>
+          )}
           {canClose && (
             <button
               type="button"
@@ -395,7 +398,9 @@ export const PagePane: React.FC<PagePaneProps> = ({
         </div>
       )}
 
-      {focusedBlock && focusedBlock.type === 'diagram' ? (
+      {page.pdf ? (
+        <PdfPaneView page={page} paneId={pane.id} isSticky={pane.sticky} />
+      ) : focusedBlock && focusedBlock.type === 'diagram' ? (
         <div className="pane-body-focused">
           <DiagramEditor
             pageId={page.id}
