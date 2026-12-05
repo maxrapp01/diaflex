@@ -481,7 +481,8 @@ export function useDiaflexLiveBridge(): void {
             ? null
             : findPage(c, opts.parent).id;
 
-        let blocks: PageBlock[] | undefined;
+        // Always pass blocks so an AI-created page never opens its first block in the editor
+        let blocks: PageBlock[] = [{ id: `blk-${crypto.randomUUID().slice(0, 8)}`, type: 'markdown', content: '' }];
         if (typeof opts.markdown === 'string') {
           const rawBlocks = splitMarkdownIntoBlocks(opts.markdown);
           blocks = await hydrateParsedSketchBlocks(
@@ -534,7 +535,8 @@ export function useDiaflexLiveBridge(): void {
       addMarkdown(pageRef, opts) {
         const c = ctxRef.current;
         const page = findPage(c, pageRef);
-        const blockId = c.addBlock(page.id, 'markdown', opts.afterBlockId);
+        // AI-added text renders right away instead of opening in the editor
+        const blockId = c.addBlock(page.id, 'markdown', opts.afterBlockId, { autoEdit: false });
         c.updateMarkdownBlock(page.id, blockId, opts.content);
         return { pageId: page.id, blockId };
       },
@@ -553,7 +555,7 @@ export function useDiaflexLiveBridge(): void {
       splitBlockIntoColumns(pageRef, blockId) {
         const c = ctxRef.current;
         const page = findPage(c, pageRef);
-        const columnsBlockId = c.splitBlockIntoColumns(page.id, blockId);
+        const columnsBlockId = c.splitBlockIntoColumns(page.id, blockId, { autoEdit: false });
         return { pageId: page.id, columnsBlockId };
       },
 
@@ -572,7 +574,7 @@ export function useDiaflexLiveBridge(): void {
         const existingBlock = rawExisting?.type === 'diagram' ? rawExisting : undefined;
 
         if (!targetId) {
-          targetId = c.addBlock(page.id, 'diagram', opts.afterBlockId);
+          targetId = c.addBlock(page.id, 'diagram', opts.afterBlockId, { autoEdit: false });
         } else if (!existingBlock) {
           throw new Error(`No diagram block "${targetId}" on page "${page.title}".`);
         }
@@ -609,7 +611,7 @@ export function useDiaflexLiveBridge(): void {
         const existingBlock = rawExisting?.type === 'sketch' ? rawExisting : undefined;
 
         if (!targetId) {
-          targetId = c.addBlock(page.id, 'sketch', opts.afterBlockId);
+          targetId = c.addBlock(page.id, 'sketch', opts.afterBlockId, { autoEdit: false });
         } else if (!existingBlock) {
           throw new Error(`No sketch block "${targetId}" on page "${page.title}".`);
         }

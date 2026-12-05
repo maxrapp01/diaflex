@@ -323,14 +323,20 @@ export interface WorkspaceContextValue {
   duplicatePage: (pageId: string) => void;
   movePage: (pageId: string, newParentId: string | null) => void;
   // Block CRUD
-  addBlock: (pageId: string, type: 'markdown' | 'diagram' | 'sketch' | 'columns', afterBlockId?: string) => string;
+  /** opts.autoEdit (default true) opens a new text block ready to type in; the AI bridge passes false */
+  addBlock: (
+    pageId: string,
+    type: 'markdown' | 'diagram' | 'sketch' | 'columns',
+    afterBlockId?: string,
+    opts?: { autoEdit?: boolean }
+  ) => string;
   addBlockToColumn: (
     pageId: string,
     columnsBlockId: string,
     colIndex: number,
     type: 'markdown' | 'diagram' | 'sketch'
   ) => string;
-  splitBlockIntoColumns: (pageId: string, blockId: string) => string;
+  splitBlockIntoColumns: (pageId: string, blockId: string, opts?: { autoEdit?: boolean }) => string;
   unwrapColumnsBlock: (pageId: string, columnsBlockId: string) => void;
   addColumnToColumnsBlock: (pageId: string, columnsBlockId: string) => void;
   removeColumnFromColumnsBlock: (pageId: string, columnsBlockId: string, colIndex: number) => void;
@@ -752,12 +758,18 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       : { id, type: 'diagram', title: 'New Diagram', diagram: makeEmptyDiagram() };
 
   const addBlock = useCallback(
-    (pageId: string, type: 'markdown' | 'diagram' | 'sketch' | 'columns', afterBlockId?: string) => {
+    (
+      pageId: string,
+      type: 'markdown' | 'diagram' | 'sketch' | 'columns',
+      afterBlockId?: string,
+      opts?: { autoEdit?: boolean }
+    ) => {
       const id = newBlockId();
       const firstColMdId = type === 'columns' ? newBlockId() : null;
       const secondColMdId = type === 'columns' ? newBlockId() : null;
-      if (type === 'markdown') setAutoEditBlockId(id);
-      if (firstColMdId) setAutoEditBlockId(firstColMdId);
+      const autoEdit = opts?.autoEdit ?? true;
+      if (autoEdit && type === 'markdown') setAutoEditBlockId(id);
+      if (autoEdit && firstColMdId) setAutoEditBlockId(firstColMdId);
 
       setState((prev) => {
         const page = prev.pages[pageId];
@@ -838,10 +850,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const splitBlockIntoColumns = useCallback(
-    (pageId: string, blockId: string) => {
+    (pageId: string, blockId: string, opts?: { autoEdit?: boolean }) => {
       const colsId = newBlockId();
       const rightBlockId = newBlockId();
-      setAutoEditBlockId(rightBlockId);
+      if (opts?.autoEdit ?? true) setAutoEditBlockId(rightBlockId);
       setState((prev) => {
         const page = prev.pages[pageId];
         if (!page) return prev;
