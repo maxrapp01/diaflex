@@ -12,6 +12,7 @@ import {
   FileText,
   Folder,
   Network,
+  PenTool,
   Pin,
   PinOff,
   Plus,
@@ -19,9 +20,12 @@ import {
   X,
 } from 'lucide-react';
 import { useWorkspace } from '../store/workspaceStore';
-import type { DrillLink, PaneItem } from '../types/model';
+import type { DrillLink, LeafBlock, PaneItem } from '../types/model';
+import { findBlockById, flattenLeafBlocks } from '../utils/pageBlocks';
+import { ColumnsBlockView } from './ColumnsBlockView';
 import { DiagramEditor } from './DiagramEditor';
 import { MarkdownBlockView } from './MarkdownBlock';
+import { SketchEditor } from './SketchEditor';
 
 export interface DrillParentSource {
   parentPageId: string;
@@ -31,7 +35,7 @@ export interface DrillParentSource {
   sourceKind: 'node' | 'subgraph' | 'link';
   sourceId: string;
   sourceLabel: string;
-  /** Colour of that node / subgraph / link — the child pane is outlined in it */
+  /** Colour of that node / subgraph / link (the child pane is outlined in it) */
   color: string;
 }
 
@@ -114,6 +118,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
     renamePage,
     createPage,
     addBlock,
+    splitBlockIntoColumns,
     updateMarkdownBlock,
     commitMarkdownBlock,
     deleteBlock,
@@ -137,9 +142,61 @@ export const PagePane: React.FC<PagePaneProps> = ({
 
   if (!page) return null;
 
-  const focusedDiagram = pane.focusedBlockId
-    ? page.blocks.find((b) => b.id === pane.focusedBlockId && b.type === 'diagram')
-    : undefined;
+  const rawFocused = pane.focusedBlockId ? findBlockById(page.blocks, pane.focusedBlockId) : undefined;
+  const focusedBlock =
+    rawFocused && (rawFocused.type === 'diagram' || rawFocused.type === 'sketch') ? rawFocused : undefined;
+
+  const renderLeafBlock = (leaf: LeafBlock) => {
+    if (leaf.type === 'markdown') {
+      return (
+        <MarkdownBlockView
+          blockId={leaf.id}
+          pageId={page.id}
+          paneId={pane.id}
+          content={leaf.content}
+          editable={editMode}
+          openDrillLinkMap={openDrillLinkMap}
+          onChange={(next) => updateMarkdownBlock(page.id, leaf.id, next)}
+          onDone={() => commitMarkdownBlock(page.id, leaf.id)}
+        />
+      );
+    }
+    if (leaf.type === 'sketch') {
+      return (
+        <SketchEditor
+          pageId={page.id}
+          block={leaf}
+          paneId={pane.id}
+          focused={false}
+          onToggleFocus={() => setPaneFocusedBlock(pane.id, leaf.id)}
+          onOpenInNewPane={() =>
+            openPage(page.id, {
+              newPane: true,
+              focusedBlockId: leaf.id,
+              sourcePaneId: pane.id,
+            })
+          }
+        />
+      );
+    }
+    return (
+      <DiagramEditor
+        pageId={page.id}
+        block={leaf}
+        paneId={pane.id}
+        focused={false}
+        openDrillLinkMap={openDrillLinkMap}
+        onToggleFocus={() => setPaneFocusedBlock(pane.id, leaf.id)}
+        onOpenInNewPane={() =>
+          openPage(page.id, {
+            newPane: true,
+            focusedBlockId: leaf.id,
+            sourcePaneId: pane.id,
+          })
+        }
+      />
+    );
+  };
 
   // Where this page was drilled into from: the source whose page is open beside it, else the
   // first diagram node / subgraph that points here (a mere text mention is not a parent)
@@ -157,6 +214,8 @@ export const PagePane: React.FC<PagePaneProps> = ({
 
   return (
     <section
+      data-pane-id={pane.id}
+      data-page-id={page.id}
       className={`pane-shell${isActive ? ' is-active' : ''}${pane.sticky ? ' is-sticky' : ''}${activeDrillLink ? ' is-drill-child' : ''}`}
       style={
         activeDrillLink
@@ -175,7 +234,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
       )}
       <header className="pane-header" {...linkHoverProps}>
         <div className="pane-breadcrumbs">
-          {focusedDiagram ? (
+          {focusedBlock ? (
             <button
               type="button"
               className="icon-btn"
@@ -232,8 +291,8 @@ export const PagePane: React.FC<PagePaneProps> = ({
                 className={`crumb-btn${idx === path.length - 1 ? ' current' : ''}`}
                 title={`${crumb.title} (Cmd+Click to open in new pane)`}
                 onClick={(e) => {
-                  if (crumb.id === page.id && !focusedDiagram) return;
-                  if (crumb.id === page.id && focusedDiagram) {
+                  if (crumb.id === page.id && !focusedBlock) return;
+                  if (crumb.id === page.id && focusedBlock) {
                     setPaneFocusedBlock(pane.id, undefined);
                     return;
                   }
@@ -247,10 +306,10 @@ export const PagePane: React.FC<PagePaneProps> = ({
               </button>
             </React.Fragment>
           ))}
-          {focusedDiagram && focusedDiagram.type === 'diagram' && (
+          {focusedBlock && (focusedBlock.type === 'diagram' || focusedBlock.type === 'sketch') && (
             <>
               <ChevronRight size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-              <span className="crumb-btn current">{focusedDiagram.title}</span>
+              <span className="crumb-btn current">{focusedBlock.title}</span>
             </>
           )}
           {pane.sticky && (
@@ -336,14 +395,24 @@ export const PagePane: React.FC<PagePaneProps> = ({
         </div>
       )}
 
-      {focusedDiagram && focusedDiagram.type === 'diagram' ? (
+      {focusedBlock && focusedBlock.type === 'diagram' ? (
         <div className="pane-body-focused">
           <DiagramEditor
             pageId={page.id}
-            block={focusedDiagram}
+            block={focusedBlock}
             paneId={pane.id}
             focused
             openDrillLinkMap={openDrillLinkMap}
+            onToggleFocus={() => setPaneFocusedBlock(pane.id, undefined)}
+          />
+        </div>
+      ) : focusedBlock && focusedBlock.type === 'sketch' ? (
+        <div className="pane-body-focused">
+          <SketchEditor
+            pageId={page.id}
+            block={focusedBlock}
+            paneId={pane.id}
+            focused
             onToggleFocus={() => setPaneFocusedBlock(pane.id, undefined)}
           />
         </div>
@@ -372,6 +441,20 @@ export const PagePane: React.FC<PagePaneProps> = ({
                   >
                     <Plus size={11} /> Diagram
                   </button>
+                  <button
+                    type="button"
+                    className="insert-pill"
+                    onClick={() => addBlock(page.id, 'sketch', '__START__')}
+                  >
+                    <Plus size={11} /> Sketch
+                  </button>
+                  <button
+                    type="button"
+                    className="insert-pill"
+                    onClick={() => addBlock(page.id, 'columns', '__START__')}
+                  >
+                    <Plus size={11} /> Columns
+                  </button>
                 </div>
                 <div className="block-insert-line" />
               </div>
@@ -379,7 +462,11 @@ export const PagePane: React.FC<PagePaneProps> = ({
 
             {page.blocks.map((block, idx) => (
               <React.Fragment key={block.id}>
-                <div className="block-wrapper">
+                <div
+                  className="block-wrapper"
+                  data-block-id={block.id}
+                  data-block-type={block.type}
+                >
                   {editMode && (
                     <div className="block-controls">
                       <button
@@ -402,6 +489,17 @@ export const PagePane: React.FC<PagePaneProps> = ({
                       >
                         <ArrowDown size={12} />
                       </button>
+                      {block.type !== 'columns' && (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          style={{ width: 22, height: 22, minWidth: 22 }}
+                          title="Split into 2 side-by-side columns"
+                          onClick={() => splitBlockIntoColumns(page.id, block.id)}
+                        >
+                          <Columns2 size={12} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="icon-btn danger"
@@ -414,33 +512,14 @@ export const PagePane: React.FC<PagePaneProps> = ({
                     </div>
                   )}
 
-                  {block.type === 'markdown' ? (
-                    <MarkdownBlockView
-                      blockId={block.id}
-                      pageId={page.id}
-                      paneId={pane.id}
-                      content={block.content}
-                      editable={editMode}
-                      openDrillLinkMap={openDrillLinkMap}
-                      onChange={(next) => updateMarkdownBlock(page.id, block.id, next)}
-                      onDone={() => commitMarkdownBlock(page.id, block.id)}
-                    />
-                  ) : (
-                    <DiagramEditor
+                  {block.type === 'columns' ? (
+                    <ColumnsBlockView
                       pageId={page.id}
                       block={block}
-                      paneId={pane.id}
-                      focused={false}
-                      openDrillLinkMap={openDrillLinkMap}
-                      onToggleFocus={() => setPaneFocusedBlock(pane.id, block.id)}
-                      onOpenInNewPane={() =>
-                        openPage(page.id, {
-                          newPane: true,
-                          focusedBlockId: block.id,
-                          sourcePaneId: pane.id,
-                        })
-                      }
+                      renderLeaf={renderLeafBlock}
                     />
+                  ) : (
+                    renderLeafBlock(block)
                   )}
                 </div>
 
@@ -462,6 +541,20 @@ export const PagePane: React.FC<PagePaneProps> = ({
                       >
                         <Plus size={11} /> Diagram
                       </button>
+                      <button
+                        type="button"
+                        className="insert-pill"
+                        onClick={() => addBlock(page.id, 'sketch', block.id)}
+                      >
+                        <Plus size={11} /> Sketch
+                      </button>
+                      <button
+                        type="button"
+                        className="insert-pill"
+                        onClick={() => addBlock(page.id, 'columns', block.id)}
+                      >
+                        <Plus size={11} /> Columns
+                      </button>
                     </div>
                     <div className="block-insert-line" />
                   </div>
@@ -482,9 +575,23 @@ export const PagePane: React.FC<PagePaneProps> = ({
               <button
                 type="button"
                 className="btn btn-sm"
+                onClick={() => addBlock(page.id, 'sketch')}
+              >
+                <PenTool size={13} /> Add Sketch
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
                 onClick={() => addBlock(page.id, 'markdown')}
               >
                 <FileText size={13} /> Add Text
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => addBlock(page.id, 'columns')}
+              >
+                <Columns2 size={13} /> Add Columns
               </button>
               <button
                 type="button"
@@ -512,10 +619,17 @@ export const PagePane: React.FC<PagePaneProps> = ({
               </div>
               <div className="subpages-grid">
                 {childPages.map((child) => {
-                  const diagCount = child.blocks.filter((b) => b.type === 'diagram').length;
+                  const leaves = flattenLeafBlocks(child.blocks);
+                  const diagCount = leaves.filter((b) => b.type === 'diagram').length;
+                  const sketchCount = leaves.filter((b) => b.type === 'sketch').length;
                   const grandCount = Object.values(state.pages).filter(
                     (p) => p.parentId === child.id
                   ).length;
+                  const metaParts = [
+                    diagCount > 0 ? `${diagCount} diag` : '',
+                    sketchCount > 0 ? `${sketchCount} sketch` : '',
+                    grandCount > 0 ? `${grandCount} sub` : '',
+                  ].filter(Boolean);
                   const link = openDrillLinkMap[child.id];
                   return (
                     <button
@@ -546,9 +660,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
                         <span className="subpage-card-title">{child.title}</span>
                       </div>
                       <span className="subpage-card-meta">
-                        {diagCount > 0 ? `${diagCount} diag` : ''}
-                        {diagCount > 0 && grandCount > 0 ? ' · ' : ''}
-                        {grandCount > 0 ? `${grandCount} sub` : ''}
+                        {metaParts.join(' · ')}
                       </span>
                     </button>
                   );

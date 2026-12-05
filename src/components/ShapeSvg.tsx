@@ -1,6 +1,51 @@
 import React from 'react';
 import type { NodeShape } from '../types/model';
 
+export type PortName = 'n' | 's' | 'e' | 'w';
+
+/**
+ * Exact local (0..w, 0..h) attachment coordinates for each cardinal port so edges
+ * and port handles connect flush to the rendered outline of every shape
+ * (including slanted parallelograms, trapezoids, and the notched flag).
+ */
+export function getShapePortOffset(
+  shape: NodeShape,
+  w: number,
+  h: number,
+  port: PortName
+): { x: number; y: number } {
+  if (port === 'n') return { x: w / 2, y: 0 };
+  if (port === 's') return { x: w / 2, y: h };
+
+  let leftInset = 0;
+  let rightInset = 0;
+
+  switch (shape) {
+    case 'parallelogram':
+    case 'parallelogram-alt': {
+      const slant = Math.min(18, w * 0.16);
+      leftInset = slant / 2;
+      rightInset = slant / 2;
+      break;
+    }
+    case 'trapezoid':
+    case 'trapezoid-alt': {
+      const inset = Math.min(16, w * 0.15);
+      leftInset = inset / 2;
+      rightInset = inset / 2;
+      break;
+    }
+    case 'asymmetric': {
+      leftInset = Math.min(14, w * 0.14);
+      break;
+    }
+  }
+
+  return port === 'w'
+    ? { x: leftInset, y: h / 2 }
+    : { x: w - rightInset, y: h / 2 };
+}
+
 interface ShapeSvgProps {
   shape: NodeShape;
   width: number;

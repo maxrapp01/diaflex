@@ -973,16 +973,20 @@ dialog.diagram-lightbox::backdrop {
 }
 
 .block-list.is-editing {
-  gap: 2px;
+  gap: 0;
 }
 
 .block-insert-zone {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 12px;
+  height: 10px;
   opacity: 0;
   transition: opacity 140ms ease;
+}
+
+.block-list.is-editing > .block-insert-zone:first-child {
+  margin-top: -10px;
 }
 
 .block-insert-zone:hover,
@@ -1310,7 +1314,7 @@ dialog.diagram-lightbox::backdrop {
 .md-block-editor {
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--border-accent);
+  border: 1px solid light-dark(#94a3b8, #4b5563);
   border-radius: 8px;
   background: var(--bg-pane);
   overflow: hidden;
@@ -2084,4 +2088,257 @@ kbd {
   border: 1px solid var(--border-strong);
   background: var(--bg-subtle);
   color: var(--text-secondary);
+}
+
+/* Excalidraw Sketch Block */
+.sketch-workspace {
+  position: relative;
+  width: 100%;
+  background: light-dark(#ffffff, #121212);
+}
+
+.sketch-excalidraw-host {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  isolation: isolate;
+}
+
+.sketch-excalidraw-host .excalidraw {
+  width: 100%;
+  height: 100%;
+}
+
+.sketch-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: light-dark(#ffffff, #121212);
+}
+
+.sketch-transform-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.sketch-canvas-img {
+  display: block;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+
+.sketch-loading {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  min-height: 180px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.sketch-empty {
+  width: 100%;
+  height: 100%;
+  min-height: 200px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-muted);
+  background: var(--bg-canvas);
+}
+
+.sketch-empty p {
+  margin: 0;
+  font-size: 12.5px;
+  max-width: 340px;
+}
+
+.sketch-preview-hint {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  z-index: 5;
+  font-size: 11px;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  padding: 2px 8px;
+  border-radius: 999px;
+  opacity: 0;
+  transition: opacity 140ms ease;
+  pointer-events: none;
+}
+
+.sketch-viewport:hover .sketch-preview-hint {
+  opacity: 0.92;
+}
+
+/* Global Auto-Zoom Toggle & Click-to-Arm Indicator */
+.auto-zoom-btn {
+  gap: 5px;
+  color: var(--text-secondary);
+}
+
+.auto-zoom-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--border-accent);
+  color: var(--accent);
+}
+
+.diagram-card.is-wheel-armed {
+  border-color: light-dark(#94a3b8, #4b5563);
+  box-shadow: 0 0 0 1px light-dark(rgba(148, 163, 184, 0.28), rgba(148, 163, 184, 0.18));
+}
+
+.canvas-hud-armed {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Multi-Column Page Block */
+.columns-block {
+  position: relative;
+  border-radius: 9px;
+}
+
+.columns-block.is-editing {
+  padding: 6px 8px 8px;
+  border: 1px dashed var(--border-strong);
+  background: color-mix(in srgb, var(--bg-subtle) 45%, transparent);
+}
+
+.columns-block-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding-right: 76px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.columns-block-bar-left,
+.columns-block-bar-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.columns-grid {
+  display: grid;
+  align-items: start;
+  width: 100%;
+}
+
+.column-cell {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.columns-block.is-editing .column-cell {
+  min-height: 54px;
+  padding: 4px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg-pane) 75%, transparent);
+  border: 1px solid var(--border-subtle);
+}
+
+.column-item-wrapper {
+  position: relative;
+  min-width: 0;
+}
+
+.column-item-controls {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  z-index: 8;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.column-item-wrapper:hover > .column-item-controls,
+.column-item-controls:focus-within {
+  opacity: 1;
+}
+
+.column-add-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding-top: 2px;
+  opacity: 0.72;
+  transition: opacity 120ms ease;
+}
+
+.column-cell:hover .column-add-row,
+.column-cell.is-empty .column-add-row {
+  opacity: 1;
+}
+
+.columns-divider {
+  align-self: stretch;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.columns-divider.is-editable {
+  cursor: col-resize;
+}
+
+.columns-divider.is-editable::after {
+  content: '';
+  width: 3px;
+  height: 36px;
+  max-height: 60%;
+  border-radius: 999px;
+  background: var(--border-strong);
+  opacity: 0.55;
+  transition: opacity 120ms ease, background 120ms ease, height 120ms ease;
+}
+
+.columns-divider.is-editable:hover::after {
+  opacity: 1;
+  background: light-dark(#64748b, #94a3b8);
+  height: 56px;
+}
+
+/* Collapse multi-column blocks to a single stack when a split pane gets narrow */
+@container (max-width: 580px) {
+  .columns-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 10px;
+  }
+
+  .columns-divider {
+    display: none;
+  }
 }

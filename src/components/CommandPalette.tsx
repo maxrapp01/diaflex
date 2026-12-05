@@ -6,6 +6,7 @@ import {
   Moon,
   PanelLeft,
   Pin,
+  ScanSearch,
   Search,
   Upload,
   X,
@@ -35,7 +36,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   onOpenExport,
   onTriggerImport,
 }) => {
-  const { state, openPage, createPage, toggleSidebar, getPagePath } = useWorkspace();
+  const { state, openPage, createPage, toggleSidebar, autoZoom, toggleAutoZoom, getPagePath } = useWorkspace();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [query, setQuery] = useState('');
@@ -128,10 +129,19 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       },
       {
         id: 'act-import',
-        label: 'Import .md / .mmd File',
-        sub: 'Parse Markdown or Mermaid into a page',
+        label: 'Import .md / .mmd / .excalidraw File',
+        sub: 'Parse Markdown, Mermaid, or Excalidraw into a page',
         kind: 'action',
         run: () => onTriggerImport(),
+      },
+      {
+        id: 'act-autozoom',
+        label: autoZoom ? 'Turn Auto-Zoom Off (⌥Z)' : 'Turn Auto-Zoom On (⌥Z)',
+        sub: autoZoom
+          ? 'Switch to click-to-zoom so mouse wheel scrolls pages'
+          : 'Mouse wheel zooms any hovered diagram or sketch immediately',
+        kind: 'action',
+        run: () => toggleAutoZoom(),
       },
       {
         id: 'act-theme',
@@ -155,7 +165,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       (item) =>
         item.label.toLowerCase().includes(q) || (item.sub?.toLowerCase().includes(q) ?? false)
     );
-  }, [createPage, getPagePath, onOpenExport, onTriggerImport, openPage, query, state.pages, toggleSidebar]);
+  }, [autoZoom, createPage, getPagePath, onOpenExport, onTriggerImport, openPage, query, state.pages, toggleAutoZoom, toggleSidebar]);
 
   useEffect(() => {
     setSelectedIndex(0);
@@ -231,6 +241,8 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
                   <Download size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                 ) : item.id === 'act-import' ? (
                   <Upload size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                ) : item.id === 'act-autozoom' ? (
+                  <ScanSearch size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                 ) : item.id === 'act-theme' ? (
                   <Moon size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                 ) : (

@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Moon, PanelLeftOpen, Pencil, Redo2, Search, Sun, Undo2 } from 'lucide-react';
+import { Eye, Moon, PanelLeftOpen, Pencil, Redo2, ScanSearch, Search, Sun, Undo2 } from 'lucide-react';
 import { COLOR_MAP } from '../grammar/visualGrammar';
 import { useWorkspace } from '../store/workspaceStore';
 import type { DrillLink, PaneLayoutMode } from '../types/model';
+import { flattenLeafBlocks } from '../utils/pageBlocks';
 import { extractPageLinks, resolvePageRef } from '../utils/pageLinks';
 import { getEffectiveScheme, subscribeColorScheme, toggleColorScheme } from '../utils/theme';
 import { PagePane, type DrillParentSource } from './PagePane';
@@ -72,6 +73,8 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
     state,
     editMode,
     setEditMode,
+    autoZoom,
+    toggleAutoZoom,
     canUndo,
     canRedo,
     undo,
@@ -96,7 +99,7 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
     const pages = Object.values(state.pages);
 
     for (const page of pages) {
-      for (const blk of page.blocks) {
+      for (const blk of flattenLeafBlocks(page.blocks)) {
         if (blk.type !== 'diagram') continue;
         for (const n of blk.diagram.nodes) {
           if (!n.drillDownPageId) continue;
@@ -132,7 +135,7 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
         ancestors.add(cur);
       }
       const seen = new Set<string>();
-      for (const blk of page.blocks) {
+      for (const blk of flattenLeafBlocks(page.blocks)) {
         if (blk.type !== 'markdown' || !blk.content.includes('[[')) continue;
         for (const link of extractPageLinks(blk.content)) {
           const target = resolvePageRef(state.pages, link.ref, page.id);
@@ -294,6 +297,22 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
               </button>
             </div>
           )}
+
+          <button
+            type="button"
+            className={`btn btn-sm auto-zoom-btn${autoZoom ? ' active' : ''}`}
+            aria-pressed={autoZoom}
+            title={
+              autoZoom
+                ? 'Auto-Zoom ON: mouse wheel zooms any hovered diagram or sketch (Alt+Z to toggle)'
+                : 'Auto-Zoom OFF: mouse wheel scrolls the page; click a diagram or sketch to zoom it (Alt+Z to toggle)'
+            }
+            onClick={toggleAutoZoom}
+          >
+            <ScanSearch size={13} />
+            <span>Auto-Zoom</span>
+            <kbd>⌥Z</kbd>
+          </button>
 
           <div className="mode-toggle" role="group" aria-label="Workspace mode">
             <button

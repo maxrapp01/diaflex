@@ -1,7 +1,9 @@
 import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { useWorkspace } from '../store/workspaceStore';
+import { findBlockById } from '../utils/pageBlocks';
 import { DiagramEditor } from './DiagramEditor';
+import { SketchEditor } from './SketchEditor';
 
 /**
  * Full-screen blurred lightbox overlay over all panes & sidebar.
@@ -13,10 +15,8 @@ export const DiagramLightbox: React.FC = () => {
   const dialogRef = useRef<HTMLDialogElement | null>(null);
 
   const page = lightboxTarget ? state.pages[lightboxTarget.pageId] : undefined;
-  const block =
-    page && lightboxTarget
-      ? page.blocks.find((b) => b.id === lightboxTarget.blockId && b.type === 'diagram')
-      : undefined;
+  const rawBlock = page && lightboxTarget ? findBlockById(page.blocks, lightboxTarget.blockId) : undefined;
+  const block = rawBlock && (rawBlock.type === 'diagram' || rawBlock.type === 'sketch') ? rawBlock : undefined;
 
   const isOpen = Boolean(lightboxTarget && page && block);
 
@@ -73,7 +73,7 @@ export const DiagramLightbox: React.FC = () => {
       aria-labelledby="lightbox-diagram-title"
       {...({ closedby: 'any' } as Record<string, string>)}
     >
-      {page && block && block.type === 'diagram' && lightboxTarget && (
+      {page && block && (block.type === 'diagram' || block.type === 'sketch') && lightboxTarget && (
         <>
           <div className="lightbox-header">
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
@@ -90,7 +90,7 @@ export const DiagramLightbox: React.FC = () => {
               <button
                 type="button"
                 className="icon-btn"
-                aria-label="Close diagram overlay"
+                aria-label="Close overlay"
                 onClick={() => dialogRef.current?.close()}
               >
                 <X size={15} />
@@ -98,14 +98,25 @@ export const DiagramLightbox: React.FC = () => {
             </div>
           </div>
           <div className="lightbox-body">
-            <DiagramEditor
-              pageId={page.id}
-              block={block}
-              paneId={lightboxTarget.paneId}
-              focused
-              inLightbox
-              onToggleFocus={() => dialogRef.current?.close()}
-            />
+            {block.type === 'diagram' ? (
+              <DiagramEditor
+                pageId={page.id}
+                block={block}
+                paneId={lightboxTarget.paneId}
+                focused
+                inLightbox
+                onToggleFocus={() => dialogRef.current?.close()}
+              />
+            ) : (
+              <SketchEditor
+                pageId={page.id}
+                block={block}
+                paneId={lightboxTarget.paneId}
+                focused
+                inLightbox
+                onToggleFocus={() => dialogRef.current?.close()}
+              />
+            )}
           </div>
         </>
       )}

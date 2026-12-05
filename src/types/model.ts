@@ -72,7 +72,7 @@ export interface DiagramSubgraph {
   id: string;
   title: string;
   color: ColorName;
-  /** Dashed border — a loose / external / not-ours grouping; solid is the default */
+  /** Dashed border: a loose / external / not-ours grouping; solid is the default */
   dashed?: boolean;
   x: number;
   y: number;
@@ -109,7 +109,39 @@ export interface DiagramBlock {
   diagram: DiagramData;
 }
 
-export type PageBlock = MarkdownBlock | DiagramBlock;
+export interface SketchData {
+  /** Non-deleted Excalidraw scene elements serialized as plain JSON objects */
+  elements: Record<string, unknown>[];
+  /** Minimal persisted canvas preferences (background color, grid) */
+  appState?: {
+    viewBackgroundColor?: string;
+    gridSize?: number | null;
+    gridStep?: number;
+  };
+  /** IDs of binary image files referenced by image elements (stored in IndexedDB) */
+  fileIds?: string[];
+}
+
+export interface SketchBlock {
+  id: string;
+  type: 'sketch';
+  title: string;
+  height?: number;
+  sketch: SketchData;
+}
+
+export type LeafBlock = MarkdownBlock | DiagramBlock | SketchBlock;
+
+export interface ColumnsBlock {
+  id: string;
+  type: 'columns';
+  /** 2 or 3 side-by-side columns, each holding an ordered list of leaf blocks */
+  columns: LeafBlock[][];
+  /** Relative column width ratios summing to 1 (e.g. [0.5, 0.5]) */
+  ratios?: number[];
+}
+
+export type PageBlock = LeafBlock | ColumnsBlock;
 
 export interface PageItem {
   id: string;
@@ -138,7 +170,7 @@ export interface PaneItem {
 
 /**
  * A drill-down whose parent and child are both on screen. The child pane is outlined in
- * `color` — the colour of the node, subgraph or link it was opened from.
+ * `color` (the colour of the node, subgraph or link it was opened from).
  */
 export interface DrillLink {
   color: string;

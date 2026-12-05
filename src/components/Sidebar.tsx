@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useWorkspace } from '../store/workspaceStore';
 import type { PageItem } from '../types/model';
+import { flattenLeafBlocks } from '../utils/pageBlocks';
 import { getEffectiveScheme, subscribeColorScheme, toggleColorScheme } from '../utils/theme';
 
 interface SidebarProps {
@@ -144,7 +145,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const expanded = Boolean(state.expandedPageIds[page.id]);
     const isActive = activePane?.pageId === page.id;
     const isSticky = stickyPageIds.has(page.id);
-    const diagramCount = page.blocks.filter((b) => b.type === 'diagram').length;
+    const diagramCount = flattenLeafBlocks(page.blocks).filter(
+      (b) => b.type === 'diagram' || b.type === 'sketch'
+    ).length;
 
     return (
       <React.Fragment key={page.id}>

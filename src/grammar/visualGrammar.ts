@@ -1,8 +1,12 @@
 import type { ColorKey, ColorName, DiagramData, EdgeKind, NodeShape, PageItem } from '../types/model';
+import { mapLeafBlocks } from '../utils/pageBlocks';
 
 export interface ShapeSpec {
   id: NodeShape;
+  /** Semantic role name (e.g. "Process", "Batch / Job") */
   name: string;
+  /** Plain geometric shape name so it's easy to refer to visually (e.g. "Inverted trapezoid") */
+  geometry: string;
   category: 'Core' | 'Data & I/O' | 'Control & Events' | 'Operations';
   meaning: string;
   convention: string;
@@ -16,6 +20,7 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'rect',
     name: 'Process',
+    geometry: 'Rectangle',
     category: 'Core',
     meaning: 'Compute step, service, handler, or transformation',
     convention: 'ISO 5807 Process / C4 Component',
@@ -27,6 +32,7 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'rounded',
     name: 'Activity',
+    geometry: 'Rounded rectangle',
     category: 'Core',
     meaning: 'Lifecycle state, UI view, or soft action',
     convention: 'UML Activity / State node',
@@ -38,6 +44,7 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'stadium',
     name: 'Terminal',
+    geometry: 'Stadium (pill)',
     category: 'Core',
     meaning: 'Entry point, trigger, or terminal end state',
     convention: 'ISO 5807 Terminator',
@@ -49,8 +56,9 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'subroutine',
     name: 'Subprocess',
+    geometry: 'Double-bordered rectangle',
     category: 'Core',
-    meaning: 'Encapsulated subsystem — natural drill-down target',
+    meaning: 'Encapsulated subsystem, natural drill-down target',
     convention: 'ISO 5807 Predefined Process',
     mermaidOpen: '[["',
     mermaidClose: '"]]',
@@ -60,6 +68,7 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'cylinder',
     name: 'Data Store',
+    geometry: 'Cylinder',
     category: 'Data & I/O',
     meaning: 'Database, object store, cache, queue, or ledger',
     convention: 'ISO 5807 Magnetic Disk / C4 Database',
@@ -71,6 +80,7 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'parallelogram',
     name: 'Input',
+    geometry: 'Parallelogram (right-leaning)',
     category: 'Data & I/O',
     meaning: 'Incoming payload, API request, stream ingestion, user input',
     convention: 'ISO 5807 Input/Output (lean right)',
@@ -82,6 +92,7 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'parallelogram-alt',
     name: 'Output',
+    geometry: 'Parallelogram (left-leaning)',
     category: 'Data & I/O',
     meaning: 'Emitted artifact, webhook response, report, export',
     convention: 'Diaflex I/O distinction (lean left)',
@@ -93,6 +104,7 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'diamond',
     name: 'Decision',
+    geometry: 'Diamond',
     category: 'Control & Events',
     meaning: 'Boolean branch, router, condition, or feature gate',
     convention: 'ISO 5807 Decision',
@@ -104,6 +116,7 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'hexagon',
     name: 'Policy / Prep',
+    geometry: 'Hexagon',
     category: 'Control & Events',
     meaning: 'Configuration, auth policy, rate limit, or initialization',
     convention: 'ISO 5807 Preparation',
@@ -115,6 +128,7 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'circle',
     name: 'Event',
+    geometry: 'Circle',
     category: 'Control & Events',
     meaning: 'Domain event, webhook signal, or on-page connector',
     convention: 'BPMN Event / ISO Connector',
@@ -126,6 +140,7 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'double-circle',
     name: 'Barrier / Stop',
+    geometry: 'Double circle',
     category: 'Control & Events',
     meaning: 'Hard stop, SLA breach, terminal event, or sync barrier',
     convention: 'BPMN End Event / State Final',
@@ -137,6 +152,7 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'trapezoid',
     name: 'Manual Op',
+    geometry: 'Trapezoid',
     category: 'Operations',
     meaning: 'Human review, approval gate, or manual ops intervention',
     convention: 'ISO 5807 Manual Operation',
@@ -148,6 +164,7 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'trapezoid-alt',
     name: 'Batch / Job',
+    geometry: 'Inverted trapezoid',
     category: 'Operations',
     meaning: 'Scheduled worker, ETL transform, or build compilation',
     convention: 'Diaflex Automated Batch',
@@ -159,6 +176,7 @@ export const SHAPE_SPECS: ShapeSpec[] = [
   {
     id: 'asymmetric',
     name: 'Signal / Flag',
+    geometry: 'Flag (notched)',
     category: 'Operations',
     meaning: 'Broadcast notification, feature flag, or outgoing alert',
     convention: 'UML Send Signal',
@@ -198,7 +216,7 @@ export const EDGE_SPECS: EdgeSpec[] = [
     name: 'Async / Event',
     mermaidToken: '-.->',
     meaning: 'Asynchronous message, event, or optional path',
-    strokeDasharray: '6 4',
+    strokeDasharray: '5 4.5',
     strokeWidth: 1.75,
     endMarker: 'arrow',
   },
@@ -247,7 +265,7 @@ export const EDGE_SPECS: EdgeSpec[] = [
     name: 'Trace / Note',
     mermaidToken: '-.-',
     meaning: 'Annotation link, telemetry trace, or soft reference',
-    strokeDasharray: '4 4',
+    strokeDasharray: '3 4',
     strokeWidth: 1.5,
   },
 ];
@@ -258,7 +276,7 @@ export const EDGE_MAP: Record<EdgeKind, EdgeSpec> = Object.fromEntries(
 
 export interface ColorSpec {
   id: ColorName;
-  /** Display name — the id capitalised; colours are deliberately just colours */
+  /** Display name (the id capitalised; colours are deliberately just colours) */
   name: string;
   /** Example of what people commonly use it for. A suggestion, never a rule. */
   suggestion: string;
@@ -276,14 +294,14 @@ export interface ColorSpec {
 /**
  * Colour is a free second axis next to shape. Shape answers "what kind of thing is this?"
  * (process, store, decision…). Colour answers one *other* question that you pick per
- * diagram — who owns it, which layer it is in, how healthy it is — and write down in the
+ * diagram (who owns it, which layer it is in, how healthy it is) and write down in the
  * diagram's colour key. Nothing here ties a colour to a shape.
  */
 export const COLOR_SPECS: ColorSpec[] = [
   {
     id: 'gray',
     name: 'Gray',
-    suggestion: 'Default — no special meaning, context, or out of scope',
+    suggestion: 'Default: no special meaning, context, or out of scope',
     swatch: '#64748b',
     fill: 'light-dark(#f8fafc, #1c1e24)',
     stroke: 'light-dark(#64748b, #7b8496)',
@@ -523,7 +541,9 @@ export function normalizePages(pages: Record<string, PageItem>): Record<string, 
   for (const [id, page] of Object.entries(pages)) {
     out[id] = {
       ...page,
-      blocks: page.blocks.map((b) => (b.type === 'diagram' ? { ...b, diagram: normalizeDiagram(b.diagram) } : b)),
+      blocks: mapLeafBlocks(page.blocks, (b) =>
+        b.type === 'diagram' ? { ...b, diagram: normalizeDiagram(b.diagram) } : b
+      ),
     };
   }
   return out;

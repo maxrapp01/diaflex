@@ -5,6 +5,7 @@ import {
   exportWorkspaceToZip,
   slugifyFilename,
 } from '../mermaid/markdown';
+import { loadAllSketchFiles } from '../store/sketchFilesDb';
 import { useWorkspace } from '../store/workspaceStore';
 
 interface ExportModalProps {
@@ -134,9 +135,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     }
   };
 
-  const handleDownloadJson = () => {
+  const handleDownloadJson = async () => {
+    const sketchFiles = await loadAllSketchFiles();
+    const payload =
+      Object.keys(sketchFiles).length > 0 ? { ...state, sketchFiles } : state;
     downloadBlob(
-      new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }),
+      new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
       'diaflex-backup.json'
     );
   };
@@ -232,7 +236,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 onTriggerImport();
               }}
             >
-              <Upload size={13} /> Import .md / .mmd / .json
+              <Upload size={13} /> Import .md / .excalidraw / .json
             </button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={handleDownloadJson}>
               JSON Backup

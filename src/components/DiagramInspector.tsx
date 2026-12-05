@@ -43,7 +43,7 @@ const ColorSwatches: React.FC<{
         key={c.id}
         type="button"
         className={`swatch-btn${value === c.id ? ' active' : ''}`}
-        title={legend?.[c.id] ? `${c.id} — in this diagram: ${legend[c.id]}` : `${c.id} — ${c.suggestion}`}
+        title={legend?.[c.id] ? `${c.id} (in this diagram: ${legend[c.id]})` : `${c.id}: ${c.suggestion}`}
         onClick={() => onPick(c.id)}
       >
         <span className="swatch-dot" style={{ background: c.fill, borderColor: c.stroke }} />
@@ -126,7 +126,9 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
         <div className="inspector-field">
           <label className="inspector-label">
             <span>Shape</span>
-            <span style={{ fontWeight: 400 }}>{SHAPE_MAP[node.shape]?.name}</span>
+            <span style={{ fontWeight: 400 }}>
+              {SHAPE_MAP[node.shape]?.name} · {SHAPE_MAP[node.shape]?.geometry}
+            </span>
           </label>
           <div className="shape-grid">
             {SHAPE_SPECS.map((s) => (
@@ -134,7 +136,7 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
                 key={s.id}
                 type="button"
                 className={`shape-chip${node.shape === s.id ? ' active' : ''}`}
-                title={`${s.name} (${s.mermaidOpen}…${s.mermaidClose}): ${s.meaning}`}
+                title={`${s.name} (${s.geometry}, ${s.mermaidOpen}…${s.mermaidClose}): ${s.meaning}`}
                 onClick={() =>
                   patchNode({
                     shape: s.id as NodeShape,
@@ -296,7 +298,7 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
                 key={s.id}
                 type="button"
                 className="shape-chip"
-                title={s.meaning}
+                title={`${s.name} (${s.geometry}): ${s.meaning}`}
                 onClick={() => batchPatch({ shape: s.id })}
               >
                 <ShapeMiniIcon shape={s.id} />

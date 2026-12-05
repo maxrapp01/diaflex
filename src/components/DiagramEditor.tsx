@@ -20,6 +20,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { reportDiagramSelection } from '../bridge/liveContext';
 import { SHAPE_MAP, effectiveLegend, stripInheritedLegend } from '../grammar/visualGrammar';
 import { autoLayoutDiagram } from '../mermaid/layout';
 import { resolveDrillTargets } from '../store/drilldown';
@@ -56,6 +57,9 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
     state,
     editMode,
     toggleEditMode,
+    autoZoom,
+    armedCanvasId,
+    setArmedCanvasId,
     updateDiagramBlockMeta,
     updateDiagramData,
     canUndo,
@@ -92,6 +96,12 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
       setMarqueeMode(false);
     }
   }, [editMode]);
+
+  // Publish live selection to AI context bridge without extra renders
+  useEffect(() => {
+    reportDiagramSelection(block.id, selection);
+    return () => reportDiagramSelection(block.id, { kind: 'none' });
+  }, [block.id, selection]);
 
   const pageList = useMemo(
     () => Object.values(state.pages).sort((a, b) => a.title.localeCompare(b.title)),
@@ -367,11 +377,15 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
     window.addEventListener('pointerup', onUp);
   };
 
+  const wheelArmed = !focused && !autoZoom && armedCanvasId === block.id;
+  const wheelZoomEnabled = focused || autoZoom || wheelArmed;
+
   return (
     <div
       ref={containerRef}
       tabIndex={0}
-      className={`diagram-card${focused ? ' focused' : ''}`}
+      data-zoom-canvas-id={block.id}
+      className={`diagram-card${focused ? ' focused' : ''}${wheelArmed ? ' is-wheel-armed' : ''}`}
       style={{ outline: 'none' }}
     >
       <div className="diagram-toolbar">
@@ -571,6 +585,11 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
           showLegend={showLegend}
           colorKey={state.colorKey}
           focused={focused}
+          wheelZoomEnabled={wheelZoomEnabled}
+          wheelArmed={wheelArmed}
+          onArmWheelZoom={() => {
+            if (!focused && !autoZoom) setArmedCanvasId(block.id);
+          }}
           fitTrigger={fitTrigger}
           zoomControl={zoomControl}
           pageNames={pageNames}

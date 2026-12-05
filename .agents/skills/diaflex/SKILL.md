@@ -1,0 +1,169 @@
+---
+name: diaflex
+description: >-
+  Work live with the user inside Diaflex, a personal learning workspace combining Markdown prose,
+  structured Mermaid flowcharts with drill-down pages, and freeform Excalidraw sketches (with images).
+  Use whenever the user asks to create, read, explain, or update notes, diagrams, or Excalidraw
+  sketches in Diaflex while talking.
+---
+
+# Collaborating Live with the User in Diaflex
+
+> **Style rule:** Never use em-dashes (U+2014) in prose, titles, diagram labels, or sketch text. Use commas, colons, parentheses, or plain sentences instead.
+
+Diaflex organizes learning notes into a tree of **Pages**, where each page is a sequence of three
+interleaved block types:
+
+| Block type | Best used for | Source format |
+| --- | --- | --- |
+| `markdown` | Explanations, formulas, code snippets, tables, `[[Page Title]]` wiki links | Standard Markdown |
+| `diagram` | Structured architectures, pipelines, state machines, drill-down maps | Mermaid `flowchart` + Diaflex `%% @...` directives |
+| `sketch` | Freeform Excalidraw whiteboards: spatial intuition, memory layouts, timelines, math/geometry sketches, annotated screenshots/images | Compact AI Excalidraw JSON (`elements` / `{ add, update, remove }` patches) |
+| `columns` | Side-by-side 2 or 3 column rows holding any mix of Markdown, Diagrams, and Sketches (auto-stacks in narrow split panes) | `<!-- columns: 50,50 --> ... <!-- col --> ... <!-- /columns -->` |
+
+**Rule of thumb:** Use a `diagram` when the topic is a directed graph of boxes and flows (especially when nodes should drill down into subpages). Use a `sketch` when freeform layout, spatial grouping, custom annotations, or pasted images explain the concept better.
+
+---
+
+## 1. Live In-Place Mode (Preferred when `pnpm dev` is running)
+
+When the Diaflex dev server is running (`pnpm dev`, default `http://localhost:5173`) and the user has the tab open, use `pnpm diaflex` (which automatically works via `.diaflex-bridge/` file-drop or local HTTP, so it works reliably in Antigravity, Claude Code, Codex, and local shells even behind HTTP proxies).
+
+### Seeing what the user is looking at (run when needed, not every turn)
+```bash
+# Check connection
+pnpm diaflex health
+
+# See active page, all open split panes, scrolled-into-view blocks per pane, armed/focused canvas,
+# selected diagram nodes or Excalidraw elements, and full source of the primary block.
+# Run at the start of a task or when the user may have navigated elsewhere (skip if staying on the same spot).
+pnpm diaflex context
+```
+If `connectedTabs` is `0` or `pnpm dev` is not running, fall back to Section 4 (portable Markdown / `</>` drawer paste).
+
+### Read pages and export Markdown
+```bash
+# List all pages, open panes, and block IDs/types
+pnpm diaflex pages
+
+# Read a specific page (omit argument to read the currently active page)
+pnpm diaflex page
+pnpm diaflex page "Visual Grammar"
+
+# Export a page as plain portable Markdown
+pnpm diaflex markdown "Visual Grammar"
+```
+
+### Visual Feedback for BOTH Mermaid Diagrams and Excalidraw Sketches (MANDATORY!)
+Never ship a diagram or sketch blind. Render it to a PNG and inspect the image with your image-reading tool to catch overlapping arrow labels, cramped gaps, clipped text, or awkward routing:
+```bash
+# Render whatever diagram or sketch the user is currently looking at:
+pnpm diaflex render /tmp/diaflex-check.png
+
+# Or target a specific page / block (works for BOTH diagram and sketch blocks):
+pnpm diaflex render /tmp/diaflex-check.png --page "CPU vs RAM" --block blk-12345678 --theme light
+```
+Inspect `/tmp/diaflex-check.png` visually. If any label overlaps a box or arrow, fix it immediately and re-render to verify.
+
+### Create or update content live in place (`pnpm diaflex cmd <action>`)
+
+Pass JSON args inline or pipe them on stdin (recommended for multi-line Markdown/Mermaid/JSON):
+
+```bash
+# Create a new page with interleaved Markdown, Mermaid, and Excalidraw:
+pnpm diaflex cmd createPage <<'JSON'
+{
+  "title": "CPU vs RAM",
+  "parent": null,
+  "newPane": true,
+  "markdown": "How registers talk to main memory.\n\n<!-- sketch: Memory Hierarchy -->\n```excalidraw\n{\"elements\":[{\"id\":\"cpu\",\"type\":\"rectangle\",\"x\":60,\"y\":80,\"width\":170,\"height\":84,\"backgroundColor\":\"#a5d8ff\",\"label\":\"CPU\\nRegisters\"},{\"id\":\"ram\",\"type\":\"rectangle\",\"x\":410,\"y\":80,\"width\":170,\"height\":84,\"backgroundColor\":\"#b2f2bb\",\"label\":\"RAM\\nHeap + Stack\"},{\"type\":\"arrow\",\"start\":\"cpu\",\"end\":\"ram\",\"label\":\"load / store\"}]}\n```"
+}
+JSON
+
+# Add or update a Markdown block:
+pnpm diaflex cmd addMarkdown '{"pageRef":"CPU vs RAM","content":"## Key takeaway\nCache lines are 64 bytes."}'
+pnpm diaflex cmd updateMarkdown '{"pageRef":"CPU vs RAM","blockId":"blk-...","content":"Updated text..."}'
+
+# Create or update a Mermaid Diagram block in place:
+pnpm diaflex cmd upsertDiagram <<'JSON'
+{
+  "pageRef": "CPU vs RAM",
+  "title": "Cache Lookup Flow",
+  "mermaid": "flowchart LR\n  req([\"CPU Read\"]) --> l1{\"L1 Hit?\"}\n  l1 -->|Yes| fast[\"1 ns\"]\n  l1 -.->|Miss| ram[(\"Main RAM\")]\n  %% @legend green Fast path\n  class fast green"
+}
+JSON
+
+# Patch an existing Excalidraw Sketch IN PLACE (ALWAYS prefer this when modifying a user's sketch!):
+pnpm diaflex cmd patchSketch <<'JSON'
+{
+  "pageRef": "CPU vs RAM",
+  "blockId": "blk-...",
+  "patch": {
+    "update": [
+      { "id": "cpu", "backgroundColor": "#ffec99", "label": "CPU Core 0" }
+    ],
+    "add": [
+      { "id": "l1", "type": "ellipse", "x": 240, "y": 230, "width": 140, "height": 68, "backgroundColor": "#eebefa", "label": "L1 Cache" },
+      { "type": "arrow", "start": "cpu", "end": "l1", "strokeStyle": "dashed" }
+    ],
+    "remove": []
+  }
+}
+JSON
+```
+
+#### Other available live actions
+- `upsertSketch`: `{ "pageRef": "...", "blockId?": "...", "title?": "...", "elements": [...] }`
+- `renderBlock`: `{ "pageRef?": "...", "blockId?": "...", "theme?": "light" | "dark" }` (renders diagram OR sketch to PNG dataURL)
+- `splitBlockIntoColumns`: `{ "pageRef": "...", "blockId": "blk-..." }` (wraps a block into column 1 and adds a new column 2 beside it)
+- `unwrapColumns`: `{ "pageRef": "...", "blockId": "blk-..." }` (flattens a columns row back into stacked vertical blocks)
+- `openPage`: `{ "ref": "Page Title", "newPane": true, "focusedBlockId": "blk-..." }`
+- `closePane`: `{ "paneId?": "pane-..." }` (omit `paneId` to close the active pane)
+- `renamePage`: `{ "ref": "Old Title", "title": "New Title" }`
+- `deletePage`: `{ "ref": "Page Title" }`
+- `deleteBlock`: `{ "pageRef": "Page Title", "blockId": "blk-..." }`
+- `addImageToSketch`: `{ "pageRef": "...", "blockId": "...", "dataURL": "data:image/png;base64,...", "x": 80, "y": 80, "width": 360, "height": 240 }`
+- `setEditMode`: `{ "editing": true }`
+
+Direct HTTP endpoints (`http://localhost:5173/__diaflex/{health,context,pages,page,markdown,render,command}`) also remain available when calling directly from local HTTP clients.
+
+---
+
+## 2. Compact AI Excalidraw Format Reference
+
+Never write verbose raw Excalidraw boilerplate (`seed`, `versionNonce`, `boundElements`, `containerId`, etc.). Diaflex's codec automatically hydrates compact skeleton JSON using Excalidraw's `convertToExcalidrawElements`:
+
+- **Shapes:** `type` is `"rectangle"`, `"ellipse"`, or `"diamond"`.
+  - Provide `id` (short semantic slug like `"api"`, `"db"`), `x`, `y`, `width`, `height`, and optional `label: "Text"` (or `label: { text, fontSize, strokeColor }`).
+  - Pastel Excalidraw fills look best: `"#a5d8ff"` (blue), `"#b2f2bb"` (green), `"#ffec99"` (yellow), `"#ffd8a8"` (orange), `"#ffc9c9"` (red), `"#eebefa"` (purple), `"#e9ecef"` (gray).
+  - Use `strokeStyle: "dashed"` for external/optional boundaries, `strokeWidth: 2` (or `4` for emphasis), `roughness: 1` (hand-drawn) or `0` (crisp).
+- **Arrows & Lines:** `type: "arrow"` or `"line"`.
+  - Bind cleanly by ID: `"start": "box_a", "end": "box_b"` (or `{ "id": "box_a" }`). Diaflex automatically computes edge-to-edge points and bindings!
+  - Add `"label": "HTTP POST"` for centered arrow labels.
+  - For standalone/unbound arrows, pass `x`, `y`, and `points: [[0, 0], [dx, dy]]`.
+- **Standalone Text:** `{ "id": "t1", "type": "text", "x": 100, "y": 40, "text": "Title", "fontSize": 24 }`.
+- **Frames (grouping boxes):** `{ "id": "f1", "type": "frame", "name": "Cluster", "children": ["box_a", "box_b"] }`.
+- **Diaflex page links on any element:** Set `"link": "[[Target Page]]"` or `"link": "diaflex://pg-id"`. Clicking the link in Excalidraw opens that Diaflex page!
+- **Layout hygiene (critical to prevent overlapping text):**
+  - Unlabeled arrows need at least **70–90 px** gap between connected shapes.
+  - **Labeled arrows** need at least **140–180 px** gap between connected shapes (roughly `label.length * 10 + 70 px`), OR place the arrow vertically / use a short 1-word label so the label never collides with adjacent boxes!
+  - Always size boxes generously for multi-line labels (~12 px per character width + 36 px horizontal padding, ~26 px per line + 28 px vertical padding).
+  - Always visually verify the rendered PNG via `pnpm diaflex render` before telling the user it's done.
+
+---
+
+## 3. Diaflex Mermaid Conventions (for `diagram` blocks)
+
+- Use `flowchart LR` or `flowchart TD` with semantic shapes: `["Process"]`, `("Activity")`, `(["Start/End"])`, `[["Subprocess"]]`, `[("Data Store")]`, `{"Decision?"}`, `[/"Input"/]`, `[\"Output\"\]`.
+- Attach Diaflex directives as standard Mermaid comments:
+  - `%% @legend <color> <meaning>` (colors: `gray`, `blue`, `teal`, `green`, `yellow`, `orange`, `red`, `purple`)
+  - `%% @drill <node_or_sg_id> <Target Page Title>`
+  - `%% @pos <node_id> <x>,<y> <w>x<h>` (optional; omit to let Diaflex auto-layout)
+
+---
+
+## 4. Fallback When Dev Server Is Not Connected
+
+If the user is not running `pnpm dev` (or asks for snippets in chat):
+- Output standard Markdown with ` ```mermaid ` fences for flowcharts and ` ```excalidraw ` fences (using Compact AI JSON) for sketches. Pasting into any Diaflex text block turns both into live blocks when leaving the block.
+- To update an existing sketch in place without the dev bridge, give the user a compact `{ "add": [...], "update": [...], "remove": [...] }` JSON patch they can paste into the sketch's `</>` **Excalidraw Source** drawer and apply with `Cmd+Enter`.

@@ -1,4 +1,10 @@
 import type { PageItem, WorkspaceState } from '../types/model';
+import {
+  makeAiCodrawSketch,
+  makeBlocksOverviewSketch,
+  makeImageAnnotationSketch,
+  makeMemoryLayoutSketch,
+} from './seedSketches';
 
 const NOW = 1764060000000;
 
@@ -109,7 +115,9 @@ export function createSeedWorkspace(): WorkspaceState {
           id: 'blk-gram-keys',
           type: 'markdown',
           content: `### Writing with an AI
-Every page is plain Markdown and every diagram is plain Mermaid. **Out:** the download icon on a page copies it as Markdown; \`</>\` on a diagram shows its Mermaid. **In:** paste the answer into any text block. A mermaid flowchart fence in it turns into a live diagram when you leave the block.
+Every page is plain Markdown, every diagram is plain Mermaid, and every **Sketch** (Excalidraw) has a compact AI-friendly JSON view. **Out:** the download icon on a page copies it as Markdown; \`</>\` on a diagram or sketch shows its source. **In:** paste the answer into any text block. \`\`\`mermaid flowcharts and \`\`\`excalidraw fences turn into live blocks when you leave the block.
+
+For **Excalidraw sketches**, \`</>\` opens the compact JSON drawer: you can paste either a full skeleton (\`{ "elements": [...] }\`) or an in-place patch (\`{ "add": [...], "update": [...], "remove": [...] }\`) and press \`Cmd/Ctrl + Enter\` to update the canvas without losing hand-drawn strokes or pasted images. When running \`pnpm dev\`, local AI agents can also inspect and update pages, diagrams, and sketches live in place via \`/__diaflex/command\` (see \`.agents/skills/diaflex/SKILL.md\`).
 
 A few comments carry what Mermaid itself cannot (GitHub, Obsidian and Mermaid Live ignore them):
 
@@ -129,11 +137,11 @@ A few comments carry what Mermaid itself cannot (GitHub, Obsidian and Mermaid Li
 In text, \`[[Page Title]]\` links to a page. If the page does not exist yet the link is dashed, and clicking it creates the page underneath this one.
 
 ### Quick Controls
-- **Double-click text** — edit it in place · **double-click a table cell** — edit just that cell (\`Tab\` moves on, hover the table for \`+\` row / column)
-- **\`View\` / \`Edit\` (\`Cmd/Ctrl + E\`)** — View is safe for reading and panning; Edit lets you drag nodes and add blocks
-- **Double-click a node or subgraph with \`↘\`** — drill down · **\`Cmd/Ctrl + Click\`** — drill down in a split pane; the new pane gets a dashed outline in the color of the node it came from
-- **Scroll on a diagram** — zoom · **drag** — pan · **\`Shift + Drag\`** (Edit) — box-select · **\`0\`** — fit · **\`E\`** — full screen
-- **\`Cmd/Ctrl + Z\`** / **\`Shift + Z\`** — undo / redo · **\`Cmd/Ctrl + [ / ]\`** — pane back / forward · **\`Cmd/Ctrl + K\`** — command palette`,
+- **Double-click text:** edit it in place · **double-click a table cell:** edit just that cell (\`Tab\` moves on, hover the table for \`+\` row / column)
+- **\`View\` / \`Edit\` (\`Cmd/Ctrl + E\`):** View is safe for reading and panning; Edit lets you drag nodes and add blocks
+- **Double-click a node or subgraph with \`↘\`:** drill down · **\`Cmd/Ctrl + Click\`:** drill down in a split pane; the new pane gets a dashed outline in the color of the node it came from
+- **Scroll on a diagram:** zoom · **drag:** pan · **\`Shift + Drag\`** (Edit): box-select · **\`0\`:** fit · **\`E\`:** full screen
+- **\`Cmd/Ctrl + Z\`** / **\`Shift + Z\`:** undo / redo · **\`Cmd/Ctrl + [ / ]\`:** pane back / forward · **\`Cmd/Ctrl + K\`:** command palette`,
         },
       ],
     },
@@ -184,22 +192,22 @@ In text, \`[[Page Title]]\` links to a page. If the page does not exist yet the 
         {
           id: 'blk-shapes-table',
           type: 'markdown',
-          content: `| Visual | Shape | Mermaid Syntax | Convention | Semantic Meaning |
-| --- | --- | --- | --- | --- |
-| [[shape:rect]] | **Process** | \`id["Label"]\` | ISO 5807 Process | Compute step, service, handler, or transformation |
-| [[shape:rounded]] | **Activity** | \`id("Label")\` | UML Activity | Lifecycle state, screen, or soft action |
-| [[shape:stadium]] | **Terminal** | \`id(["Label"])\` | ISO 5807 Terminator | Entry trigger or terminal end state |
-| [[shape:subroutine]] | **Subprocess** | \`id[["Label"]]\` | ISO 5807 Predefined | Encapsulated module — ideal drill-down node |
-| [[shape:cylinder]] | **Data Store** | \`id[("Label")]\` | ISO Disk / C4 DB | Database, cache, object store, or ledger |
-| [[shape:parallelogram]] | **Input** | \`id[/"Label"/]\` | ISO I/O (right lean) | Incoming request, payload, or stream ingestion |
-| [[shape:parallelogram-alt]] | **Output** | \`id[\\"Label"\\]\` | Diaflex I/O (left lean) | Emitted artifact, report, response, or export |
-| [[shape:diamond]] | **Decision** | \`id{"Label"}\` | ISO 5807 Decision | Conditional branch, router, or boolean gate |
-| [[shape:hexagon]] | **Policy / Prep** | \`id{{"Label"}}\` | ISO 5807 Preparation | Auth policy, rate limit, schema, or initialization |
-| [[shape:circle]] | **Event** | \`id(("Label"))\` | BPMN Event | Domain event, webhook, or connector |
-| [[shape:double-circle]] | **Barrier / Stop** | \`id((("Label")))\` | BPMN End Event | Hard stop, SLA breach, or sync barrier |
-| [[shape:trapezoid]] | **Manual Op** | \`id[/"Label"\\]\` | ISO Manual Operation | Human approval, ops intervention, or review |
-| [[shape:trapezoid-alt]] | **Batch / Job** | \`id[\\"Label"/]\` | Diaflex Automated | Scheduled worker, ETL transform, or compiler |
-| [[shape:asymmetric]] | **Signal / Flag** | \`id>"Label"]\` | UML Send Signal | Broadcast alert, feature flag, or notification |`,
+          content: `| Visual | Shape | Role | Mermaid Syntax | Convention | Semantic Meaning |
+| --- | --- | --- | --- | --- | --- |
+| [[shape:rect]] | Rectangle | **Process** | \`id["Label"]\` | ISO 5807 Process | Compute step, service, handler, or transformation |
+| [[shape:rounded]] | Rounded rectangle | **Activity** | \`id("Label")\` | UML Activity | Lifecycle state, screen, or soft action |
+| [[shape:stadium]] | Stadium (pill) | **Terminal** | \`id(["Label"])\` | ISO 5807 Terminator | Entry trigger or terminal end state |
+| [[shape:subroutine]] | Double-bordered rectangle | **Subprocess** | \`id[["Label"]]\` | ISO 5807 Predefined | Encapsulated module, ideal drill-down node |
+| [[shape:cylinder]] | Cylinder | **Data Store** | \`id[("Label")]\` | ISO Disk / C4 DB | Database, cache, object store, or ledger |
+| [[shape:parallelogram]] | Parallelogram (right-leaning) | **Input** | \`id[/"Label"/]\` | ISO I/O (right lean) | Incoming request, payload, or stream ingestion |
+| [[shape:parallelogram-alt]] | Parallelogram (left-leaning) | **Output** | \`id[\\"Label"\\]\` | Diaflex I/O (left lean) | Emitted artifact, report, response, or export |
+| [[shape:diamond]] | Diamond | **Decision** | \`id{"Label"}\` | ISO 5807 Decision | Conditional branch, router, or boolean gate |
+| [[shape:hexagon]] | Hexagon | **Policy / Prep** | \`id{{"Label"}}\` | ISO 5807 Preparation | Auth policy, rate limit, schema, or initialization |
+| [[shape:circle]] | Circle | **Event** | \`id(("Label"))\` | BPMN Event | Domain event, webhook, or connector |
+| [[shape:double-circle]] | Double circle | **Barrier / Stop** | \`id((("Label")))\` | BPMN End Event | Hard stop, SLA breach, or sync barrier |
+| [[shape:trapezoid]] | Trapezoid | **Manual Op** | \`id[/"Label"\\]\` | ISO Manual Operation | Human approval, ops intervention, or review |
+| [[shape:trapezoid-alt]] | Inverted trapezoid | **Batch / Job** | \`id[\\"Label"/]\` | Diaflex Automated | Scheduled worker, ETL transform, or compiler |
+| [[shape:asymmetric]] | Flag (notched) | **Signal / Flag** | \`id>"Label"]\` | UML Send Signal | Broadcast alert, feature flag, or notification |`,
         },
       ],
     },
@@ -306,9 +314,9 @@ In text, \`[[Page Title]]\` links to a page. If the page does not exist yet the 
               { id: 'db_pii', label: 'Warehouse', shape: 'cylinder', color: 'orange', x: 546, y: 66, width: 146, height: 68, subgraphId: 'sg_same_shape' },
 
               { id: 'own_svc', label: 'Checkout API', shape: 'rect', color: 'blue', x: 42, y: 226, width: 146, height: 50, subgraphId: 'sg_same_color' },
-              { id: 'own_dec', label: 'Eligible?', shape: 'diamond', color: 'blue', x: 216, y: 214, width: 132, height: 74, subgraphId: 'sg_same_color' },
-              { id: 'own_job', label: 'Nightly Sync', shape: 'trapezoid-alt', color: 'blue', x: 376, y: 226, width: 146, height: 50, subgraphId: 'sg_same_color' },
-              { id: 'own_evt', label: 'OrderPaid', shape: 'circle', color: 'blue', x: 564, y: 212, width: 78, height: 78, subgraphId: 'sg_same_color' },
+              { id: 'own_dec', label: 'Eligible?', shape: 'diamond', color: 'blue', x: 226, y: 214, width: 132, height: 74, subgraphId: 'sg_same_color' },
+              { id: 'own_job', label: 'Nightly Sync', shape: 'trapezoid-alt', color: 'blue', x: 396, y: 226, width: 146, height: 50, subgraphId: 'sg_same_color' },
+              { id: 'own_evt', label: 'OrderPaid', shape: 'circle', color: 'blue', x: 584, y: 212, width: 78, height: 78, subgraphId: 'sg_same_color' },
             ],
             edges: [
               { id: 'eo_c1', source: 'own_svc', target: 'own_dec', kind: 'solid' },
@@ -383,11 +391,11 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
       ],
     },
 
-    'pg-order': {
+      'pg-order': {
       id: 'pg-order',
       title: 'Order Platform',
       parentId: null,
-      order: 1,
+      order: 2,
       icon: 'layers',
       createdAt: NOW,
       updatedAt: NOW,
@@ -401,7 +409,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
         {
           id: 'blk-order-diag',
           type: 'diagram',
-          title: 'L1 — System Topology',
+          title: 'L1: System Topology',
           diagram: {
             direction: 'LR',
             subgraphs: [
@@ -533,7 +541,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
         {
           id: 'blk-gw-diag',
           type: 'diagram',
-          title: 'L2 — Request Guard & Routing',
+          title: 'L2: Request Guard & Routing',
           diagram: {
             direction: 'LR',
             legend: { green: 'Request goes through', red: 'Request rejected' },
@@ -579,7 +587,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
         {
           id: 'blk-oe-diag',
           type: 'diagram',
-          title: 'L2 — Checkout Workflow',
+          title: 'L2: Checkout Workflow',
           diagram: {
             direction: 'LR',
             legend: { blue: 'Automated', yellow: 'Needs a person' },
@@ -623,7 +631,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
         {
           id: 'blk-ps-diag',
           type: 'diagram',
-          title: 'L3 — Reserve, Capture & Compensate',
+          title: 'L3: Reserve, Capture & Compensate',
           diagram: {
             direction: 'LR',
             legend: { blue: 'Our code', purple: 'Stripe (third-party)' },
@@ -668,7 +676,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
         {
           id: 'blk-dl-diag',
           type: 'diagram',
-          title: 'L2 — OLTP, Cache & Analytics Pipeline',
+          title: 'L2: OLTP, Cache & Analytics Pipeline',
           diagram: {
             direction: 'LR',
             legend: { blue: 'Live traffic (OLTP)', teal: 'Streaming', orange: 'Analytics / batch' },
@@ -689,6 +697,246 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
               { id: 'edl5', source: 'redis', target: 'pg_primary', kind: 'circle', label: 'read-through' },
             ],
           },
+        },
+      ],
+    },
+
+    'pg-sketches': {
+      id: 'pg-sketches',
+      title: 'Sketches & Whiteboards',
+      parentId: null,
+      order: 1,
+      icon: 'pen-tool',
+      createdAt: NOW,
+      updatedAt: NOW,
+      blocks: [
+        {
+          id: 'blk-sk-intro',
+          type: 'markdown',
+          content:
+            'Diaflex pairs **Markdown** (prose, code, tables) and **Mermaid Diagrams** (structured flows with drill-downs) with **Excalidraw Sketches**: freeform whiteboards for spatial intuition, memory layouts, math drawings, and annotated screenshots.\n\nExplore [[Freeform Sketching]], [[Images & Annotations]], and [[AI Co-Drawing]], or double-click the sketch below (or press `Cmd/Ctrl + E`) to draw live.',
+        },
+        {
+          id: 'blk-sk-map',
+          type: 'diagram',
+          title: 'Sketches Guide Index',
+          diagram: {
+            direction: 'LR',
+            legend: { blue: 'Guide page (double-click to drill down)', teal: 'Export / storage output' },
+            subgraphs: [
+              {
+                id: 'sg_sk_guides',
+                title: 'Sketch Capabilities',
+                color: 'gray',
+                x: 244,
+                y: 26,
+                width: 264,
+                height: 264,
+              },
+            ],
+            nodes: [
+              {
+                id: 'sk_entry',
+                label: '+ Sketch Block',
+                shape: 'stadium',
+                color: 'gray',
+                x: 28,
+                y: 128,
+                width: 156,
+                height: 48,
+              },
+              {
+                id: 'sk_canvas',
+                label: 'Freeform Sketching',
+                shape: 'subroutine',
+                color: 'blue',
+                x: 276,
+                y: 66,
+                width: 200,
+                height: 52,
+                subgraphId: 'sg_sk_guides',
+                drillDownPageId: 'pg-sketch-canvas',
+              },
+              {
+                id: 'sk_images',
+                label: 'Images & Annotations',
+                shape: 'subroutine',
+                color: 'blue',
+                x: 276,
+                y: 140,
+                width: 200,
+                height: 52,
+                subgraphId: 'sg_sk_guides',
+                drillDownPageId: 'pg-sketch-images',
+              },
+              {
+                id: 'sk_ai',
+                label: 'AI Co-Drawing',
+                shape: 'subroutine',
+                color: 'blue',
+                x: 276,
+                y: 214,
+                width: 200,
+                height: 52,
+                subgraphId: 'sg_sk_guides',
+                drillDownPageId: 'pg-sketch-ai',
+              },
+              {
+                id: 'sk_svg_out',
+                label: '.excalidraw.svg\n& IndexedDB',
+                shape: 'parallelogram-alt',
+                color: 'teal',
+                x: 568,
+                y: 122,
+                width: 172,
+                height: 60,
+              },
+            ],
+            edges: [
+              { id: 'esk1', source: 'sk_entry', target: 'sk_canvas', kind: 'solid' },
+              { id: 'esk2', source: 'sk_entry', target: 'sk_images', kind: 'solid' },
+              { id: 'esk3', source: 'sk_entry', target: 'sk_ai', kind: 'solid' },
+              { id: 'esk4', source: 'sk_canvas', target: 'sk_svg_out', kind: 'dashed' },
+              { id: 'esk5', source: 'sk_images', target: 'sk_svg_out', kind: 'dashed' },
+              { id: 'esk6', source: 'sk_ai', target: 'sk_svg_out', kind: 'dashed' },
+            ],
+          },
+        },
+        {
+          id: 'blk-sk-demo',
+          type: 'sketch',
+          title: 'Live Excalidraw Canvas: When to use each block',
+          sketch: makeBlocksOverviewSketch(),
+        },
+        {
+          id: 'blk-sk-controls',
+          type: 'markdown',
+          content: `### Quick Sketch Controls
+- **View mode** renders a lightweight cached SVG preview (so pages with many sketches stay fast and follow Light/Dark mode)
+- **Double-click any sketch** (or toggle **Edit** with \`Cmd/Ctrl + E\`) to mount the live Excalidraw canvas
+- **\`</>\` button** opens the compact AI-friendly JSON source drawer (accepts both full JSON and \`{ add, update, remove }\` patches)
+- **Expand (\`E\`)** pops the sketch into a full-screen lightbox · **Split / Focus** buttons work just like diagrams
+- **Download icon** saves a standalone \`.excalidraw.svg\` that renders in GitHub/Obsidian *and* stays editable`,
+        },
+      ],
+    },
+
+    'pg-sketch-canvas': {
+      id: 'pg-sketch-canvas',
+      title: 'Freeform Sketching',
+      parentId: 'pg-sketches',
+      order: 0,
+      icon: 'pen-tool',
+      createdAt: NOW,
+      updatedAt: NOW,
+      blocks: [
+        {
+          id: 'blk-skc-intro',
+          type: 'markdown',
+          content:
+            'Use a **Mermaid Diagram** when your idea is a directed graph of steps or services. Switch to an **Excalidraw Sketch** whenever free spatial layout explains the concept faster: stack/heap memory layouts, geometry/math proofs, timelines, UI wireframes, or rough intuition sketches.\n\nIn **Edit** mode, you get Excalidraw\'s full canvas: hand-drawn shapes, bound labels (double-click any box), snapping arrows, freehand pen, frames, grouping, and undo/redo.',
+        },
+        {
+          id: 'blk-skc-demo',
+          type: 'sketch',
+          title: 'Example: Call Stack & Heap Memory Layout',
+          sketch: makeMemoryLayoutSketch(),
+        },
+        {
+          id: 'blk-skc-keys',
+          type: 'markdown',
+          content: `| Shortcut (in Edit mode) | Action |
+| --- | --- |
+| \`1\` – \`8\` | Select, Rectangle, Diamond, Ellipse, Arrow, Line, Freedraw Pen, Text |
+| \`9\` / \`Cmd+V\` | Insert or paste an image directly onto the canvas |
+| \`0\` | Eraser (stroke-level erase) |
+| \`Double-click shape\` | Add or edit text bound inside the shape or arrow |
+| \`Space + Drag\` | Pan the canvas · \`Cmd/Ctrl + Scroll\`: zoom |
+| \`Alt + Drag\` | Duplicate selected elements · \`Cmd/Ctrl + G\`: group |
+| \`Link field\` | Set an element link to \`[[Page Title]]\` or \`diaflex://page-id\` to jump to a Diaflex page |`,
+        },
+      ],
+    },
+
+    'pg-sketch-images': {
+      id: 'pg-sketch-images',
+      title: 'Images & Annotations',
+      parentId: 'pg-sketches',
+      order: 1,
+      icon: 'image',
+      createdAt: NOW,
+      updatedAt: NOW,
+      blocks: [
+        {
+          id: 'blk-ski-intro',
+          type: 'markdown',
+          content:
+            'One of the highest-leverage learning workflows in Excalidraw is **pasting a screenshot, lecture slide, or textbook figure** directly onto a sketch (`Cmd/Ctrl + V` in Edit mode, or tool `9`) and drawing arrows, highlights, and notes right on top of it.\n\nDiaflex stores binary image blobs in **IndexedDB** (`diaflex.sketch-files.v1`) rather than `localStorage`, so pasted images stay fast and never hit the 5 MB browser storage cap.',
+        },
+        {
+          id: 'blk-ski-demo',
+          type: 'sketch',
+          title: 'Annotated Figure Pattern',
+          sketch: makeImageAnnotationSketch(),
+        },
+        {
+          id: 'blk-ski-table',
+          type: 'markdown',
+          content: `| Export / Import path | How sketches & images are handled |
+| --- | --- |
+| **Download icon on sketch** | Exports \`<title>.excalidraw.svg\` with embedded scene + images (renders anywhere and re-imports cleanly) |
+| **Export Tree (.zip)** | Writes \`./assets/<sketch>.excalidraw.svg\` files and links them from Markdown via \`![Title](./assets/...)\` |
+| **Copy / Download Page .md** | Emits compact AI-friendly \`\`\`excalidraw JSON fences |
+| **JSON Backup** | Bundles workspace pages + all IndexedDB \`sketchFiles\` for a lossless backup |
+| **Import** | Accepts \`.md\`, \`.mmd\`, \`.excalidraw\`, \`.excalidraw.svg\`, and \`.json\` backups |`,
+        },
+      ],
+    },
+
+    'pg-sketch-ai': {
+      id: 'pg-sketch-ai',
+      title: 'AI Co-Drawing',
+      parentId: 'pg-sketches',
+      order: 2,
+      icon: 'sparkles',
+      createdAt: NOW,
+      updatedAt: NOW,
+      blocks: [
+        {
+          id: 'blk-ska-intro',
+          type: 'markdown',
+          content:
+            'Raw Excalidraw JSON has ~30 internal fields per element (`seed`, `versionNonce`, `boundElements`, `containerId`…), which makes it noisy for AI models. Diaflex solves this with a **Compact AI Sketch codec** + **in-place patching** + a **live dev bridge** + a workspace agent skill (`.agents/skills/diaflex/SKILL.md`).',
+        },
+        {
+          id: 'blk-ska-demo',
+          type: 'sketch',
+          title: 'Live AI Co-Drawing Loop',
+          sketch: makeAiCodrawSketch(),
+        },
+        {
+          id: 'blk-ska-ref',
+          type: 'markdown',
+          content: `### Two ways to co-draw with an AI
+
+1. **Live in place (while \`pnpm dev\` is open):** Your AI agent uses \`.agents/skills/diaflex/SKILL.md\` to read \`/__diaflex/page\` and call \`POST /__diaflex/command\` (\`createPage\`, \`upsertDiagram\`, \`upsertSketch\`, \`patchSketch\`, \`addImageToSketch\`) so changes appear live on screen as you talk.
+2. **Copy / paste anywhere:** Click \`</>\` on any sketch to copy its compact JSON, or paste a \`\`\`excalidraw fence into any Markdown block.
+
+### In-place patch format (preserves your drawings & pasted images)
+Paste this into a sketch's \`</>\` drawer (or let your AI send it via \`patchSketch\`):
+
+\`\`\`json
+{
+  "update": [
+    { "id": "ai_you", "backgroundColor": "#ffec99", "label": "Your Annotated Notes" }
+  ],
+  "add": [
+    { "id": "new_box", "type": "rectangle", "x": 540, "y": 210, "width": 160, "height": 56, "backgroundColor": "#ffd8a8", "label": "Key Insight" },
+    { "type": "arrow", "start": "ai_agent", "end": "new_box", "strokeStyle": "dashed" }
+  ],
+  "remove": []
+}
+\`\`\``,
         },
       ],
     },
@@ -716,6 +964,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
     splitRowRatio: 0.5,
     expandedPageIds: {
       'pg-grammar': true,
+      'pg-sketches': true,
       'pg-order': true,
       'pg-order-engine': true,
     },

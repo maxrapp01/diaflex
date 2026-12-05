@@ -165,7 +165,7 @@ function buildArrowSvgNode(kind: EdgeKind): SVGSVGElement {
     y2: y,
     stroke: color,
     'stroke-width': spec.strokeWidth,
-    'stroke-linecap': 'round',
+    'stroke-linecap': spec.strokeDasharray ? 'butt' : 'round',
   };
   if (spec.strokeDasharray) {
     lineAttrs['stroke-dasharray'] = spec.strokeDasharray;
@@ -265,7 +265,7 @@ export function hydrateVisualTokens(root: HTMLElement): void {
         const id = cls.slice('vtok-shape-'.length) as NodeShape;
         if (SHAPE_MAP[id]) {
           slot.replaceChildren(buildShapeSvgNode(id));
-          slot.title = `${SHAPE_MAP[id].name} (${SHAPE_MAP[id].mermaidOpen}…${SHAPE_MAP[id].mermaidClose})`;
+          slot.title = `${SHAPE_MAP[id].geometry}: ${SHAPE_MAP[id].name} (${SHAPE_MAP[id].mermaidOpen}…${SHAPE_MAP[id].mermaidClose})`;
           matched = true;
           break;
         }
@@ -281,7 +281,7 @@ export function hydrateVisualTokens(root: HTMLElement): void {
         const color = normalizeColor(cls.slice('vtok-color-'.length));
         if (color) {
           slot.replaceChildren(buildColorChipNode(color));
-          slot.title = `${color} (${COLOR_MAP[color].mermaidStroke}) — ${COLOR_MAP[color].suggestion}`;
+          slot.title = `${color} (${COLOR_MAP[color].mermaidStroke}): ${COLOR_MAP[color].suggestion}`;
           matched = true;
           break;
         }

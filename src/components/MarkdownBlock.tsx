@@ -169,7 +169,7 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
     clearAutoEdit,
   } = useWorkspace();
 
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(() => autoEditBlockId === blockId);
   const [cell, setCell] = useState<CellRef | null>(null);
   /** Table containers currently in the DOM, tagged with the HTML they were rendered from */
   const [rendered, setRendered] = useState<{ html: string; tables: HTMLElement[] }>({ html: '', tables: [] });
@@ -426,6 +426,7 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
   if (editing) {
     return (
       <div
+        key="editor"
         ref={editorRef}
         className="md-block-editor"
         onBlur={(e) => {
@@ -482,6 +483,7 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
   return (
     <>
       <div
+        key="view"
         ref={viewRef}
         className={`md-block-view md-prose${editable ? ' is-editable' : ''}${isEmpty ? ' is-empty' : ''}`}
         onClick={onViewClick}

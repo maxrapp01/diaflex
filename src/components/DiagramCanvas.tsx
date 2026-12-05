@@ -29,7 +29,7 @@ import type {
   DrillLink,
   NodeShape,
 } from '../types/model';
-import { ShapeSvg } from './ShapeSvg';
+import { getShapePortOffset, ShapeSvg, type PortName } from './ShapeSvg';
 
 export type SelectionState =
   | { kind: 'none' }
@@ -52,6 +52,9 @@ interface DiagramCanvasProps {
   /** Workspace default colour key; the diagram's own legend overrides it per colour */
   colorKey?: ColorKey;
   focused: boolean;
+  wheelZoomEnabled?: boolean;
+  wheelArmed?: boolean;
+  onArmWheelZoom?: () => void;
   fitTrigger: number;
   zoomControl?: { dir: 'in' | 'out'; seq: number };
   onZoomChange?: (zoom: number) => void;
@@ -63,19 +66,9 @@ interface DiagramCanvasProps {
 
 const GRID_SIZE = 16;
 
-type PortName = 'n' | 's' | 'e' | 'w';
-
 function getPortPoint(node: DiagramNode, port: PortName): { x: number; y: number } {
-  switch (port) {
-    case 'n':
-      return { x: node.x + node.width / 2, y: node.y };
-    case 's':
-      return { x: node.x + node.width / 2, y: node.y + node.height };
-    case 'w':
-      return { x: node.x, y: node.y + node.height / 2 };
-    case 'e':
-      return { x: node.x + node.width, y: node.y + node.height / 2 };
-  }
+  const offset = getShapePortOffset(node.shape, node.width, node.height, port);
+  return { x: node.x + offset.x, y: node.y + offset.y };
 }
 
 function chooseBestPorts(src: DiagramNode, tgt: DiagramNode): { sp: PortName; tp: PortName } {
@@ -92,24 +85,52 @@ function chooseBestPorts(src: DiagramNode, tgt: DiagramNode): { sp: PortName; tp
   return dy >= 0 ? { sp: 's', tp: 'n' } : { sp: 'n', tp: 's' };
 }
 
+function portDirection(port: PortName): { x: number; y: number } {
+  if (port === 'e') return { x: 1, y: 0 };
+  if (port === 'w') return { x: -1, y: 0 };
+  if (port === 's') return { x: 0, y: 1 };
+  return { x: 0, y: -1 };
+}
+
 function buildEdgePath(
   p1: { x: number; y: number },
   p2: { x: number; y: number },
   sp: PortName,
   tp: PortName
 ): { d: string; midX: number; midY: number } {
-  const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
-  const c = Math.max(36, Math.min(130, dist * 0.42));
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const dist = Math.hypot(dx, dy);
 
-  const offset = (p: { x: number; y: number }, port: PortName) => {
-    if (port === 'e') return { x: p.x + c, y: p.y };
-    if (port === 'w') return { x: p.x - c, y: p.y };
-    if (port === 's') return { x: p.x, y: p.y + c };
-    return { x: p.x, y: p.y - c };
-  };
+  const d1 = portDirection(sp);
+  const d2 = portDirection(tp);
 
-  const c1 = offset(p1, sp);
-  const c2 = offset(p2, tp);
+  // Straight aligned connection in the forward direction: draw a true line segment so
+  // short dashed edges never fold back on themselves or distort dash spacing.
+  const isStraightHorizontal =
+    ((sp === 'e' && tp === 'w' && dx > 0) || (sp === 'w' && tp === 'e' && dx < 0)) &&
+    Math.abs(dy) < 0.5;
+  const isStraightVertical =
+    ((sp === 's' && tp === 'n' && dy > 0) || (sp === 'n' && tp === 's' && dy < 0)) &&
+    Math.abs(dx) < 0.5;
+
+  if (isStraightHorizontal || isStraightVertical) {
+    return {
+      d: `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`,
+      midX: (p1.x + p2.x) / 2,
+      midY: (p1.y + p2.y) / 2,
+    };
+  }
+
+  // Forward connections cap control handle length proportionally so short Beziers
+  // stay monotonic and never self-overlap; looping/backward edges keep a 36px bend.
+  const forward = d1.x * dx + d1.y * dy > 0 && -(d2.x * dx + d2.y * dy) > 0;
+  const c = forward
+    ? Math.min(130, Math.max(8, dist * 0.4))
+    : Math.max(36, Math.min(130, dist * 0.42));
+
+  const c1 = { x: p1.x + d1.x * c, y: p1.y + d1.y * c };
+  const c2 = { x: p2.x + d2.x * c, y: p2.y + d2.y * c };
   const d = `M ${p1.x} ${p1.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${p2.x} ${p2.y}`;
 
   // Cubic Bezier midpoint at t = 0.5
@@ -209,6 +230,9 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
   showLegend,
   colorKey,
   focused,
+  wheelZoomEnabled = true,
+  wheelArmed = false,
+  onArmWheelZoom,
   fitTrigger,
   zoomControl,
   onZoomChange,
@@ -242,10 +266,12 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
     | null
     | {
         mode: 'pan';
+        pointerId: number;
         startClientX: number;
         startClientY: number;
         origX: number;
         origY: number;
+        dragging: boolean;
       }
     | {
         mode: 'nodes';
@@ -399,6 +425,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
 
   useEffect(() => {
     if (!zoomControl || zoomControl.seq === 0) return;
+    userMovedRef.current = true;
     const rect = hostRef.current?.getBoundingClientRect();
     const cx = rect ? rect.width / 2 : 300;
     const cy = rect ? rect.height / 2 : 200;
@@ -433,11 +460,16 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
     };
   }, []);
 
-  // Native non-passive wheel listener: scrolling on any diagram zooms smoothly toward the pointer
+  const wheelZoomEnabledRef = useRef(wheelZoomEnabled);
+  wheelZoomEnabledRef.current = wheelZoomEnabled;
+
+  // Native non-passive wheel listener: zooms when Auto-Zoom is ON, canvas is clicked/armed,
+  // focused, or Cmd/Ctrl is held; otherwise lets the wheel scroll the page smoothly.
   useEffect(() => {
     const el = hostRef.current;
     if (!el) return;
     const onNativeWheel = (e: WheelEvent) => {
+      if (!wheelZoomEnabledRef.current && !e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       userMovedRef.current = true;
       const rect = el.getBoundingClientRect();
@@ -466,15 +498,14 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
     if (!editable) {
       if (e.button === 0 || e.button === 1) {
         e.preventDefault();
-        userMovedRef.current = true;
-        e.currentTarget.setPointerCapture(e.pointerId);
-        setIsPanning(true);
         dragRef.current = {
           mode: 'pan',
+          pointerId: e.pointerId,
           startClientX: e.clientX,
           startClientY: e.clientY,
           origX: view.x,
           origY: view.y,
+          dragging: false,
         };
       }
       return;
@@ -493,16 +524,15 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
     // Default left-drag on empty canvas (or middle-click / Space+drag / Alt+drag) pans the graph!
     if (e.button === 1 || spaceDown || e.altKey || (e.button === 0 && isBackground)) {
       e.preventDefault();
-      userMovedRef.current = true;
-      e.currentTarget.setPointerCapture(e.pointerId);
       if (isBackground) onSelect({ kind: 'none' });
-      setIsPanning(true);
       dragRef.current = {
         mode: 'pan',
+        pointerId: e.pointerId,
         startClientX: e.clientX,
         startClientY: e.clientY,
         origX: view.x,
         origY: view.y,
+        dragging: false,
       };
       return;
     }
@@ -545,10 +575,21 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
     if (!drag) return;
 
     if (drag.mode === 'pan') {
+      const dx = e.clientX - drag.startClientX;
+      const dy = e.clientY - drag.startClientY;
+      if (!drag.dragging) {
+        if (Math.hypot(dx, dy) < 3) return;
+        drag.dragging = true;
+        userMovedRef.current = true;
+        try {
+          e.currentTarget.setPointerCapture(drag.pointerId);
+        } catch {}
+        setIsPanning(true);
+      }
       setView((prev) => ({
         ...prev,
-        x: drag.origX + (e.clientX - drag.startClientX),
-        y: drag.origY + (e.clientY - drag.startClientY),
+        x: drag.origX + dx,
+        y: drag.origY + dy,
       }));
       return;
     }
@@ -1002,6 +1043,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
       ref={hostRef}
       className="diagram-canvas-host"
       style={{ cursor: isPanning ? 'grabbing' : marqueeMode ? 'crosshair' : 'grab' }}
+      onPointerDownCapture={() => onArmWheelZoom?.()}
     >
       {/* Multi-select floating alignment toolbar */}
       {selection.kind === 'nodes' && selection.ids.length >= 2 && (
@@ -1623,26 +1665,22 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
 
                 {/* 4 Connection Ports (drag to create edge or linked node) */}
                 {showPorts &&
-                  (
-                    [
-                      { port: 'n', x: node.width / 2, y: 0 },
-                      { port: 's', x: node.width / 2, y: node.height },
-                      { port: 'w', x: 0, y: node.height / 2 },
-                      { port: 'e', x: node.width, y: node.height / 2 },
-                    ] as Array<{ port: PortName; x: number; y: number }>
-                  ).map(({ port, x, y }) => (
-                    <circle
-                      key={port}
-                      cx={x}
-                      cy={y}
-                      r={4.8}
-                      fill="var(--bg-elevated)"
-                      stroke="var(--accent)"
-                      strokeWidth={1.6}
-                      style={{ cursor: 'crosshair' }}
-                      onPointerDown={(e) => startConnect(e, node.id, port)}
-                    />
-                  ))}
+                  (['n', 's', 'w', 'e'] as PortName[]).map((port) => {
+                    const { x, y } = getShapePortOffset(node.shape, node.width, node.height, port);
+                    return (
+                      <circle
+                        key={port}
+                        cx={x}
+                        cy={y}
+                        r={4.8}
+                        fill="var(--bg-elevated)"
+                        stroke="var(--accent)"
+                        strokeWidth={1.6}
+                        style={{ cursor: 'crosshair' }}
+                        onPointerDown={(e) => startConnect(e, node.id, port)}
+                      />
+                    );
+                  })}
 
                 {/* Bottom-Right Resize Handle for single selected node */}
                 {isSel && selection.kind === 'nodes' && selection.ids.length === 1 && (
@@ -1724,6 +1762,12 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
         <span>
           {diagram.nodes.length}n {diagram.edges.length}e
         </span>
+        {wheelArmed && (
+          <>
+            <span style={{ opacity: 0.4 }}>·</span>
+            <span className="canvas-hud-armed">Scroll zooms</span>
+          </>
+        )}
       </div>
 
       {/* Minimap */}

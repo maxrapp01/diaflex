@@ -1,8 +1,17 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { createSeedWorkspace } from '../data/seedWorkspace';
 import { normalizeColorKey, normalizePages, stripInheritedLegend } from '../grammar/visualGrammar';
-import { splitMarkdownIntoBlocks } from '../mermaid/markdown';
+import { hydrateParsedSketchBlocks, splitMarkdownIntoBlocks } from '../mermaid/markdown';
 import { rewriteWikiLinks } from '../utils/pageLinks';
+import {
+  deleteBlockById,
+  findBlockById,
+  flattenLeafBlocks,
+  mapLeafBlocks,
+  normalizeColumnRatios,
+  reindexClonedBlocks,
+  replaceLeafBlock,
+} from '../utils/pageBlocks';
 import { buildSubgraphChildDiagram, collapseSubgraphToNode, resolveDrillTargets } from './drilldown';
 import type {
   ColorKey,
@@ -11,16 +20,22 @@ import type {
   DiagramData,
   DiagramEdge,
   DiagramNode,
+  LeafBlock,
   PageBlock,
   PageItem,
   PaneItem,
   PaneLayoutMode,
+  SketchBlock,
+  SketchData,
   WorkspaceState,
 } from '../types/model';
 
 const STORAGE_KEY = 'diaflex.workspace.v3';
+const AUTO_ZOOM_KEY = 'diaflex.auto-zoom.v1';
+const SKETCHES_GUIDE_MIGRATION_KEY = 'diaflex.seeded.sketches-guide.v1';
+const SKETCHES_GUIDE_IDS = ['pg-sketches', 'pg-sketch-canvas', 'pg-sketch-images', 'pg-sketch-ai'] as const;
 
-export const LAYOUT_SLOT_COUNT: Record<PaneLayoutMode, number> = {
+const LAYOUT_SLOT_COUNT: Record<PaneLayoutMode, number> = {
   single: 1,
   'cols-2': 2,
   'rows-2': 2,
@@ -162,7 +177,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
   }
 
   // Otherwise navigate inside the source pane (if unpinned), or active pane (if unpinned),
-  // or the first unpinned pane — NEVER overwrite a sticky pane!
+  // or the first unpinned pane. NEVER overwrite a sticky pane!
   const candidateId = opts?.sourcePaneId ?? prev.activePaneId;
   const candidate = prev.panes.find((p) => p.id === candidateId);
 
@@ -250,6 +265,26 @@ function loadInitialState(): WorkspaceState {
             };
           }
         }
+        // One-time injection of the new Sketches & Whiteboards guide folder into existing workspaces
+        const expanded = { ...(parsed.expandedPageIds ?? {}) };
+        let injectedSketchesGuide = false;
+        if (!localStorage.getItem(SKETCHES_GUIDE_MIGRATION_KEY)) {
+          for (const gid of SKETCHES_GUIDE_IDS) {
+            if (!migratedPages[gid] && seed.pages[gid]) {
+              migratedPages[gid] = seed.pages[gid];
+              injectedSketchesGuide = true;
+            }
+          }
+          if (injectedSketchesGuide) {
+            expanded['pg-sketches'] = true;
+          }
+          try {
+            localStorage.setItem(SKETCHES_GUIDE_MIGRATION_KEY, '1');
+          } catch {
+            // ignore storage errors
+          }
+        }
+
         const panes = parsed.panes.slice(0, 4).filter((p) => migratedPages[p.pageId]);
         if (panes.length === 0) return seed;
         return {
@@ -259,7 +294,7 @@ function loadInitialState(): WorkspaceState {
           layoutMode: parsed.layoutMode ?? layoutForCount(panes.length, 'cols-2'),
           splitColRatio: parsed.splitColRatio ?? 0.42,
           splitRowRatio: parsed.splitRowRatio ?? 0.5,
-          expandedPageIds: parsed.expandedPageIds ?? {},
+          expandedPageIds: expanded,
           sidebarWidth: parsed.sidebarWidth ?? 232,
           sidebarCollapsed: parsed.sidebarCollapsed ?? false,
           // Saved before the workspace key existed: start from the built-in default
@@ -280,18 +315,38 @@ export interface WorkspaceContextValue {
   setSidebarWidth: (width: number) => void;
   toggleSidebar: () => void;
   // Page CRUD
-  createPage: (parentId: string | null, title?: string, initialBlocks?: PageBlock[], nav?: NavOptions) => void;
+  createPage: (parentId: string | null, title?: string, initialBlocks?: PageBlock[], nav?: NavOptions) => string;
   renamePage: (pageId: string, title: string) => void;
   deletePage: (pageId: string) => void;
   duplicatePage: (pageId: string) => void;
   movePage: (pageId: string, newParentId: string | null) => void;
   // Block CRUD
-  addBlock: (pageId: string, type: 'markdown' | 'diagram', afterBlockId?: string) => string;
+  addBlock: (pageId: string, type: 'markdown' | 'diagram' | 'sketch' | 'columns', afterBlockId?: string) => string;
+  addBlockToColumn: (
+    pageId: string,
+    columnsBlockId: string,
+    colIndex: number,
+    type: 'markdown' | 'diagram' | 'sketch'
+  ) => string;
+  splitBlockIntoColumns: (pageId: string, blockId: string) => string;
+  unwrapColumnsBlock: (pageId: string, columnsBlockId: string) => void;
+  addColumnToColumnsBlock: (pageId: string, columnsBlockId: string) => void;
+  removeColumnFromColumnsBlock: (pageId: string, columnsBlockId: string, colIndex: number) => void;
+  setColumnsRatios: (pageId: string, columnsBlockId: string, ratios: number[]) => void;
+  moveBlockInColumns: (
+    pageId: string,
+    columnsBlockId: string,
+    colIndex: number,
+    blockId: string,
+    direction: 'up' | 'down' | 'left' | 'right'
+  ) => void;
   updateMarkdownBlock: (pageId: string, blockId: string, content: string) => void;
-  /** Called when a text block stops being edited: turns any ```mermaid flowchart in it into a live diagram */
+  /** Called when a text block stops being edited: turns any ```mermaid flowchart or ```excalidraw fence into a live block */
   commitMarkdownBlock: (pageId: string, blockId: string) => void;
   updateDiagramBlockMeta: (pageId: string, blockId: string, patch: Partial<Pick<DiagramBlock, 'title' | 'height'>>) => void;
   updateDiagramData: (pageId: string, blockId: string, updater: (prev: DiagramData) => DiagramData, recordHistory?: boolean) => void;
+  updateSketchBlockMeta: (pageId: string, blockId: string, patch: Partial<Pick<SketchBlock, 'title' | 'height'>>) => void;
+  updateSketchData: (pageId: string, blockId: string, sketch: SketchData, recordHistory?: boolean) => void;
   deleteBlock: (pageId: string, blockId: string) => void;
   moveBlock: (pageId: string, blockId: string, direction: 'up' | 'down') => void;
   // Global Undo / Redo (works anywhere with Cmd+Z / Cmd+Shift+Z)
@@ -303,6 +358,12 @@ export interface WorkspaceContextValue {
   editMode: boolean;
   setEditMode: (editing: boolean) => void;
   toggleEditMode: () => void;
+  // Auto-Zoom switch: when ON, wheel zooms any hovered canvas; when OFF, click a canvas to arm wheel zoom
+  autoZoom: boolean;
+  setAutoZoom: (enabled: boolean) => void;
+  toggleAutoZoom: () => void;
+  armedCanvasId: string | null;
+  setArmedCanvasId: (blockId: string | null) => void;
   // Multi-pane & Sticky panes (1–4 pane 2D grid) + Back/Forward navigation
   openPage: (pageId: string, opts?: NavOptions) => void;
   canGoBack: (paneId: string) => boolean;
@@ -343,7 +404,12 @@ export interface WorkspaceContextValue {
   getPagePath: (pageId: string) => PageItem[];
 }
 
-const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
+// Preserve context identity across Vite HMR reloads so consumers never lose their Provider
+const WORKSPACE_CTX_KEY = '__diaflex_workspace_context__';
+const WorkspaceContext: React.Context<WorkspaceContextValue | null> =
+  ((globalThis as Record<string, unknown>)[WORKSPACE_CTX_KEY] as React.Context<WorkspaceContextValue | null>) ??
+  (((globalThis as Record<string, unknown>)[WORKSPACE_CTX_KEY] =
+    createContext<WorkspaceContextValue | null>(null)) as React.Context<WorkspaceContextValue | null>);
 
 function makeEmptyDiagram(seedTitle?: string): DiagramData {
   if (seedTitle) {
@@ -375,6 +441,14 @@ function makeEmptyDiagram(seedTitle?: string): DiagramData {
 export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [state, setState] = useState<WorkspaceState>(loadInitialState);
   const [editMode, setEditMode] = useState<boolean>(false);
+  const [autoZoom, setAutoZoomState] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(AUTO_ZOOM_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [armedCanvasId, setArmedCanvasId] = useState<string | null>(null);
   const [hoveredLinkPageId, setHoveredLinkPageId] = useState<string | null>(null);
   const [autoEditBlockId, setAutoEditBlockId] = useState<string | null>(null);
   const clearAutoEdit = useCallback(() => setAutoEditBlockId(null), []);
@@ -387,6 +461,29 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [, setHistoryTick] = useState(0);
 
   const toggleEditMode = useCallback(() => setEditMode((v) => !v), []);
+
+  const setAutoZoom = useCallback((enabled: boolean) => {
+    setAutoZoomState(enabled);
+    if (enabled) setArmedCanvasId(null);
+    try {
+      localStorage.setItem(AUTO_ZOOM_KEY, enabled ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const toggleAutoZoom = useCallback(() => {
+    setAutoZoomState((prev) => {
+      const next = !prev;
+      if (next) setArmedCanvasId(null);
+      try {
+        localStorage.setItem(AUTO_ZOOM_KEY, next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  }, []);
 
   const recordUndoSnapshot = useCallback(
     (prevPages: Record<string, PageItem>, coalesceKey?: string) => {
@@ -469,7 +566,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const siblings = Object.values(prev.pages).filter((p) => p.parentId === parentId);
         const maxOrder = siblings.reduce((m, p) => Math.max(m, p.order), -1);
         // Imported diagrams carry the workspace key in their code; keep only the real overrides
-        const ownBlocks = blocks.map((b) =>
+        const ownBlocks = mapLeafBlocks(blocks, (b) =>
           b.type === 'diagram' && b.diagram.legend
             ? { ...b, diagram: { ...b.diagram, legend: stripInheritedLegend(b.diagram.legend, prev.colorKey) } }
             : b
@@ -478,6 +575,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         recordUndoSnapshot(prev.pages);
         return navigateTo({ ...prev, pages: { ...prev.pages, [id]: page } }, id, nav);
       });
+      return id;
     },
     [recordUndoSnapshot]
   );
@@ -490,14 +588,14 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       recordUndoSnapshot(prev.pages, `rename:${pageId}`);
       const pages = { ...prev.pages, [pageId]: { ...page, title: clean, updatedAt: Date.now() } };
 
-      // Keep [[Old Title]] links pointing at this page — but only when the old title was
+      // Keep [[Old Title]] links pointing at this page, but only when the old title was
       // unambiguous and the new one does not collide with another page.
       const sameTitle = (t: string) =>
         Object.values(prev.pages).filter((p) => p.id !== pageId && p.title.trim().toLowerCase() === t.trim().toLowerCase()).length;
       if (sameTitle(page.title) === 0 && sameTitle(clean) === 0) {
         for (const [id, pg] of Object.entries(pages)) {
           let touched = false;
-          const blocks = pg.blocks.map((b) => {
+          const blocks = mapLeafBlocks(pg.blocks, (b) => {
             if (b.type !== 'markdown') return b;
             const content = rewriteWikiLinks(b.content, page.title, clean);
             if (content === b.content) return b;
@@ -532,7 +630,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       for (const [k, v] of Object.entries(prev.pages)) {
         if (!toRemove.has(k)) {
           // Clean up broken drillDownPageId links
-          const cleanedBlocks = v.blocks.map((blk) => {
+          const cleanedBlocks = mapLeafBlocks(v.blocks, (blk) => {
             if (blk.type !== 'diagram') return blk;
             return {
               ...blk,
@@ -593,10 +691,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const src = prev.pages[pageId];
       if (!src) return prev;
       recordUndoSnapshot(prev.pages);
-      const clonedBlocks: PageBlock[] = structuredClone(src.blocks).map((b, i) => ({
-        ...b,
-        id: `blk-${id.slice(3)}-${i}`,
-      }));
+      const clonedBlocks: PageBlock[] = reindexClonedBlocks(structuredClone(src.blocks), id.slice(3));
       const siblings = Object.values(prev.pages).filter((p) => p.parentId === src.parentId);
       const maxOrder = siblings.reduce((m, p) => Math.max(m, p.order), -1);
       const created: PageItem = {
@@ -641,43 +736,293 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   }, [recordUndoSnapshot]);
 
-  const addBlock = useCallback((pageId: string, type: 'markdown' | 'diagram', afterBlockId?: string) => {
-    const id = newBlockId();
-    if (type === 'markdown') setAutoEditBlockId(id);
-    setState((prev) => {
-      const page = prev.pages[pageId];
-      if (!page) return prev;
-      recordUndoSnapshot(prev.pages);
-      const newBlock: PageBlock =
-        type === 'markdown'
-          ? { id, type: 'markdown', content: '' }
-          : {
-              id,
-              type: 'diagram',
-              title: 'New Diagram',
-              diagram: makeEmptyDiagram(),
-            };
+  const makeNewLeafBlock = (id: string, type: 'markdown' | 'diagram' | 'sketch'): LeafBlock =>
+    type === 'markdown'
+      ? { id, type: 'markdown', content: '' }
+      : type === 'sketch'
+      ? { id, type: 'sketch', title: 'New Sketch', sketch: { elements: [] } }
+      : { id, type: 'diagram', title: 'New Diagram', diagram: makeEmptyDiagram() };
 
-      const blocks = [...page.blocks];
-      if (afterBlockId === '__START__') {
-        blocks.unshift(newBlock);
-      } else if (afterBlockId) {
-        const idx = blocks.findIndex((b) => b.id === afterBlockId);
-        if (idx >= 0) blocks.splice(idx + 1, 0, newBlock);
-        else blocks.push(newBlock);
-      } else {
-        blocks.push(newBlock);
-      }
-      return {
-        ...prev,
-        pages: {
-          ...prev.pages,
-          [pageId]: { ...page, blocks, updatedAt: Date.now() },
-        },
-      };
-    });
-    return id;
-  }, [recordUndoSnapshot]);
+  const addBlock = useCallback(
+    (pageId: string, type: 'markdown' | 'diagram' | 'sketch' | 'columns', afterBlockId?: string) => {
+      const id = newBlockId();
+      const firstColMdId = type === 'columns' ? newBlockId() : null;
+      const secondColMdId = type === 'columns' ? newBlockId() : null;
+      if (type === 'markdown') setAutoEditBlockId(id);
+      if (firstColMdId) setAutoEditBlockId(firstColMdId);
+
+      setState((prev) => {
+        const page = prev.pages[pageId];
+        if (!page) return prev;
+        recordUndoSnapshot(prev.pages);
+        const newBlock: PageBlock =
+          type === 'columns'
+            ? {
+                id,
+                type: 'columns',
+                columns: [
+                  [{ id: firstColMdId!, type: 'markdown', content: '' }],
+                  [{ id: secondColMdId!, type: 'markdown', content: '' }],
+                ],
+                ratios: [0.5, 0.5],
+              }
+            : makeNewLeafBlock(id, type);
+
+        const blocks = [...page.blocks];
+        if (afterBlockId === '__START__') {
+          blocks.unshift(newBlock);
+        } else if (afterBlockId) {
+          const idx = blocks.findIndex((b) => b.id === afterBlockId);
+          if (idx >= 0) blocks.splice(idx + 1, 0, newBlock);
+          else blocks.push(newBlock);
+        } else {
+          blocks.push(newBlock);
+        }
+        return {
+          ...prev,
+          pages: {
+            ...prev.pages,
+            [pageId]: { ...page, blocks, updatedAt: Date.now() },
+          },
+        };
+      });
+      return id;
+    },
+    [recordUndoSnapshot]
+  );
+
+  const addBlockToColumn = useCallback(
+    (
+      pageId: string,
+      columnsBlockId: string,
+      colIndex: number,
+      type: 'markdown' | 'diagram' | 'sketch'
+    ) => {
+      const id = newBlockId();
+      if (type === 'markdown') setAutoEditBlockId(id);
+      setState((prev) => {
+        const page = prev.pages[pageId];
+        if (!page) return prev;
+        const target = page.blocks.find((b) => b.id === columnsBlockId && b.type === 'columns');
+        if (!target || target.type !== 'columns' || colIndex < 0 || colIndex >= target.columns.length) {
+          return prev;
+        }
+        recordUndoSnapshot(prev.pages);
+        const leaf = makeNewLeafBlock(id, type);
+        const nextCols = target.columns.map((col, i) => (i === colIndex ? [...col, leaf] : col));
+        return {
+          ...prev,
+          pages: {
+            ...prev.pages,
+            [pageId]: {
+              ...page,
+              updatedAt: Date.now(),
+              blocks: page.blocks.map((b) =>
+                b.id === columnsBlockId && b.type === 'columns' ? { ...b, columns: nextCols } : b
+              ),
+            },
+          },
+        };
+      });
+      return id;
+    },
+    [recordUndoSnapshot]
+  );
+
+  const splitBlockIntoColumns = useCallback(
+    (pageId: string, blockId: string) => {
+      const colsId = newBlockId();
+      const rightBlockId = newBlockId();
+      setAutoEditBlockId(rightBlockId);
+      setState((prev) => {
+        const page = prev.pages[pageId];
+        if (!page) return prev;
+        const idx = page.blocks.findIndex((b) => b.id === blockId);
+        if (idx < 0) return prev;
+        const target = page.blocks[idx];
+        if (target.type === 'columns') return prev;
+
+        recordUndoSnapshot(prev.pages);
+        const wrapped: PageBlock = {
+          id: colsId,
+          type: 'columns',
+          columns: [[target], [{ id: rightBlockId, type: 'markdown', content: '' }]],
+          ratios: [0.5, 0.5],
+        };
+        const blocks = [...page.blocks];
+        blocks[idx] = wrapped;
+        return {
+          ...prev,
+          pages: {
+            ...prev.pages,
+            [pageId]: { ...page, blocks, updatedAt: Date.now() },
+          },
+        };
+      });
+      return colsId;
+    },
+    [recordUndoSnapshot]
+  );
+
+  const unwrapColumnsBlock = useCallback(
+    (pageId: string, columnsBlockId: string) => {
+      setState((prev) => {
+        const page = prev.pages[pageId];
+        if (!page) return prev;
+        const target = page.blocks.find((b) => b.id === columnsBlockId && b.type === 'columns');
+        if (!target || target.type !== 'columns') return prev;
+        recordUndoSnapshot(prev.pages);
+        const flattened = flattenLeafBlocks([target]);
+        const blocks = page.blocks.flatMap((b) => (b.id === columnsBlockId ? flattened : [b]));
+        return {
+          ...prev,
+          pages: {
+            ...prev.pages,
+            [pageId]: { ...page, blocks, updatedAt: Date.now() },
+          },
+        };
+      });
+    },
+    [recordUndoSnapshot]
+  );
+
+  const addColumnToColumnsBlock = useCallback(
+    (pageId: string, columnsBlockId: string) => {
+      const newMdId = newBlockId();
+      setAutoEditBlockId(newMdId);
+      setState((prev) => {
+        const page = prev.pages[pageId];
+        if (!page) return prev;
+        const target = page.blocks.find((b) => b.id === columnsBlockId && b.type === 'columns');
+        if (!target || target.type !== 'columns' || target.columns.length >= 3) return prev;
+        recordUndoSnapshot(prev.pages);
+        const nextCols = [...target.columns, [{ id: newMdId, type: 'markdown' as const, content: '' }]];
+        const nextRatios = normalizeColumnRatios(nextCols.length);
+        return {
+          ...prev,
+          pages: {
+            ...prev.pages,
+            [pageId]: {
+              ...page,
+              updatedAt: Date.now(),
+              blocks: page.blocks.map((b) =>
+                b.id === columnsBlockId && b.type === 'columns'
+                  ? { ...b, columns: nextCols, ratios: nextRatios }
+                  : b
+              ),
+            },
+          },
+        };
+      });
+    },
+    [recordUndoSnapshot]
+  );
+
+  const removeColumnFromColumnsBlock = useCallback(
+    (pageId: string, columnsBlockId: string, colIndex: number) => {
+      setState((prev) => {
+        const page = prev.pages[pageId];
+        if (!page) return prev;
+        const target = page.blocks.find((b) => b.id === columnsBlockId && b.type === 'columns');
+        if (!target || target.type !== 'columns' || colIndex < 0 || colIndex >= target.columns.length) {
+          return prev;
+        }
+        recordUndoSnapshot(prev.pages);
+        const remainingCols = target.columns.filter((_, i) => i !== colIndex);
+        const nextBlocks =
+          remainingCols.length <= 1
+            ? page.blocks.flatMap((b) => (b.id === columnsBlockId ? remainingCols[0] ?? [] : [b]))
+            : page.blocks.map((b) =>
+                b.id === columnsBlockId && b.type === 'columns'
+                  ? { ...b, columns: remainingCols, ratios: normalizeColumnRatios(remainingCols.length) }
+                  : b
+              );
+        return {
+          ...prev,
+          pages: {
+            ...prev.pages,
+            [pageId]: { ...page, blocks: nextBlocks, updatedAt: Date.now() },
+          },
+        };
+      });
+    },
+    [recordUndoSnapshot]
+  );
+
+  const setColumnsRatios = useCallback(
+    (pageId: string, columnsBlockId: string, ratios: number[]) => {
+      setState((prev) => {
+        const page = prev.pages[pageId];
+        if (!page) return prev;
+        return {
+          ...prev,
+          pages: {
+            ...prev.pages,
+            [pageId]: {
+              ...page,
+              updatedAt: Date.now(),
+              blocks: page.blocks.map((b) =>
+                b.id === columnsBlockId && b.type === 'columns'
+                  ? { ...b, ratios: normalizeColumnRatios(b.columns.length, ratios) }
+                  : b
+              ),
+            },
+          },
+        };
+      });
+    },
+    []
+  );
+
+  const moveBlockInColumns = useCallback(
+    (
+      pageId: string,
+      columnsBlockId: string,
+      colIndex: number,
+      blockId: string,
+      direction: 'up' | 'down' | 'left' | 'right'
+    ) => {
+      setState((prev) => {
+        const page = prev.pages[pageId];
+        if (!page) return prev;
+        const target = page.blocks.find((b) => b.id === columnsBlockId && b.type === 'columns');
+        if (!target || target.type !== 'columns') return prev;
+        const col = target.columns[colIndex];
+        if (!col) return prev;
+        const idx = col.findIndex((inner) => inner.id === blockId);
+        if (idx < 0) return prev;
+
+        const nextCols = target.columns.map((c) => [...c]);
+        if (direction === 'up' || direction === 'down') {
+          const nextIdx = direction === 'up' ? idx - 1 : idx + 1;
+          if (nextIdx < 0 || nextIdx >= col.length) return prev;
+          const [moved] = nextCols[colIndex].splice(idx, 1);
+          nextCols[colIndex].splice(nextIdx, 0, moved);
+        } else {
+          const destCol = direction === 'left' ? colIndex - 1 : colIndex + 1;
+          if (destCol < 0 || destCol >= nextCols.length) return prev;
+          const [moved] = nextCols[colIndex].splice(idx, 1);
+          nextCols[destCol].push(moved);
+        }
+
+        recordUndoSnapshot(prev.pages);
+        return {
+          ...prev,
+          pages: {
+            ...prev.pages,
+            [pageId]: {
+              ...page,
+              updatedAt: Date.now(),
+              blocks: page.blocks.map((b) =>
+                b.id === columnsBlockId && b.type === 'columns' ? { ...b, columns: nextCols } : b
+              ),
+            },
+          },
+        };
+      });
+    },
+    [recordUndoSnapshot]
+  );
 
   const updateMarkdownBlock = useCallback((pageId: string, blockId: string, content: string) => {
     setState((prev) => {
@@ -691,7 +1036,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           [pageId]: {
             ...page,
             updatedAt: Date.now(),
-            blocks: page.blocks.map((b) =>
+            blocks: mapLeafBlocks(page.blocks, (b) =>
               b.id === blockId && b.type === 'markdown' ? { ...b, content } : b
             ),
           },
@@ -701,26 +1046,43 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [recordUndoSnapshot]);
 
   const commitMarkdownBlock = useCallback((pageId: string, blockId: string) => {
+    const sketchBlocksToHydrate: Array<{ id: string; sketch: SketchData }> = [];
+
     setState((prev) => {
       const page = prev.pages[pageId];
-      const block = page?.blocks.find((b) => b.id === blockId);
-      if (!page || !block || block.type !== 'markdown' || !block.content.includes('```mermaid')) return prev;
+      const block = page ? findBlockById(page.blocks, blockId) : undefined;
+      if (
+        !page ||
+        !block ||
+        block.type !== 'markdown' ||
+        (!block.content.includes('```mermaid') &&
+          !block.content.includes('```excalidraw') &&
+          !block.content.includes('```sketch') &&
+          !block.content.includes('<!-- columns'))
+      ) {
+        return prev;
+      }
       const parts = splitMarkdownIntoBlocks(block.content);
-      if (!parts.some((b) => b.type === 'diagram')) return prev;
+      if (!parts.some((b) => b.type === 'diagram' || b.type === 'sketch' || b.type === 'columns')) {
+        return prev;
+      }
 
       recordUndoSnapshot(prev.pages);
-      const replacement: PageBlock[] = parts.map((b) =>
-        b.type === 'diagram'
-          ? {
-              ...b,
-              diagram: {
-                ...resolveDrillTargets(b.diagram, prev.pages, pageId).diagram,
-                // Pasted code carries the workspace key too; keep only the real overrides
-                legend: stripInheritedLegend(b.diagram.legend, prev.colorKey),
-              },
-            }
-          : b
-      );
+      const replacement: PageBlock[] = mapLeafBlocks(parts, (b) => {
+        if (b.type === 'diagram') {
+          return {
+            ...b,
+            diagram: {
+              ...resolveDrillTargets(b.diagram, prev.pages, pageId).diagram,
+              legend: stripInheritedLegend(b.diagram.legend, prev.colorKey),
+            },
+          };
+        }
+        if (b.type === 'sketch' && b.sketch.elements.length > 0) {
+          sketchBlocksToHydrate.push({ id: b.id, sketch: b.sketch });
+        }
+        return b;
+      });
       return {
         ...prev,
         pages: {
@@ -728,11 +1090,36 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           [pageId]: {
             ...page,
             updatedAt: Date.now(),
-            blocks: page.blocks.flatMap((b) => (b.id === blockId ? replacement : [b])),
+            blocks: replaceLeafBlock(page.blocks, blockId, replacement),
           },
         },
       };
     });
+
+    if (sketchBlocksToHydrate.length > 0) {
+      void hydrateParsedSketchBlocks(
+        sketchBlocksToHydrate.map((s) => ({ id: s.id, type: 'sketch', title: '', sketch: s.sketch }))
+      ).then((hydrated) => {
+        const byId = new Map(flattenLeafBlocks(hydrated).map((b) => [b.id, b]));
+        setState((prev) => {
+          const page = prev.pages[pageId];
+          if (!page) return prev;
+          return {
+            ...prev,
+            pages: {
+              ...prev.pages,
+              [pageId]: {
+                ...page,
+                blocks: mapLeafBlocks(page.blocks, (b) => {
+                  const h = byId.get(b.id);
+                  return b.type === 'sketch' && h && h.type === 'sketch' ? { ...b, sketch: h.sketch } : b;
+                }),
+              },
+            },
+          };
+        });
+      });
+    }
   }, [recordUndoSnapshot]);
 
   const updateDiagramBlockMeta = useCallback(
@@ -750,7 +1137,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             [pageId]: {
               ...page,
               updatedAt: Date.now(),
-              blocks: page.blocks.map((b) =>
+              blocks: mapLeafBlocks(page.blocks, (b) =>
                 b.id === blockId && b.type === 'diagram' ? { ...b, ...patch } : b
               ),
             },
@@ -771,7 +1158,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setState((prev) => {
         const page = prev.pages[pageId];
         if (!page) return prev;
-        const block = page.blocks.find((b) => b.id === blockId);
+        const block = findBlockById(page.blocks, blockId);
         if (!block || block.type !== 'diagram') return prev;
 
         const nextDiagram = updater(block.diagram);
@@ -788,8 +1175,64 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             [pageId]: {
               ...page,
               updatedAt: Date.now(),
-              blocks: page.blocks.map((b) =>
+              blocks: mapLeafBlocks(page.blocks, (b) =>
                 b.id === blockId && b.type === 'diagram' ? { ...b, diagram: nextDiagram } : b
+              ),
+            },
+          },
+        };
+      });
+    },
+    [recordUndoSnapshot]
+  );
+
+  const updateSketchBlockMeta = useCallback(
+    (pageId: string, blockId: string, patch: Partial<Pick<SketchBlock, 'title' | 'height'>>) => {
+      setState((prev) => {
+        const page = prev.pages[pageId];
+        if (!page) return prev;
+        if (patch.title !== undefined) {
+          recordUndoSnapshot(prev.pages, `sketch-title:${blockId}`);
+        }
+        return {
+          ...prev,
+          pages: {
+            ...prev.pages,
+            [pageId]: {
+              ...page,
+              updatedAt: Date.now(),
+              blocks: mapLeafBlocks(page.blocks, (b) =>
+                b.id === blockId && b.type === 'sketch' ? { ...b, ...patch } : b
+              ),
+            },
+          },
+        };
+      });
+    },
+    [recordUndoSnapshot]
+  );
+
+  const updateSketchData = useCallback(
+    (pageId: string, blockId: string, sketch: SketchData, recordHistory = true) => {
+      setState((prev) => {
+        const page = prev.pages[pageId];
+        if (!page) return prev;
+        const block = findBlockById(page.blocks, blockId);
+        if (!block || block.type !== 'sketch') return prev;
+
+        if (recordHistory) {
+          recordUndoSnapshot(prev.pages, `sketch:${blockId}`);
+        }
+
+        return {
+          ...prev,
+          pages: {
+            ...prev.pages,
+            [pageId]: {
+              ...page,
+              updatedAt: Date.now(),
+              blocks: mapLeafBlocks(page.blocks, (b) =>
+                b.id === blockId && b.type === 'sketch' ? { ...b, sketch } : b
               ),
             },
           },
@@ -834,7 +1277,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const page = prev.pages[pageId];
       if (!page) return prev;
       recordUndoSnapshot(prev.pages);
-      const blocks = page.blocks.filter((b) => b.id !== blockId);
+      const removed = findBlockById(page.blocks, blockId);
+      const removedIds = new Set<string>([
+        blockId,
+        ...(removed && removed.type === 'columns' ? flattenLeafBlocks([removed]).map((b) => b.id) : []),
+      ]);
+      const blocks = deleteBlockById(page.blocks, blockId);
       return {
         ...prev,
         pages: {
@@ -842,7 +1290,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           [pageId]: { ...page, blocks, updatedAt: Date.now() },
         },
         panes: prev.panes.map((p) =>
-          p.pageId === pageId && p.focusedBlockId === blockId
+          p.pageId === pageId && p.focusedBlockId && removedIds.has(p.focusedBlockId)
             ? { ...p, focusedBlockId: undefined }
             : p
         ),
@@ -1040,7 +1488,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
       setState((prev) => {
         const parentPage = prev.pages[pageId];
-        const blk = parentPage?.blocks.find((b) => b.id === blockId);
+        const blk = parentPage ? findBlockById(parentPage.blocks, blockId) : undefined;
         if (!parentPage || !blk || blk.type !== 'diagram') return prev;
 
         let title: string;
@@ -1061,7 +1509,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
           const nodes: DiagramNode[] = [
             { id: 'in_ctx', label: upstream?.label ?? 'Input', shape: upstream?.shape ?? 'parallelogram', color: 'gray', x: 40, y: 100, width: 152, height: 52 },
-            { id: 'step_1', label: `${title} — first step`, shape: 'rect', color: node.color, x: 266, y: 98, width: 176, height: 56 },
+            { id: 'step_1', label: `${title}: first step`, shape: 'rect', color: node.color, x: 266, y: 98, width: 176, height: 56 },
             { id: 'out_ctx', label: downstream?.label ?? 'Output', shape: downstream?.shape ?? 'parallelogram-alt', color: 'gray', x: 516, y: 100, width: 152, height: 52 },
           ];
           const edges: DiagramEdge[] = [
@@ -1114,7 +1562,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const updatedParent: PageItem = {
           ...parentPage,
           updatedAt: now,
-          blocks: parentPage.blocks.map((b) =>
+          blocks: mapLeafBlocks(parentPage.blocks, (b) =>
             b.id === blockId && b.type === 'diagram' ? { ...b, diagram: nextParentDiagram } : b
           ),
         };
@@ -1188,10 +1636,19 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       duplicatePage,
       movePage,
       addBlock,
+      addBlockToColumn,
+      splitBlockIntoColumns,
+      unwrapColumnsBlock,
+      addColumnToColumnsBlock,
+      removeColumnFromColumnsBlock,
+      setColumnsRatios,
+      moveBlockInColumns,
       updateMarkdownBlock,
       commitMarkdownBlock,
       updateDiagramBlockMeta,
       updateDiagramData,
+      updateSketchBlockMeta,
+      updateSketchData,
       deleteBlock,
       moveBlock,
       canUndo,
@@ -1201,6 +1658,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       editMode,
       setEditMode,
       toggleEditMode,
+      autoZoom,
+      setAutoZoom,
+      toggleAutoZoom,
+      armedCanvasId,
+      setArmedCanvasId,
       openPage,
       canGoBack,
       canGoForward,
@@ -1239,10 +1701,19 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       duplicatePage,
       movePage,
       addBlock,
+      addBlockToColumn,
+      splitBlockIntoColumns,
+      unwrapColumnsBlock,
+      addColumnToColumnsBlock,
+      removeColumnFromColumnsBlock,
+      setColumnsRatios,
+      moveBlockInColumns,
       updateMarkdownBlock,
       commitMarkdownBlock,
       updateDiagramBlockMeta,
       updateDiagramData,
+      updateSketchBlockMeta,
+      updateSketchData,
       deleteBlock,
       moveBlock,
       canUndo,
@@ -1252,6 +1723,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       editMode,
       setEditMode,
       toggleEditMode,
+      autoZoom,
+      setAutoZoom,
+      toggleAutoZoom,
+      armedCanvasId,
+      setArmedCanvasId,
       openPage,
       canGoBack,
       canGoForward,

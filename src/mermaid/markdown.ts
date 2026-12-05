@@ -3,12 +3,16 @@ import { COLOR_MAP, EDGE_MAP, SHAPE_MAP, legacySubgraphRole, normalizeColor } fr
 import type {
   ColorKey,
   EdgeKind,
+  LeafBlock,
   NodeShape,
   PageBlock,
   PageItem,
 } from '../types/model';
+import { flattenLeafBlocks, normalizeColumnRatios } from '../utils/pageBlocks';
 import { parseMermaidToDiagram } from './parser';
 import { serializeDiagramToMermaid, type DiagramLayoutMeta } from './serializer';
+import { hydrateSketchInput, serializeSketchCompactJson } from '../utils/sketchCodec';
+import { extractReferencedFileIds, renderSketchToSvgString } from '../utils/sketchExport';
 
 export interface MarkdownExportOptions {
   /** Emit AI- & human-readable %% @pos / %% @sg / %% @drill directives inside Mermaid blocks */
@@ -17,6 +21,8 @@ export interface MarkdownExportOptions {
   includeStyles: boolean;
   /** Workspace default colour key, written into each diagram as @legend lines */
   colorKey?: ColorKey;
+  /** Optional relative asset paths for sketch blocks (used by ZIP export for .excalidraw.svg files) */
+  sketchAssetPaths?: Record<string, string>;
 }
 
 /**
@@ -54,9 +60,43 @@ export function slugifyFilename(title: string): string {
   );
 }
 
+function exportLeafBlockToMarkdown(
+  block: LeafBlock,
+  options: MarkdownExportOptions
+): string | null {
+  if (block.type === 'markdown') {
+    const trimmed = expandVisualTokensForMarkdown(block.content.trim());
+    return trimmed || null;
+  }
+  if (block.type === 'diagram') {
+    const mmd = serializeDiagramToMermaid(block.diagram, {
+      includeStyles: options.includeStyles,
+      includePositions: options.includeLayoutComments,
+      colorKey: options.colorKey,
+    });
+    const parts: string[] = [];
+    if (block.title.trim()) {
+      parts.push(`<!-- diagram: ${block.title.trim()} -->`);
+    }
+    parts.push('```mermaid\n' + mmd + '\n```');
+    return parts.join('\n');
+  }
+  const assetPath = options.sketchAssetPaths?.[block.id];
+  if (assetPath) {
+    const alt = block.title.trim() || 'Sketch';
+    return `![${alt}](${assetPath})`;
+  }
+  const parts: string[] = [];
+  if (block.title.trim()) {
+    parts.push(`<!-- sketch: ${block.title.trim()} -->`);
+  }
+  parts.push('```excalidraw\n' + serializeSketchCompactJson(block.sketch) + '\n```');
+  return parts.join('\n');
+}
+
 /**
  * Exports a single PageItem to standard GitHub/Obsidian-compatible Markdown.
- * Supports unlimited interleaved text and diagram blocks throughout the page.
+ * Supports unlimited interleaved text, diagram, sketch, and multi-column blocks.
  */
 export function exportPageToMarkdown(
   page: PageItem,
@@ -66,21 +106,22 @@ export function exportPageToMarkdown(
   const sections: string[] = [`# ${page.title}`];
 
   for (const block of page.blocks) {
-    if (block.type === 'markdown') {
-      const trimmed = expandVisualTokensForMarkdown(block.content.trim());
-      if (trimmed) sections.push(trimmed);
-    } else if (block.type === 'diagram') {
-      const mmd = serializeDiagramToMermaid(block.diagram, {
-        includeStyles: options.includeStyles,
-        includePositions: options.includeLayoutComments,
-        colorKey: options.colorKey,
-      });
-      const parts: string[] = [];
-      if (block.title.trim()) {
-        parts.push(`<!-- diagram: ${block.title.trim()} -->`);
-      }
-      parts.push('```mermaid\n' + mmd + '\n```');
-      sections.push(parts.join('\n'));
+    if (block.type === 'columns') {
+      const ratios = normalizeColumnRatios(block.columns.length, block.ratios)
+        .map((r) => Math.round(r * 100))
+        .join(',');
+      const colChunks = block.columns.map((col) =>
+        col
+          .map((leaf) => exportLeafBlockToMarkdown(leaf, options))
+          .filter((s): s is string => Boolean(s))
+          .join('\n\n')
+      );
+      sections.push(
+        `<!-- columns: ${ratios} -->\n${colChunks.join('\n\n<!-- col -->\n\n')}\n<!-- /columns -->`
+      );
+    } else {
+      const rendered = exportLeafBlockToMarkdown(block, options);
+      if (rendered) sections.push(rendered);
     }
   }
 
@@ -114,7 +155,7 @@ export async function exportWorkspaceToZip(
 ): Promise<Blob> {
   const zip = new JSZip();
 
-  const addChildren = (parentId: string | null, folder: JSZip) => {
+  const addChildren = async (parentId: string | null, folder: JSZip) => {
     const siblings = Object.values(pages)
       .filter((p) => p.parentId === parentId)
       .sort((a, b) => a.order - b.order);
@@ -128,19 +169,45 @@ export async function exportWorkspaceToZip(
       }
       usedNames.add(base);
 
-      const md = exportPageToMarkdown(page, pages, options);
       const hasChildren = Object.values(pages).some((p) => p.parentId === page.id);
+      const targetFolder = hasChildren ? folder.folder(base)! : folder;
+
+      // Render non-empty sketch blocks (top-level and inside columns) to editable .excalidraw.svg files
+      const sketchAssetPaths: Record<string, string> = {};
+      const usedAssetNames = new Set<string>();
+      for (const blk of flattenLeafBlocks(page.blocks)) {
+        if (blk.type !== 'sketch') continue;
+        const rendered = await renderSketchToSvgString(blk.sketch, 'light', {
+          embedScene: true,
+          padding: 20,
+        });
+        if (!rendered) continue;
+        let assetBase = slugifyFilename(`${hasChildren ? '' : `${base}-`}${blk.title || 'sketch'}`);
+        let assetIdx = 2;
+        while (usedAssetNames.has(assetBase)) {
+          assetBase = `${slugifyFilename(blk.title || 'sketch')}-${assetIdx++}`;
+        }
+        usedAssetNames.add(assetBase);
+        const assetFilename = `${assetBase}.excalidraw.svg`;
+        targetFolder.folder('assets')!.file(assetFilename, rendered.svg);
+        sketchAssetPaths[blk.id] = `./assets/${assetFilename}`;
+      }
+
+      const md = exportPageToMarkdown(page, pages, {
+        ...options,
+        sketchAssetPaths,
+      });
+
       if (hasChildren) {
-        const sub = folder.folder(base)!;
-        sub.file('index.md', md);
-        addChildren(page.id, sub);
+        targetFolder.file('index.md', md);
+        await addChildren(page.id, targetFolder);
       } else {
         folder.file(`${base}.md`, md);
       }
     }
   };
 
-  addChildren(null, zip);
+  await addChildren(null, zip);
   return zip.generateAsync({ type: 'blob' });
 }
 
@@ -149,18 +216,20 @@ const FLOWCHART_HEADER = /^\s*(?:%%[^\n]*\n\s*)*(?:flowchart|graph)\s+(?:TD|TB|L
 const blockId = () => `blk-${crypto.randomUUID().slice(0, 8)}`;
 
 /**
- * Splits Markdown into text blocks and live diagram blocks: every ```mermaid fence that holds
- * a flowchart becomes a diagram (optionally titled by a preceding `<!-- diagram: Title -->`).
- * Other fences (sequence diagrams, a snippet of directives…) stay in the text as code.
+ * Splits Markdown into text blocks, live diagram blocks, and live sketch blocks:
+ * - ```mermaid fences holding a flowchart become DiagramBlocks (optionally titled by `<!-- diagram: Title -->`).
+ * - ```excalidraw fences holding valid JSON become SketchBlocks (optionally titled by `<!-- sketch: Title -->`).
+ * Other fences stay in the text as code.
  */
-export function splitMarkdownIntoBlocks(body: string): PageBlock[] {
-  const blocks: PageBlock[] = [];
-  // Optional <!-- diagram: Title --> before, optional legacy <!-- diaflex:layout {...} --> after
+function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
+  const blocks: LeafBlock[] = [];
+  // Optional <!-- diagram|sketch: Title --> before, optional legacy <!-- diaflex:layout {...} --> after
   const fenceRegex =
-    /(?:<!--\s*diagram:\s*([^\n]+?)\s*-->\s*\r?\n)?```mermaid[^\S\n]*\r?\n([\s\S]*?)```(?:\s*\r?\n<!--\s*diaflex:layout\s+(\{[\s\S]*?\})\s*-->)?/g;
+    /(?:<!--\s*(?:diagram|sketch):\s*([^\n]+?)\s*-->\s*\r?\n)?```(mermaid|excalidraw|sketch)[^\S\n]*\r?\n([\s\S]*?)```(?:\s*\r?\n<!--\s*diaflex:layout\s+(\{[\s\S]*?\})\s*-->)?/g;
 
   let textStart = 0;
   let diagramCount = 0;
+  let sketchCount = 0;
   let match: RegExpExecArray | null;
   const pushText = (text: string) => {
     const content = text.trim();
@@ -168,29 +237,156 @@ export function splitMarkdownIntoBlocks(body: string): PageBlock[] {
   };
 
   while ((match = fenceRegex.exec(body)) !== null) {
-    if (!FLOWCHART_HEADER.test(match[2])) continue; // not a flowchart: leave it in the text
+    const lang = match[2].toLowerCase();
+    const fenceBody = match[3];
 
-    pushText(body.slice(textStart, match.index));
-    diagramCount++;
-    let meta: DiagramLayoutMeta | undefined;
-    if (match[3]) {
+    if (lang === 'mermaid') {
+      if (!FLOWCHART_HEADER.test(fenceBody)) continue; // not a flowchart: leave it in the text
+
+      pushText(body.slice(textStart, match.index));
+      diagramCount++;
+      let meta: DiagramLayoutMeta | undefined;
+      if (match[4]) {
+        try {
+          meta = JSON.parse(match[4]) as DiagramLayoutMeta;
+        } catch {
+          meta = undefined;
+        }
+      }
+      const { diagram } = parseMermaidToDiagram(fenceBody, undefined, meta);
+      blocks.push({
+        id: blockId(),
+        type: 'diagram',
+        title: match[1]?.trim() || `Diagram ${diagramCount}`,
+        diagram,
+      });
+      textStart = fenceRegex.lastIndex;
+    } else if (lang === 'excalidraw' || lang === 'sketch') {
       try {
-        meta = JSON.parse(match[3]) as DiagramLayoutMeta;
+        const parsed = JSON.parse(fenceBody) as
+          | Record<string, unknown>[]
+          | {
+              elements?: Record<string, unknown>[];
+              appState?: { viewBackgroundColor?: string; gridSize?: number | null; gridStep?: number };
+              fileIds?: string[];
+            };
+        const rawElements = Array.isArray(parsed)
+          ? parsed
+          : parsed && Array.isArray(parsed.elements)
+          ? parsed.elements
+          : null;
+        if (!rawElements) continue;
+
+        pushText(body.slice(textStart, match.index));
+        sketchCount++;
+        const elements = rawElements.filter((el) => el && typeof el === 'object' && !el.isDeleted);
+        const referenced = extractReferencedFileIds(elements);
+        const appState = !Array.isArray(parsed) && parsed.appState
+          ? {
+              viewBackgroundColor: parsed.appState.viewBackgroundColor,
+              gridSize: parsed.appState.gridSize,
+              gridStep: parsed.appState.gridStep,
+            }
+          : undefined;
+        const fileIds =
+          referenced.length > 0
+            ? referenced
+            : !Array.isArray(parsed) && parsed.fileIds?.length
+            ? parsed.fileIds
+            : undefined;
+        blocks.push({
+          id: blockId(),
+          type: 'sketch',
+          title: match[1]?.trim() || `Sketch ${sketchCount}`,
+          sketch: {
+            elements,
+            ...(appState ? { appState } : {}),
+            ...(fileIds && fileIds.length > 0 ? { fileIds } : {}),
+          },
+        });
+        textStart = fenceRegex.lastIndex;
       } catch {
-        meta = undefined;
+        continue;
       }
     }
-    const { diagram } = parseMermaidToDiagram(match[2], undefined, meta);
-    blocks.push({
-      id: blockId(),
-      type: 'diagram',
-      title: match[1]?.trim() || `Diagram ${diagramCount}`,
-      diagram,
-    });
-    textStart = fenceRegex.lastIndex;
   }
   pushText(body.slice(textStart));
   return blocks;
+}
+
+/**
+ * Splits Markdown into text blocks, live diagram blocks, live sketch blocks, and multi-column rows:
+ * - `<!-- columns --> ... <!-- col --> ... <!-- /columns -->` becomes a ColumnsBlock
+ * - ```mermaid flowchart fences become DiagramBlocks
+ * - ```excalidraw / ```sketch JSON fences become SketchBlocks
+ */
+export function splitMarkdownIntoBlocks(body: string): PageBlock[] {
+  const columnsRegex = /<!--\s*columns(?:\s*:\s*([0-9.,\s]+))?\s*-->([\s\S]*?)<!--\s*\/columns\s*-->/g;
+  const out: PageBlock[] = [];
+  let cursor = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = columnsRegex.exec(body)) !== null) {
+    const before = body.slice(cursor, match.index);
+    if (before.trim()) out.push(...splitLeafMarkdownBlocks(before));
+
+    const rawParts = match[2].split(/<!--\s*col\s*-->/);
+    const cols: LeafBlock[][] = rawParts.slice(0, 3).map((part) => {
+      const parsed = splitLeafMarkdownBlocks(part);
+      return parsed.length > 0 ? parsed : [{ id: blockId(), type: 'markdown', content: '' }];
+    });
+
+    if (cols.length >= 2) {
+      const parsedRatios = match[1]
+        ? match[1]
+            .split(',')
+            .map((s) => parseFloat(s.trim()))
+            .filter((n) => Number.isFinite(n) && n > 0)
+        : undefined;
+      out.push({
+        id: blockId(),
+        type: 'columns',
+        columns: cols,
+        ratios: normalizeColumnRatios(cols.length, parsedRatios),
+      });
+    } else if (cols[0]) {
+      out.push(...cols[0]);
+    }
+    cursor = columnsRegex.lastIndex;
+  }
+
+  const tail = body.slice(cursor);
+  if (tail.trim()) out.push(...splitLeafMarkdownBlocks(tail));
+  return out;
+}
+
+/**
+ * Hydrates any compact/skeleton SketchBlocks produced by `splitMarkdownIntoBlocks` into full
+ * Excalidraw elements (converting `label`, `start`/`end` bindings, etc.), including inside columns.
+ */
+export async function hydrateParsedSketchBlocks(blocks: PageBlock[]): Promise<PageBlock[]> {
+  const hydrateLeaf = async (b: LeafBlock): Promise<LeafBlock> => {
+    if (b.type !== 'sketch' || b.sketch.elements.length === 0) return b;
+    try {
+      const { sketch } = await hydrateSketchInput(b.sketch);
+      return { ...b, sketch };
+    } catch {
+      return b;
+    }
+  };
+
+  const hasSketch = flattenLeafBlocks(blocks).some((b) => b.type === 'sketch' && b.sketch.elements.length > 0);
+  if (!hasSketch) return blocks;
+
+  return Promise.all(
+    blocks.map(async (b) => {
+      if (b.type === 'columns') {
+        const columns = await Promise.all(b.columns.map((col) => Promise.all(col.map(hydrateLeaf))));
+        return { ...b, columns };
+      }
+      return hydrateLeaf(b);
+    })
+  );
 }
 
 /**
