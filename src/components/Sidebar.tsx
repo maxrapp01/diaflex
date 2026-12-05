@@ -30,7 +30,6 @@ interface SidebarProps {
   /** Opens the workspace default colour key */
   onOpenColorKey: () => void;
   onImportFiles: (parentId: string | null) => void;
-  onOpenPdf: (parentId: string | null) => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -38,7 +37,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenExportModal,
   onOpenColorKey,
   onImportFiles,
-  onOpenPdf,
 }) => {
   const {
     state,
@@ -326,16 +324,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="sidebar-section-bar">
         <span>Pages</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <button
-            type="button"
-            className="icon-btn"
-            style={{ width: 22, height: 22, minWidth: 22 }}
-            title="Open PDF in pane"
-            aria-label="Open PDF in pane"
-            onClick={() => onOpenPdf(null)}
-          >
-            <FileText size={13} />
-          </button>
           <button
             type="button"
             className="icon-btn"

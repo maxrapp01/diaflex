@@ -258,7 +258,6 @@ const DiaflexShell: React.FC = () => {
         onOpenExportModal={(pageId) => setExportState({ open: true, pageId })}
         onOpenColorKey={() => setColorKeyOpen(true)}
         onImportFiles={(parentId) => triggerImport(parentId)}
-        onOpenPdf={(parentId) => triggerPdfOpen(parentId)}
       />
 
       <WorkspacePanes
