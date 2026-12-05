@@ -480,9 +480,78 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
       style={{ outline: 'none' }}
     >
       <div className="diagram-toolbar">
-        <div className="diagram-toolbar-group">
+        <div className={`diagram-toolbar-group${hasTabs ? ' has-sketch-tabs' : ''}`}>
           <PenTool size={13} style={{ color: 'var(--accent)', flexShrink: 0, marginLeft: 2 }} />
-          {editMode ? (
+          {hasTabs ? (
+            // With tabs, the tabs replace the sketch name so they sit in the toolbar row
+            <div className="sketch-tabs" role="tablist" aria-label="Sketch tabs">
+              {tabs.map((tab, i) => {
+                const isActive = tab.id === activeTabId;
+                if (renamingTabId === tab.id) {
+                  const commit = () => {
+                    renameSketchTab(pageId, block.id, tab.id, renameDraft);
+                    setRenamingTabId(null);
+                  };
+                  return (
+                    <input
+                      key={tab.id}
+                      className="sketch-tab-rename"
+                      value={renameDraft}
+                      autoFocus
+                      aria-label="Tab name"
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      onBlur={commit}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') commit();
+                        if (e.key === 'Escape') setRenamingTabId(null);
+                        e.stopPropagation();
+                      }}
+                    />
+                  );
+                }
+                return (
+                  <div
+                    key={tab.id}
+                    role="tab"
+                    aria-selected={isActive}
+                    tabIndex={0}
+                    className={`sketch-tab${isActive ? ' active' : ''}${tab.id === MAIN_SKETCH_TAB_ID ? ' is-main' : ''}`}
+                    title={`${tab.title} · double-click to rename${i < 9 ? ' · [ ] to switch' : ''}`}
+                    onClick={() => setActiveSketchTab(block.id, tab.id)}
+                    onDoubleClick={() => {
+                      setRenameDraft(tab.title);
+                      setRenamingTabId(tab.id);
+                    }}
+                  >
+                    <span className="sketch-tab-label">{tab.title}</span>
+                    {tab.id !== MAIN_SKETCH_TAB_ID && (
+                    <button
+                      type="button"
+                      className="sketch-tab-close"
+                      title={`Delete tab "${tab.title}" (Cmd+Z to undo)`}
+                      aria-label={`Delete tab ${tab.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteSketchTab(pageId, block.id, tab.id);
+                      }}
+                    >
+                      <X size={11} />
+                    </button>
+                    )}
+                  </div>
+                );
+              })}
+              <button
+                type="button"
+                className="sketch-tab-add"
+                title="Add a tab: another drawing inside this sketch"
+                aria-label="Add a sketch tab"
+                onClick={() => addSketchTab(pageId, block.id)}
+              >
+                <Plus size={13} />
+              </button>
+            </div>
+          ) : editMode ? (
             <input
               className="diagram-title-input"
               value={block.title}
@@ -607,74 +676,6 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
           </button>
         </div>
       </div>
-
-      {hasTabs && (
-        <div className="sketch-tabs" role="tablist" aria-label="Sketch tabs">
-          {tabs.map((tab, i) => {
-            const isActive = tab.id === activeTabId;
-            if (renamingTabId === tab.id) {
-              const commit = () => {
-                renameSketchTab(pageId, block.id, tab.id, renameDraft);
-                setRenamingTabId(null);
-              };
-              return (
-                <input
-                  key={tab.id}
-                  className="sketch-tab-rename"
-                  value={renameDraft}
-                  autoFocus
-                  aria-label="Tab name"
-                  onChange={(e) => setRenameDraft(e.target.value)}
-                  onBlur={commit}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') commit();
-                    if (e.key === 'Escape') setRenamingTabId(null);
-                    e.stopPropagation();
-                  }}
-                />
-              );
-            }
-            return (
-              <div
-                key={tab.id}
-                role="tab"
-                aria-selected={isActive}
-                tabIndex={0}
-                className={`sketch-tab${isActive ? ' active' : ''}`}
-                title={`${tab.title} · double-click to rename${i < 9 ? ' · [ ] to switch' : ''}`}
-                onClick={() => setActiveSketchTab(block.id, tab.id)}
-                onDoubleClick={() => {
-                  setRenameDraft(tab.title);
-                  setRenamingTabId(tab.id);
-                }}
-              >
-                <span className="sketch-tab-label">{tab.title}</span>
-                <button
-                  type="button"
-                  className="sketch-tab-close"
-                  title={`Delete tab "${tab.title}" (Cmd+Z to undo)`}
-                  aria-label={`Delete tab ${tab.title}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteSketchTab(pageId, block.id, tab.id);
-                  }}
-                >
-                  <X size={11} />
-                </button>
-              </div>
-            );
-          })}
-          <button
-            type="button"
-            className="sketch-tab-add"
-            title="Add a tab: another drawing inside this sketch"
-            aria-label="Add a sketch tab"
-            onClick={() => addSketchTab(pageId, block.id)}
-          >
-            <Plus size={13} />
-          </button>
-        </div>
-      )}
 
       <div
         ref={workspaceRef}
