@@ -52,7 +52,6 @@ export const AiLinkIndicator: React.FC = () => {
       role="status"
       aria-live="polite"
     >
-      <span className="ai-link-dot" />
       <span>Focus</span>
     </span>
   );

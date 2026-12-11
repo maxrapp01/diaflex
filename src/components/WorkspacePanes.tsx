@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AiLinkIndicator } from './AiLinkIndicator';
-import { Eye, Inbox, Moon, PanelLeftOpen, Pencil, Redo2, ScanSearch, Search, Sun, TextSelect, Undo2 } from 'lucide-react';
+import { Eye, Inbox, PanelLeftOpen, Pencil, Redo2, ScanSearch, Search, TextSelect, Undo2 } from 'lucide-react';
 import { OPEN_CAPTURE_EVENT, TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
 import { isAnyListenerAlive, openNoteCount, useNotesSnapshot } from '../notes/useNotes';
 import { COLOR_MAP } from '../grammar/visualGrammar';
@@ -8,7 +8,6 @@ import { useWorkspace } from '../store/workspaceStore';
 import type { DrillLink, PaneLayoutMode } from '../types/model';
 import { flattenLeafBlocks } from '../utils/pageBlocks';
 import { extractPageLinks, resolvePageRef } from '../utils/pageLinks';
-import { getEffectiveScheme, subscribeColorScheme, toggleColorScheme } from '../utils/theme';
 import { PagePane, type DrillParentSource } from './PagePane';
 
 interface WorkspacePanesProps {
@@ -90,9 +89,7 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
   const notesSnap = useNotesSnapshot();
   const notesOpenCount = openNoteCount(notesSnap);
   const notesListening = isAnyListenerAlive(notesSnap);
-  const [scheme, setScheme] = useState<'light' | 'dark'>(getEffectiveScheme);
 
-  useEffect(() => subscribeColorScheme(() => setScheme(getEffectiveScheme())), []);
 
   // Every way down into a page: diagram nodes / subgraphs that drill into it, and text links to it
   const drillSourcesByTarget = useMemo(() => {
@@ -341,7 +338,6 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
             </button>
           </div>
 
-          <AiLinkIndicator />
           <button
             type="button"
             className="btn btn-sm btn-ghost"
@@ -373,16 +369,7 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
             <Search size={13} />
             <kbd>⌘K</kbd>
           </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            title={scheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            aria-label={scheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            onClick={() => setScheme(toggleColorScheme())}
-          >
-            {scheme === 'dark' ? <Sun size={13} /> : <Moon size={13} />}
-            <span>{scheme === 'dark' ? 'Light' : 'Dark'}</span>
-          </button>
+          <AiLinkIndicator />
         </div>
       </div>
 
