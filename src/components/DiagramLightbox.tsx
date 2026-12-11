@@ -1,5 +1,4 @@
 import React, { useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
 import { useWorkspace } from '../store/workspaceStore';
 import { findBlockById } from '../utils/pageBlocks';
 import { DiagramEditor } from './DiagramEditor';
@@ -70,37 +69,12 @@ export const DiagramLightbox: React.FC = () => {
     <dialog
       ref={dialogRef}
       className="diagram-lightbox"
-      aria-labelledby={block?.type === 'sketch' ? undefined : 'lightbox-diagram-title'}
-      aria-label={block?.type === 'sketch' ? block.title || 'Sketch' : undefined}
+      aria-label={block?.title || (block?.type === 'sketch' ? 'Sketch' : 'Diagram')}
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       {page && block && (block.type === 'diagram' || block.type === 'sketch') && lightboxTarget && (
         <>
-          {/* Sketches skip this header: their toolbar (tabs + close button) is the top row */}
-          {block.type === 'diagram' && (
-          <div className="lightbox-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-              <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{page.title}</span>
-              <span style={{ color: 'var(--text-muted)' }}>/</span>
-              <h1 id="lightbox-diagram-title" style={{ margin: 0, fontSize: 13.5, fontWeight: 650 }}>
-                {block.title}
-              </h1>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                Click outside or <kbd>Esc</kbd> to close
-              </span>
-              <button
-                type="button"
-                className="icon-btn"
-                aria-label="Close overlay"
-                onClick={() => dialogRef.current?.close()}
-              >
-                <X size={15} />
-              </button>
-            </div>
-          </div>
-          )}
+          {/* No separate header: the diagram/sketch toolbar (title, tools, close) is the top row */}
           <div className="lightbox-body">
             {block.type === 'diagram' ? (
               <DiagramEditor
@@ -110,6 +84,7 @@ export const DiagramLightbox: React.FC = () => {
                 focused
                 inLightbox
                 onToggleFocus={() => dialogRef.current?.close()}
+                onCloseLightbox={() => dialogRef.current?.close()}
               />
             ) : (
               <SketchEditor

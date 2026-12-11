@@ -18,13 +18,6 @@ const TITLES: Record<LinkStatus, string> = {
   connecting: 'Connecting to the dev server...',
 };
 
-const LABELS: Record<LinkStatus, string> = {
-  here: 'AI here',
-  other: 'AI: other tab',
-  offline: 'AI offline',
-  connecting: 'AI',
-};
-
 /** Toolbar pill: is this the tab AI agents follow, and are they doing something right now? */
 export const AiLinkIndicator: React.FC = () => {
   const [status, setStatus] = useState<LinkStatus>(
@@ -55,12 +48,12 @@ export const AiLinkIndicator: React.FC = () => {
   return (
     <span
       className={`ai-link-pill is-${status}${activity ? ' is-active' : ''}`}
-      title={TITLES[status]}
+      title={activity ? `AI ${activity} in this tab` : TITLES[status]}
       role="status"
       aria-live="polite"
     >
       <span className="ai-link-dot" />
-      <span>{activity ? `AI ${activity}` : LABELS[status]}</span>
+      <span>Focus</span>
     </span>
   );
 };

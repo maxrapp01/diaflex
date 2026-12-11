@@ -18,6 +18,7 @@ import {
   Redo2,
   Scan,
   Undo2,
+  X,
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
@@ -39,6 +40,8 @@ interface DiagramEditorProps {
   /** When focused, the toolbar renders into this element (the pane header) instead of its own row */
   toolbarHost?: HTMLElement | null;
   inLightbox?: boolean;
+  /** Shown as a close button at the end of the toolbar in the lightbox (no separate header row) */
+  onCloseLightbox?: () => void;
   openDrillLinkMap?: Record<string, DrillLink>;
   onToggleFocus: () => void;
   onOpenInNewPane?: () => void;
@@ -53,6 +56,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
   focused,
   toolbarHost,
   inLightbox = false,
+  onCloseLightbox,
   openDrillLinkMap,
   onToggleFocus,
   onOpenInNewPane,
@@ -571,6 +575,17 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
               {editMode ? <Check size={13} /> : <Pencil size={13} />}
               <span style={{ fontSize: 11.5 }}>{editMode ? 'Done' : 'Edit'}</span>
             </button>
+            {onCloseLightbox && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Close (Esc or click outside)"
+                aria-label="Close overlay"
+                onClick={onCloseLightbox}
+              >
+                <X size={15} />
+              </button>
+            )}
           </div>
         </div>
       )}
