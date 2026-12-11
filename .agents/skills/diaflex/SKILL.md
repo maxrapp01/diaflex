@@ -39,6 +39,7 @@ pnpm diaflex health
 # Run at the start of a task or when the user may have navigated elsewhere (skip if staying on the same spot).
 pnpm diaflex context
 ```
+With several Diaflex tabs open, commands go to the tab the user last clicked or typed in.
 If `connectedTabs` is `0` or `pnpm dev` is not running, fall back to Section 4 (portable Markdown / `</>` drawer paste).
 
 ### Read pages and export Markdown

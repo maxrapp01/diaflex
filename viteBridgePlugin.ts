@@ -76,6 +76,21 @@ export function diaflexAiBridgePlugin(): Plugin {
     configureServer(server) {
       const clients = new Set<ServerResponse>();
       const pending = new Map<string, PendingRequest>();
+      // Which tab each SSE stream belongs to, and when the user last used it
+      const tabIds = new Map<ServerResponse, string>();
+      const tabLastActive = new Map<string, number>();
+      const pickTab = (): ServerResponse | undefined => {
+        let best: ServerResponse | undefined;
+        let bestAt = -1;
+        for (const client of clients) {
+          const at = tabLastActive.get(tabIds.get(client) ?? '') ?? 0;
+          if (at >= bestAt) {
+            best = client;
+            bestAt = at;
+          }
+        }
+        return best;
+      };
 
       // --- Shared local disk storage (`.diaflex-data/`, gitignored) ---
       const dataDir = path.join(server.config.root, '.diaflex-data');
@@ -136,7 +151,7 @@ export function diaflexAiBridgePlugin(): Plugin {
           };
         }
 
-        const tab = Array.from(clients).pop();
+        const tab = pickTab();
         if (!tab) {
           return Promise.resolve({
             ok: false,
@@ -256,6 +271,8 @@ export function diaflexAiBridgePlugin(): Plugin {
           });
           res.write('event: connected\ndata: {"ok":true}\n\n');
           clients.add(res);
+          const tabId = parsed.searchParams.get('tab');
+          if (tabId) tabIds.set(res, tabId);
 
           const heartbeat = setInterval(() => {
             try {
@@ -269,6 +286,9 @@ export function diaflexAiBridgePlugin(): Plugin {
           req.on('close', () => {
             clearInterval(heartbeat);
             clients.delete(res);
+            const closedId = tabIds.get(res);
+            tabIds.delete(res);
+            if (closedId) tabLastActive.delete(closedId);
           });
           return;
         }
@@ -292,6 +312,18 @@ export function diaflexAiBridgePlugin(): Plugin {
             sendJson(res, 200, { ok: true });
           } catch {
             sendJson(res, 400, { ok: false, error: 'Malformed reply payload' });
+          }
+          return;
+        }
+
+        // 2b. A tab reports the user is using it (agent commands go to the most recent one)
+        if (req.method === 'POST' && pathname === '/__diaflex/tab-active') {
+          try {
+            const body = JSON.parse(await readBody(req)) as { tab?: string };
+            if (typeof body.tab === 'string' && body.tab) tabLastActive.set(body.tab, Date.now());
+            sendJson(res, 200, { ok: true });
+          } catch {
+            sendJson(res, 400, { ok: false, error: 'Malformed tab-active payload' });
           }
           return;
         }

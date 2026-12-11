@@ -1019,8 +1019,38 @@ export function useDiaflexLiveBridge(): void {
     // In dev mode, connect to Vite's local AI bridge SSE endpoint so terminal AI agents
     // can inspect & update pages/diagrams/sketches live in place.
     let es: EventSource | null = null;
+    let stopActiveReports: (() => void) | null = null;
     if (import.meta.env.DEV && typeof EventSource !== 'undefined') {
-      es = new EventSource('/__diaflex/events');
+      // Each tab has an id and reports when the user uses it, so agent commands reach the
+      // tab the user is actually looking at when several Diaflex tabs are open.
+      const tabId = `tab_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      es = new EventSource(`/__diaflex/events?tab=${tabId}`);
+      let lastReport = 0;
+      const reportActive = () => {
+        if (document.visibilityState !== 'visible') return;
+        const now = Date.now();
+        if (now - lastReport < 1500) return;
+        lastReport = now;
+        void fetch('/__diaflex/tab-active', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ tab: tabId }),
+        }).catch(() => undefined);
+      };
+      window.addEventListener('focus', reportActive);
+      window.addEventListener('pointerdown', reportActive, true);
+      window.addEventListener('keydown', reportActive, true);
+      document.addEventListener('visibilitychange', reportActive);
+      es.addEventListener('connected', () => {
+        lastReport = 0;
+        if (document.hasFocus()) reportActive();
+      });
+      stopActiveReports = () => {
+        window.removeEventListener('focus', reportActive);
+        window.removeEventListener('pointerdown', reportActive, true);
+        window.removeEventListener('keydown', reportActive, true);
+        document.removeEventListener('visibilitychange', reportActive);
+      };
       es.addEventListener('workspace-updated', (ev: MessageEvent) => {
         try {
           const detail = JSON.parse(ev.data) as { clientId?: string; updatedAt?: number };
@@ -1222,6 +1252,7 @@ export function useDiaflexLiveBridge(): void {
 
     return () => {
       es?.close();
+      stopActiveReports?.();
       if (window.diaflex === api) {
         delete window.diaflex;
       }
