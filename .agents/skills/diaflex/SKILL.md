@@ -186,6 +186,9 @@ Never write verbose raw Excalidraw boilerplate (`seed`, `versionNonce`, `boundEl
   - **Labeled arrows** need at least **140–180 px** gap between connected shapes (roughly `label.length * 10 + 70 px`), OR place the arrow vertically / use a short 1-word label so the label never collides with adjacent boxes!
   - Always size boxes generously for multi-line labels (~12 px per character width + 36 px horizontal padding, ~26 px per line + 28 px vertical padding).
   - Always visually verify the rendered PNG via `pnpm diaflex render` before telling the user it's done.
+- **More shapes than boxes:** a `line` with several `points` and a `backgroundColor` is a filled polygon (bands, areas, blobs); elements also take `opacity` (0 to 100) and `angle` (radians); `freedraw` works for hand strokes. See `src/utils/sketchCodec.ts` for everything the codec accepts.
+- **Font and label gotchas:** the hand-drawn font runs wider than the rule of thumb above, so leave extra room after titles. An arrow `label` is drawn on top of the line and strikes through it: for a caption next to an arrow, use a separate small `text` element beside it. Multi-point arrows with `roundness` come out as S-wiggles, so prefer straight arrows (offset them if they would overlap).
+- **Tabs:** drawing into a tab makes it the visible one; when you draw several tabs, finish with `setSketchTab` on the tab the user should see first.
 
 ---
 

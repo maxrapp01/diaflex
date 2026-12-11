@@ -67,3 +67,4 @@ Principles distilled from the user's picks (newest first). Each says why, so it 
 
 | Date | Concept | Kinds tried | Picked (and why) |
 | --- | --- | --- | --- |
+| 2026-12-11 | TabPFN: zero-shot in-context learning on tables | Metaphor scene (case-file detective), Mechanism close-up (row and column attention grids), Worked example (one fake causal world with numbers), Wildcard (regression plot with output histograms) | |
