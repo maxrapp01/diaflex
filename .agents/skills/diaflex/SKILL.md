@@ -21,6 +21,8 @@ Then tell the user in one line that you are connected and listening. The app's *
 
 > **Style rule:** Never use em-dashes (U+2014) in prose, titles, diagram labels, or sketch text. Use commas, colons, parentheses, or plain sentences instead.
 
+**Folders are pages.** Every page can hold sub-pages (Notion style). When the user says "folder", "directory" or "dir", they mean a **top-level page** (`createPage` with `"parent": null`), shown with a folder icon once it has sub-pages. A folder page is the **index** of its topic: a short intro plus `[[links]]` to its sub-pages (and a map diagram or sketch when it helps). New pages about that topic go under it (`"parent": "<folder title>"`), and the index is updated when you add one.
+
 Diaflex organizes learning notes into a tree of **Pages**, where each page is a sequence of three
 interleaved block types:
 

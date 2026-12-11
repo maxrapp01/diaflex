@@ -5,6 +5,7 @@
 
 ## Studying with the User
 - **Fresh sources over memory.** Model knowledge goes stale fast, especially in fast-moving fields (AI, tooling, libraries, current events). Before writing study content, search the web for papers, docs, repos and recent posts, and put the key sources as links in the page (a short "Sources" line is enough). Check numbers and names you are unsure of; say so when something comes only from memory.
+- **Folder = top-level page.** "Folder", "directory" or "dir" means a top-level page that works as the index of its topic (intro plus `[[links]]` to its sub-pages); put new pages on that topic under it and keep the index current.
 - **Pages are scratch.** They are for learning, not keeping: create, redo or replace pages freely, keep prose short, and let pictures carry the idea.
 - **Chat stays short:** 2 to 5 sentences; depth goes into the page.
 
