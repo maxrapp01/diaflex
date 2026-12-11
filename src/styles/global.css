@@ -3472,3 +3472,15 @@ kbd {
   border-radius: 8px;
   animation: note-flash 1.5s ease-out;
 }
+
+.ask-thumb-pending {
+  height: 72px;
+  background: linear-gradient(90deg, var(--bg-subtle, rgba(127, 127, 127, 0.08)) 0%, rgba(127, 127, 127, 0.18) 50%, var(--bg-subtle, rgba(127, 127, 127, 0.08)) 100%);
+  background-size: 200% 100%;
+  animation: ask-thumb-shimmer 0.9s linear infinite;
+}
+
+@keyframes ask-thumb-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}

@@ -76,3 +76,29 @@ export async function captureLiveViewportPng(
     ...(scope === 'pane' && opts.paneId ? { paneId: opts.paneId } : {}),
   };
 }
+
+/**
+ * Fast path for capture notes: renders `.app-shell` straight to a canvas (no PNG encode/decode
+ * of the whole window). Returns the canvas plus the shell's on-screen rect for cropping.
+ */
+export async function captureShellCanvas(): Promise<{ canvas: HTMLCanvasElement; shellRect: DOMRect }> {
+  const targetEl = document.querySelector<HTMLElement>('.app-shell') ?? document.body;
+  const shellRect = targetEl.getBoundingClientRect();
+  const width = Math.max(1, Math.round(shellRect.width || window.innerWidth));
+  const height = Math.max(1, Math.round(shellRect.height || window.innerHeight));
+  const scale = Math.min(1.5, Math.max(1, window.devicePixelRatio || 1));
+  const { domToCanvas } = await import('modern-screenshot');
+  const canvas = await domToCanvas(targetEl, {
+    width,
+    height,
+    scale,
+    backgroundColor: getComputedStyle(document.body).backgroundColor || '#ffffff',
+    filter: (node) => !(node instanceof HTMLElement && node.classList.contains('pdf-drop-overlay')),
+  });
+  return { canvas, shellRect };
+}
+
+/** Loads the screenshot library ahead of time so the first capture is not slower. */
+export function prewarmScreenshot(): void {
+  void import('modern-screenshot');
+}

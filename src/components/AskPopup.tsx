@@ -17,6 +17,8 @@ export interface CaptureDraft {
   text?: string;
   rect: Rect;
   imageDataURL?: string;
+  /** Resolves with the cropped PNG while the popup is already open (region captures). */
+  imagePending?: Promise<string | undefined>;
   anchor: NoteAnchor | null;
   marked?: boolean;
 }
@@ -144,9 +146,12 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, listening, onSubmit, 
           </button>
         </div>
 
-        {draft.kind === 'region' && draft.imageDataURL && (
-          <img className="ask-thumb" src={draft.imageDataURL} alt="Captured region" />
-        )}
+        {draft.kind === 'region' &&
+          (draft.imageDataURL ? (
+            <img className="ask-thumb" src={draft.imageDataURL} alt="Captured region" />
+          ) : draft.imagePending ? (
+            <div className="ask-thumb ask-thumb-pending" aria-label="Capturing" />
+          ) : null)}
         {draft.kind === 'text' && draft.text && <blockquote className="ask-quote">{draft.text}</blockquote>}
 
         <textarea

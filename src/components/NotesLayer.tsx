@@ -5,7 +5,7 @@ import { createNote, OPEN_CAPTURE_EVENT, TOGGLE_NOTES_PANEL_EVENT } from '../not
 import type { NoteIntent } from '../notes/notesTypes';
 import { isAnyListenerAlive, refreshNotes, useNotesSnapshot } from '../notes/useNotes';
 import { useWorkspace } from '../store/workspaceStore';
-import { captureLiveViewportPng } from '../utils/viewportScreenshot';
+import { captureShellCanvas, prewarmScreenshot } from '../utils/viewportScreenshot';
 import { AskPopup, type CaptureDraft } from './AskPopup';
 import { CaptureOverlay } from './CaptureOverlay';
 import { NotesPanel } from './NotesPanel';
@@ -44,6 +44,13 @@ export const NotesLayer: React.FC = () => {
   const [panelOpen, setPanelOpen] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastSeq = useRef(0);
+  /** Window screenshot started the moment capture opens, so it is ready by the time a region is chosen */
+  const shotRef = useRef<Promise<{ canvas: HTMLCanvasElement; shellRect: DOMRect }> | null>(null);
+
+  useEffect(() => {
+    const idle = window.setTimeout(prewarmScreenshot, 1500);
+    return () => window.clearTimeout(idle);
+  }, []);
 
   const pushToast = useCallback((text: string, action?: Toast['action']) => {
     const id = ++toastSeq.current;
@@ -92,27 +99,34 @@ export const NotesLayer: React.FC = () => {
       });
       return;
     }
+    const shot = captureShellCanvas();
+    shot.catch(() => undefined);
+    shotRef.current = shot;
     setPhase({ kind: 'region', busy: false });
   }, []);
 
   const confirmRegion = useCallback(
-    async (region: Rect, marks: CaptureMark[]) => {
-      setPhase({ kind: 'region', busy: true });
+    (region: Rect, marks: CaptureMark[]) => {
       const c = wsRef.current;
       const anchor = anchorForRegion({ state: c.state, activeSketchTabs: c.activeSketchTabs }, region);
-      let imageDataURL: string | undefined;
-      try {
-        const shell = document.querySelector<HTMLElement>('.app-shell');
-        const shot = await captureLiveViewportPng({ scope: 'window' });
-        const shellRect = (shell ?? document.body).getBoundingClientRect();
-        imageDataURL = await cropAndBurn(shot.dataURL, shellRect, region, marks);
-      } catch (err) {
-        console.warn('[diaflex] capture failed', err);
-        pushToast('Screenshot failed; the note keeps the location only');
-      }
-      setPhase({
-        kind: 'ask',
-        draft: { kind: 'region', rect: region, imageDataURL, anchor, marked: marks.length > 0 },
+      const shot = shotRef.current ?? captureShellCanvas();
+      shotRef.current = null;
+      const imagePending = shot
+        .then(({ canvas, shellRect }) => cropAndBurn(canvas, shellRect, region, marks))
+        .catch((err: unknown) => {
+          console.warn('[diaflex] capture failed', err);
+          pushToast('Screenshot failed; the note keeps the location only');
+          return undefined;
+        });
+      const draft: CaptureDraft = { kind: 'region', rect: region, imagePending, anchor, marked: marks.length > 0 };
+      // Open the ask box right away; the thumbnail fills in when the crop is ready
+      setPhase({ kind: 'ask', draft });
+      void imagePending.then((imageDataURL) => {
+        setPhase((p) =>
+          p.kind === 'ask' && p.draft.imagePending === imagePending
+            ? { kind: 'ask', draft: { ...p.draft, imageDataURL } }
+            : p
+        );
       });
     },
     [pushToast]
@@ -120,12 +134,13 @@ export const NotesLayer: React.FC = () => {
 
   const submitNote = useCallback(
     async (draft: CaptureDraft, question: string, intent: NoteIntent, status: 'queued' | 'sent') => {
+      const imageDataURL = draft.imageDataURL ?? (draft.imagePending ? await draft.imagePending : undefined);
       const note = await createNote({
         question,
         intent,
         status,
         anchor: draft.anchor,
-        imageDataURL: draft.imageDataURL,
+        imageDataURL,
         capture: {
           kind: draft.kind,
           ...(draft.text ? { text: draft.text } : {}),
@@ -222,8 +237,11 @@ export const NotesLayer: React.FC = () => {
       {phase.kind === 'region' && (
         <CaptureOverlay
           busy={phase.busy}
-          onConfirm={(r, m) => void confirmRegion(r, m)}
-          onCancel={() => setPhase({ kind: 'idle' })}
+          onConfirm={(r, m) => confirmRegion(r, m)}
+          onCancel={() => {
+            shotRef.current = null;
+            setPhase({ kind: 'idle' });
+          }}
         />
       )}
       {phase.kind === 'ask' && (

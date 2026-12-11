@@ -283,13 +283,14 @@ function loadImage(src: string): Promise<HTMLImageElement> {
  * ~1600px on the long side so note files stay small.
  */
 export async function cropAndBurn(
-  screenshotDataURL: string,
+  screenshot: string | HTMLCanvasElement,
   shellRect: DOMRect,
   region: Rect,
   marks: CaptureMark[]
 ): Promise<string> {
-  const img = await loadImage(screenshotDataURL);
-  const scale = img.naturalWidth / Math.max(1, shellRect.width);
+  const img = typeof screenshot === 'string' ? await loadImage(screenshot) : screenshot;
+  const srcWidth = img instanceof HTMLImageElement ? img.naturalWidth : img.width;
+  const scale = srcWidth / Math.max(1, shellRect.width);
   const sx = (region.x - shellRect.left) * scale;
   const sy = (region.y - shellRect.top) * scale;
   const sw = region.width * scale;
