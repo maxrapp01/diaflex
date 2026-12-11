@@ -1121,6 +1121,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
             return (
               <g
                 key={sg.id}
+                data-page-link={sg.drillDownPageId || undefined}
                 transform={`translate(${sg.x}, ${sg.y})`}
                 onPointerEnter={() => {
                   if (openLink && sg.drillDownPageId) onHoverLinkPage?.(sg.drillDownPageId);
@@ -1424,6 +1425,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
               <g
                 key={node.id}
                 data-node-id={node.id}
+                data-page-link={node.drillDownPageId || undefined}
                 transform={`translate(${node.x}, ${node.y})`}
                 onPointerEnter={() => {
                   setHoveredNodeId(node.id);

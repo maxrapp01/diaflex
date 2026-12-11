@@ -175,7 +175,11 @@ function findPage(ctx: WorkspaceContextValue, ref?: string): PageItem {
   const { pages, panes, activePaneId } = ctx.state;
   if (!ref || !ref.trim()) {
     const activePane = panes.find((p) => p.id === activePaneId) ?? panes[0];
-    const activePage = activePane ? pages[activePane.pageId] : Object.values(pages)[0];
+    const anyOpen = panes.find((p) => p.pageId !== null);
+    const activePage =
+      (activePane?.pageId ? pages[activePane.pageId] : undefined) ??
+      (anyOpen?.pageId ? pages[anyOpen.pageId] : undefined) ??
+      Object.values(pages)[0];
     if (!activePage) throw new Error('Workspace has no pages.');
     return activePage;
   }
@@ -330,7 +334,8 @@ export function useDiaflexLiveBridge(): void {
     const resolvePrimaryTarget = (
       c: WorkspaceContextValue
     ): { page: PageItem; block: PageBlock } | null => {
-      const findByBlockId = (pageId: string, blockId: string) => {
+      const findByBlockId = (pageId: string | null, blockId: string) => {
+        if (!pageId) return null;
         const pg = c.state.pages[pageId];
         const blk = pg ? findBlockById(pg.blocks, blockId) : undefined;
         return pg && blk ? { page: pg, block: blk } : null;
@@ -343,7 +348,7 @@ export function useDiaflexLiveBridge(): void {
       }
 
       const activePane = c.state.panes.find((p) => p.id === c.state.activePaneId) ?? c.state.panes[0];
-      const activePage = activePane ? c.state.pages[activePane.pageId] : undefined;
+      const activePage = activePane?.pageId ? c.state.pages[activePane.pageId] : undefined;
 
       // 2. Focused block in active pane
       if (activePane?.focusedBlockId && activePage) {
@@ -391,10 +396,18 @@ export function useDiaflexLiveBridge(): void {
       getContext() {
         const c = ctxRef.current;
         const activePane = c.state.panes.find((p) => p.id === c.state.activePaneId) ?? c.state.panes[0];
-        const activePage = activePane ? c.state.pages[activePane.pageId] : undefined;
+        const activePage = activePane?.pageId ? c.state.pages[activePane.pageId] : undefined;
         const primary = resolvePrimaryTarget(c);
 
         const openPanes = c.state.panes.map((pane) => {
+          if (pane.pageId === null) {
+            return {
+              paneId: pane.id,
+              isActive: pane.id === c.state.activePaneId,
+              empty: true as const,
+              ...(c.state.targetPaneId === pane.id ? { target: true } : {}),
+            };
+          }
           const pg = c.state.pages[pane.pageId];
           if (pg?.pdf) {
             const pdfView = getPdfViewState(pg.id);
@@ -470,7 +483,8 @@ export function useDiaflexLiveBridge(): void {
           openPanes: c.state.panes.map((p) => ({
             paneId: p.id,
             pageId: p.pageId,
-            pageTitle: c.state.pages[p.pageId]?.title ?? '',
+            pageTitle: p.pageId ? c.state.pages[p.pageId]?.title ?? '' : '',
+            ...(p.pageId === null ? { empty: true } : {}),
             focusedBlockId: p.focusedBlockId ?? null,
             sticky: p.sticky,
           })),
@@ -999,7 +1013,7 @@ export function useDiaflexLiveBridge(): void {
             (p) =>
               p.id === opts.pane ||
               p.pageId === opts.pane ||
-              c.state.pages[p.pageId]?.title.toLowerCase() === opts.pane!.toLowerCase()
+              (p.pageId !== null && c.state.pages[p.pageId]?.title.toLowerCase() === opts.pane!.toLowerCase())
           );
           paneId = matched?.id ?? opts.pane;
         }

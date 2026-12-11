@@ -166,7 +166,7 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
     const map: Record<string, DrillLink> = {};
     let idx = 1;
     for (const pane of state.panes) {
-      if (map[pane.pageId]) continue;
+      if (pane.pageId === null || map[pane.pageId]) continue;
       const sources = drillSourcesByTarget.get(pane.pageId) ?? [];
       const openParent = sources.find((s) => s.parentPageId !== pane.pageId && openPageIds.has(s.parentPageId));
       if (openParent) {
@@ -375,8 +375,8 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
       {/* 1–4 Pane 2D Grid */}
       <div ref={gridRef} className="panes-grid" style={gridStyle}>
         {visiblePanes.map((pane, idx) => {
-          const parentSources = drillSourcesByTarget.get(pane.pageId) ?? [];
-          const activeLink = openDrillLinkMap[pane.pageId];
+          const parentSources = pane.pageId ? drillSourcesByTarget.get(pane.pageId) ?? [] : [];
+          const activeLink = pane.pageId ? openDrillLinkMap[pane.pageId] : undefined;
           return (
             <PagePane
               key={pane.id}

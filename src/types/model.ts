@@ -183,7 +183,8 @@ export interface PageItem {
 
 export interface PaneItem {
   id: string;
-  pageId: string;
+  /** null = an empty pane that shows a page picker until a page is opened in it */
+  pageId: string | null;
   /** When set, the pane focuses directly on a single diagram block inside the page */
   focusedBlockId?: string;
   /** Sticky panes remain anchored in view and are never overwritten by tree navigation */
@@ -229,4 +230,8 @@ export interface WorkspaceState {
   sidebarCollapsed: boolean;
   /** Workspace default colour key, inherited by every diagram unless it overrides a colour */
   colorKey?: ColorKey;
+  /** Top-level pages pinned to the top of the sidebar, in display order */
+  pinnedPageIds?: string[];
+  /** The one pane that middle-click (and Cmd/Ctrl+click) on a page link opens pages in */
+  targetPaneId?: string | null;
 }

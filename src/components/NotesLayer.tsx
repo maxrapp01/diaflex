@@ -21,7 +21,7 @@ import { NotesPanel } from './NotesPanel';
 interface Toast {
   id: number;
   text: string;
-  action?: { label: string; run: () => void };
+  action?: { label: string; run: () => void; pageId?: string };
 }
 
 type Phase = { kind: 'idle' } | { kind: 'region'; busy: boolean } | { kind: 'ask'; draft: CaptureDraft };
@@ -290,6 +290,7 @@ export const NotesLayer: React.FC = () => {
             n.answer.pageId
               ? {
                   label: 'Open',
+                  pageId: n.answer.pageId,
                   run: () =>
                     reveal({ pageId: n.answer!.pageId!, blockId: n.answer!.blockId, sketchTabId: n.answer!.sketchTabId }),
                 }
@@ -338,6 +339,7 @@ export const NotesLayer: React.FC = () => {
                   <button
                     type="button"
                     className="btn btn-sm"
+                    data-page-link={t.action.pageId}
                     onClick={() => {
                       t.action!.run();
                       setToasts((all) => all.filter((x) => x.id !== t.id));

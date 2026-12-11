@@ -8,11 +8,13 @@ import {
   FileText,
   Folder,
   FolderOpen,
+  Lock,
   Moon,
   MoreHorizontal,
   Palette,
   PanelLeftClose,
   Pin,
+  PinOff,
   Plus,
   Search,
   Sun,
@@ -49,6 +51,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     duplicatePage,
     movePage,
     openPage,
+    togglePinPage,
+    movePinnedPage,
   } = useWorkspace();
 
   const [query, setQuery] = useState('');
@@ -56,6 +60,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [renameDraft, setRenameDraft] = useState('');
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
+  /** Reordering pinned folders: where the dragged pin would land */
+  const [pinDrop, setPinDrop] = useState<{ id: string; after: boolean } | null>(null);
   const [resizing, setResizing] = useState(false);
   const [scheme, setScheme] = useState<'light' | 'dark'>(getEffectiveScheme);
   const [ctxMenu, setCtxMenu] = useState<{ pageId: string; x: number; y: number } | null>(null);
@@ -94,6 +100,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     }
     return map;
   }, [state.pages]);
+
+  const pinnedPages = useMemo(
+    () =>
+      (state.pinnedPageIds ?? [])
+        .map((id) => state.pages[id])
+        .filter((p): p is PageItem => Boolean(p && !p.parentId)),
+    [state.pinnedPageIds, state.pages]
+  );
+  const pinnedIds = useMemo(() => new Set(pinnedPages.map((p) => p.id)), [pinnedPages]);
 
   const activePane = state.panes.find((p) => p.id === state.activePaneId);
   const stickyPageIds = useMemo(
@@ -139,7 +154,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
     setCtxMenu({ pageId, x: clampedX, y: clampedY });
   };
 
-  const renderNode = (page: PageItem, depth: number) => {
+  const clearDrag = () => {
+    setDraggedId(null);
+    setDragOverId(null);
+    setPinDrop(null);
+  };
+
+  const renderNode = (page: PageItem, depth: number, inPinned = false) => {
+    // A pinned folder's own row reorders among pins when another pin is dragged onto it
+    const pinRow = inPinned && depth === 0;
+    const draggingPin = Boolean(draggedId && pinnedIds.has(draggedId));
     const kids = childrenMap.get(page.id) ?? [];
     const hasKids = kids.length > 0;
     const expanded = Boolean(state.expandedPageIds[page.id]);
@@ -152,8 +176,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return (
       <React.Fragment key={page.id}>
         <div
-          className={`tree-row${isActive ? ' open-active' : ''}${dragOverId === page.id ? ' drag-over' : ''}`}
+          className={`tree-row${isActive ? ' open-active' : ''}${dragOverId === page.id ? ' drag-over' : ''}${
+            pinRow && pinDrop?.id === page.id ? (pinDrop.after ? ' pin-drop-after' : ' pin-drop-before') : ''
+          }`}
           style={{ paddingLeft: `${8 + depth * 14}px` }}
+          data-page-link={page.id}
           draggable={renamingId !== page.id}
           onDragStart={(e) => {
             setDraggedId(page.id);
@@ -162,6 +189,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
           onDragOver={(e) => {
             if (!draggedId || draggedId === page.id) return;
             e.preventDefault();
+            if (pinRow && draggingPin) {
+              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+              setPinDrop({ id: page.id, after: e.clientY > r.top + r.height / 2 });
+              setDragOverId(null);
+              return;
+            }
+            if (draggingPin && inPinned) return;
             setDragOverId(page.id);
           }}
           onDragLeave={() => {
@@ -169,25 +203,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
           }}
           onDrop={(e) => {
             e.preventDefault();
+            e.stopPropagation();
             if (draggedId && draggedId !== page.id) {
-              movePage(draggedId, page.id);
+              if (pinRow && draggingPin && pinDrop) {
+                const ids = pinnedPages.map((p) => p.id).filter((id) => id !== draggedId);
+                const at = ids.indexOf(pinDrop.id);
+                movePinnedPage(draggedId, pinDrop.after ? at + 1 : at);
+              } else if (!(draggingPin && inPinned)) {
+                movePage(draggedId, page.id);
+              }
             }
-            setDraggedId(null);
-            setDragOverId(null);
+            clearDrag();
           }}
-          onDragEnd={() => {
-            setDraggedId(null);
-            setDragOverId(null);
-          }}
+          onDragEnd={clearDrag}
           onClick={(e) => {
             if (renamingId === page.id) return;
             openPage(page.id, { newPane: e.metaKey || e.ctrlKey });
-          }}
-          onAuxClick={(e) => {
-            if (e.button === 1) {
-              e.preventDefault();
-              openPage(page.id, { newPane: true });
-            }
           }}
           onContextMenu={(e) => {
             e.preventDefault();
@@ -271,7 +302,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
         </div>
-        {hasKids && expanded && kids.map((child) => renderNode(child, depth + 1))}
+        {hasKids && expanded && kids.map((child) => renderNode(child, depth + 1, inPinned))}
       </React.Fragment>
     );
   };
@@ -322,6 +353,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
+      {!filteredPages && pinnedPages.length > 0 && (
+        <>
+          <div className="sidebar-section-bar">
+            <span>Pinned</span>
+          </div>
+          <div className="tree-pinned">{pinnedPages.map((p) => renderNode(p, 0, true))}</div>
+        </>
+      )}
+
       <div className="sidebar-section-bar">
         <span>Pages</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -357,9 +397,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
           if (draggedId && e.target === e.currentTarget) {
             e.preventDefault();
             movePage(draggedId, null);
-            setDraggedId(null);
-            setDragOverId(null);
           }
+          clearDrag();
         }}
       >
         {filteredPages ? (
@@ -373,6 +412,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 key={p.id}
                 className={`tree-row${activePane?.pageId === p.id ? ' open-active' : ''}`}
                 style={{ paddingLeft: 10 }}
+                data-page-link={p.id}
                 onClick={(e) => openPage(p.id, { newPane: e.metaKey || e.ctrlKey })}
               >
                 <FileText size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
@@ -381,7 +421,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ))
           )
         ) : (
-          (childrenMap.get(null) ?? []).map((rootPage) => renderNode(rootPage, 0))
+          (childrenMap.get(null) ?? []).filter((p) => !pinnedIds.has(p.id)).map((rootPage) => renderNode(rootPage, 0))
         )}
       </div>
 
@@ -454,8 +494,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
               setCtxMenu(null);
             }}
           >
-            <Pin size={14} /> Pin as sticky pane
+            <Lock size={14} /> Open as sticky pane
           </button>
+          {!state.pages[ctxMenu.pageId].parentId && (
+            <button
+              type="button"
+              className="ctx-menu-item"
+              onClick={() => {
+                togglePinPage(ctxMenu.pageId);
+                setCtxMenu(null);
+              }}
+            >
+              {pinnedIds.has(ctxMenu.pageId) ? (
+                <>
+                  <PinOff size={14} /> Unpin
+                </>
+              ) : (
+                <>
+                  <Pin size={14} /> Pin to top
+                </>
+              )}
+            </button>
+          )}
           <div className="ctx-menu-sep" />
           <button
             type="button"

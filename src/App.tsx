@@ -7,6 +7,7 @@ import { ExportModal } from './components/ExportModal';
 import { NotesLayer } from './components/NotesLayer';
 import { Sidebar } from './components/Sidebar';
 import { WorkspacePanes } from './components/WorkspacePanes';
+import { usePageLinkMiddleClick } from './components/usePageLinkMiddleClick';
 import { useDiaflexLiveBridge } from './bridge/diaflexBridge';
 import { hydrateParsedSketchBlocks, importMarkdownToBlocks } from './mermaid/markdown';
 import { savePdfFile } from './store/pdfFilesDb';
@@ -17,6 +18,7 @@ import { parseExcalidrawFile } from './utils/sketchExport';
 
 const DiaflexShell: React.FC = () => {
   useDiaflexLiveBridge();
+  usePageLinkMiddleClick();
   const {
     state,
     importPage,

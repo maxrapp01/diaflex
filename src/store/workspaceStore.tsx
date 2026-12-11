@@ -86,6 +86,10 @@ export interface NavOptions {
   sticky?: boolean;
   focusedBlockId?: string;
   sourcePaneId?: string;
+  /** Open in exactly this pane (empty-pane picker, middle-click into the target pane) */
+  inPaneId?: string;
+  /** Leave the active pane as it is (middle-click opens "in the background") */
+  keepActive?: boolean;
 }
 
 const newPaneId = () => `pane-${crypto.randomUUID().slice(0, 8)}`;
@@ -94,6 +98,9 @@ const newPageId = () => `pg-${crypto.randomUUID().slice(0, 8)}`;
 
 function pushPaneHistory(pane: PaneItem, nextPageId: string): PaneItem {
   if (pane.pageId === nextPageId) return pane;
+  if (pane.pageId === null) {
+    return { ...pane, pageId: nextPageId, focusedBlockId: undefined, history: [nextPageId], historyIndex: 0 };
+  }
   const baseHistory = pane.history && pane.history.length > 0 ? pane.history : [pane.pageId];
   const baseIdx = pane.historyIndex ?? baseHistory.length - 1;
   const trimmed = baseHistory.slice(0, baseIdx + 1);
@@ -115,6 +122,10 @@ function pushPaneHistory(pane: PaneItem, nextPageId: string): PaneItem {
  */
 function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): WorkspaceState {
   if (!prev.pages[pageId]) return prev;
+  if (opts?.keepActive) {
+    const next = navigateTo(prev, pageId, { ...opts, keepActive: false });
+    return next.panes.some((p) => p.id === prev.activePaneId) ? { ...next, activePaneId: prev.activePaneId } : next;
+  }
 
   // Expand ancestors in sidebar so active page is visible
   const expanded = { ...prev.expandedPageIds };
@@ -122,6 +133,39 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
   while (cur && prev.pages[cur]) {
     expanded[cur] = true;
     cur = prev.pages[cur].parentId;
+  }
+
+  // Open in a specific pane (picker inside an empty pane, middle-click into the target pane)
+  if (opts?.inPaneId && prev.panes.some((p) => p.id === opts.inPaneId)) {
+    return {
+      ...prev,
+      panes: prev.panes.map((p) =>
+        p.id === opts.inPaneId ? { ...pushPaneHistory(p, pageId), focusedBlockId: opts.focusedBlockId } : p
+      ),
+      activePaneId: opts.inPaneId,
+      expandedPageIds: expanded,
+    };
+  }
+
+  // A new pane fills an empty pane first, before splitting
+  if (opts?.newPane || opts?.sticky) {
+    const empty = prev.panes.find((p) => p.pageId === null);
+    if (empty) {
+      return {
+        ...prev,
+        panes: prev.panes.map((p) =>
+          p.id === empty.id
+            ? {
+                ...pushPaneHistory(p, pageId),
+                focusedBlockId: opts.focusedBlockId,
+                sticky: opts.sticky ? true : p.sticky,
+              }
+            : p
+        ),
+        activePaneId: empty.id,
+        expandedPageIds: expanded,
+      };
+    }
   }
 
   // If requesting a new pane or sticky pane (up to 4 panes in 2D grid)
@@ -292,8 +336,12 @@ function parseAndMigrateState(parsed: Partial<WorkspaceState>): WorkspaceState |
     }
   }
 
-  const panes = parsed.panes.slice(0, 4).filter((p) => migratedPages[p.pageId]);
+  const panes = parsed.panes
+    .slice(0, 4)
+    .map((p) => ({ ...p, pageId: p.pageId ?? null }))
+    .filter((p) => p.pageId === null || migratedPages[p.pageId]);
   if (panes.length === 0) return seed;
+  const topLevel = (id: string) => Boolean(migratedPages[id] && !migratedPages[id].parentId);
   return {
     pages: normalizePages(migratedPages),
     panes,
@@ -306,6 +354,8 @@ function parseAndMigrateState(parsed: Partial<WorkspaceState>): WorkspaceState |
     sidebarCollapsed: parsed.sidebarCollapsed ?? false,
     // Saved before the workspace key existed: start from the built-in default
     colorKey: 'colorKey' in parsed ? normalizeColorKey(parsed.colorKey) : seed.colorKey,
+    pinnedPageIds: Array.isArray(parsed.pinnedPageIds) ? [...new Set(parsed.pinnedPageIds)].filter(topLevel) : [],
+    targetPaneId: panes.some((p) => p.id === parsed.targetPaneId) ? parsed.targetPaneId! : null,
   };
 }
 
@@ -450,6 +500,12 @@ export interface WorkspaceContextValue {
   goForwardPane: (paneId: string) => void;
   setActivePane: (paneId: string) => void;
   togglePaneSticky: (paneId: string) => void;
+  /** Pin or unpin a top-level page at the top of the sidebar */
+  togglePinPage: (pageId: string) => void;
+  /** Move a pinned page to a new index among the pinned pages */
+  movePinnedPage: (pageId: string, toIndex: number) => void;
+  /** Make a pane THE target pane for middle-click (null clears it) */
+  setTargetPane: (paneId: string | null) => void;
   setPaneFocusedBlock: (paneId: string, blockId?: string) => void;
   setPaneWidth: (paneId: string, width: number) => void;
   setLayoutMode: (mode: PaneLayoutMode) => void;
@@ -704,7 +760,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!serverState) return;
         skipNextServerSaveRef.current = true;
         setState((prev) => {
-          const validPanes = prev.panes.filter((p) => serverState.pages[p.pageId]);
+          const validPanes = prev.panes.filter((p) => p.pageId === null || serverState.pages[p.pageId]);
           const nextPanes = validPanes.length > 0 ? validPanes : serverState.panes;
           const nextActivePaneId = nextPanes.some((p) => p.id === prev.activePaneId)
             ? prev.activePaneId
@@ -713,6 +769,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             ...prev,
             pages: serverState.pages,
             colorKey: serverState.colorKey,
+            pinnedPageIds: serverState.pinnedPageIds,
+            targetPaneId: nextPanes.some((p) => p.id === prev.targetPaneId) ? prev.targetPaneId : null,
             expandedPageIds: { ...prev.expandedPageIds, ...serverState.expandedPageIds },
             panes: nextPanes,
             activePaneId: nextActivePaneId,
@@ -896,17 +954,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return createSeedWorkspace();
       }
 
-      let nextPanes = prev.panes.filter((p) => !toRemove.has(p.pageId));
-      if (nextPanes.length === 0) {
-        nextPanes = [
-          {
-            id: newPaneId(),
-            pageId: remainingIds[0],
-            sticky: false,
-            width: 640,
-          },
-        ];
-      }
+      // Panes that showed a deleted page become empty (page picker) so the layout stays put
+      const nextPanes = prev.panes.map((p) =>
+        p.pageId !== null && toRemove.has(p.pageId)
+          ? { ...p, pageId: null, focusedBlockId: undefined, history: undefined, historyIndex: undefined }
+          : p
+      );
 
       const nextActive = nextPanes.some((p) => p.id === prev.activePaneId)
         ? prev.activePaneId
@@ -916,8 +969,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ...prev,
         pages: remaining,
         panes: nextPanes,
-        layoutMode: layoutForCount(nextPanes.length, prev.layoutMode),
         activePaneId: nextActive,
+        pinnedPageIds: (prev.pinnedPageIds ?? []).filter((id) => !toRemove.has(id)),
       };
     });
   }, [recordUndoSnapshot]);
@@ -970,6 +1023,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           [pageId]: { ...page, parentId: newParentId, order: maxOrder + 1, updatedAt: Date.now() },
         },
         expandedPageIds: expanded,
+        // Only top-level pages can be pinned
+        pinnedPageIds: newParentId ? (prev.pinnedPageIds ?? []).filter((id) => id !== pageId) : prev.pinnedPageIds,
       };
     });
   }, [recordUndoSnapshot]);
@@ -1578,7 +1633,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         ...prev,
         pages: target,
         panes: prev.panes.map((p) =>
-          target[p.pageId] ? p : { ...p, pageId: fallbackId, focusedBlockId: undefined }
+          p.pageId === null || target[p.pageId] ? p : { ...p, pageId: fallbackId, focusedBlockId: undefined }
         ),
       };
     });
@@ -1703,6 +1758,34 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }));
   }, []);
 
+  const togglePinPage = useCallback((pageId: string) => {
+    setState((prev) => {
+      const pins = prev.pinnedPageIds ?? [];
+      if (pins.includes(pageId)) return { ...prev, pinnedPageIds: pins.filter((id) => id !== pageId) };
+      const page = prev.pages[pageId];
+      if (!page || page.parentId) return prev;
+      return { ...prev, pinnedPageIds: [...pins, pageId] };
+    });
+  }, []);
+
+  const movePinnedPage = useCallback((pageId: string, toIndex: number) => {
+    setState((prev) => {
+      const pins = [...(prev.pinnedPageIds ?? [])];
+      const from = pins.indexOf(pageId);
+      if (from < 0) return prev;
+      pins.splice(from, 1);
+      pins.splice(Math.max(0, Math.min(pins.length, toIndex)), 0, pageId);
+      return { ...prev, pinnedPageIds: pins };
+    });
+  }, []);
+
+  const setTargetPane = useCallback((paneId: string | null) => {
+    setState((prev) => ({
+      ...prev,
+      targetPaneId: paneId && prev.panes.some((p) => p.id === paneId) ? paneId : null,
+    }));
+  }, []);
+
   const setPaneFocusedBlock = useCallback((paneId: string, blockId?: string) => {
     setState((prev) => ({
       ...prev,
@@ -1725,20 +1808,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       let panes = [...prev.panes];
 
       if (panes.length < targetCount) {
-        const allPageIds = Object.keys(prev.pages);
-        const openIds = new Set(panes.map((p) => p.pageId));
+        // New panes start empty and show a page picker
         while (panes.length < targetCount) {
-          const nextPageId =
-            allPageIds.find((id) => !openIds.has(id)) ??
-            panes[panes.length - 1]?.pageId ??
-            allPageIds[0];
-          openIds.add(nextPageId);
-          panes.push({
-            id: newPaneId(),
-            pageId: nextPageId,
-            sticky: false,
-            width: 520,
-          });
+          panes.push({ id: newPaneId(), pageId: null, sticky: false, width: 520 });
         }
       } else if (panes.length > targetCount) {
         // Keep active pane & sticky panes prioritized when shrinking layout
@@ -1760,6 +1832,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         layoutMode: mode,
         panes,
         activePaneId: nextActive,
+        targetPaneId: panes.some((p) => p.id === prev.targetPaneId) ? prev.targetPaneId : null,
       };
     });
   }, []);
@@ -1786,6 +1859,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         panes: nextPanes,
         layoutMode: layoutForCount(nextPanes.length, prev.layoutMode),
         activePaneId: nextActive,
+        targetPaneId: prev.targetPaneId === paneId ? null : prev.targetPaneId,
       };
     });
   }, []);
@@ -2042,6 +2116,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       goForwardPane,
       setActivePane,
       togglePaneSticky,
+      togglePinPage,
+      movePinnedPage,
+      setTargetPane,
       setPaneFocusedBlock,
       setPaneWidth,
       setLayoutMode,
@@ -2114,6 +2191,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       goForwardPane,
       setActivePane,
       togglePaneSticky,
+      togglePinPage,
+      movePinnedPage,
+      setTargetPane,
       setPaneFocusedBlock,
       setPaneWidth,
       setLayoutMode,

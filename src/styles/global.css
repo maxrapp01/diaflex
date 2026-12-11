@@ -3736,3 +3736,180 @@ kbd {
 .note-parts .ask-shot img {
   height: 48px;
 }
+
+/* Pinned folders: their own short list above the page tree, reordered by dragging */
+.tree-pinned {
+  padding: 0 6px 4px;
+  max-height: 40%;
+  overflow-y: auto;
+  flex-shrink: 0;
+}
+
+.tree-row.pin-drop-before {
+  box-shadow: inset 0 2px 0 0 var(--accent);
+}
+
+.tree-row.pin-drop-after {
+  box-shadow: inset 0 -2px 0 0 var(--accent);
+}
+
+/* Target pane toggle: quiet when off, accent when on */
+.target-pane-btn.is-on {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Empty pane: a compact page picker in the middle of the pane */
+.pane-shell.is-empty .pane-header {
+  height: 36px;
+}
+
+.empty-pane-label {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding-left: 4px;
+}
+
+.empty-pane {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  padding: 28px 16px 16px;
+  overflow: hidden;
+}
+
+.empty-pane-card {
+  width: min(380px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+}
+
+.empty-pane-search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  color: var(--text-muted);
+  background: var(--bg-elevated);
+}
+
+.empty-pane-search:focus-within {
+  border-color: var(--accent);
+}
+
+.empty-pane-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+}
+
+.empty-pane-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.empty-pane-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding-right: 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.empty-pane-row:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.empty-pane-chevron {
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.empty-pane-chevron:hover {
+  background: var(--bg-active);
+}
+
+.empty-pane-icon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.empty-pane-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty-pane-parent {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.empty-pane-pin {
+  color: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.empty-pane-none {
+  padding: 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.empty-pane-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.empty-pane-new:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}

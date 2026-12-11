@@ -7,6 +7,7 @@ import {
   ArrowUpLeft,
   ChevronRight,
   Columns2,
+  Crosshair,
   Download,
   FilePlus,
   FileText,
@@ -24,6 +25,7 @@ import type { DrillLink, LeafBlock, PaneItem } from '../types/model';
 import { findBlockById, flattenLeafBlocks } from '../utils/pageBlocks';
 import { ColumnsBlockView } from './ColumnsBlockView';
 import { DiagramEditor } from './DiagramEditor';
+import { EmptyPanePicker } from './EmptyPanePicker';
 import { MarkdownBlockView } from './MarkdownBlock';
 import { PdfPaneView } from './PdfPaneView';
 import { SketchEditor } from './SketchEditor';
@@ -127,11 +129,12 @@ export const PagePane: React.FC<PagePaneProps> = ({
     getPagePath,
     hoveredLinkPageId,
     setHoveredLinkPageId,
+    setTargetPane,
   } = useWorkspace();
   /** Pane-header slot a focused diagram/sketch renders its toolbar into (one row instead of two) */
   const [toolbarHost, setToolbarHost] = useState<HTMLElement | null>(null);
 
-  const page = state.pages[pane.pageId];
+  const page = pane.pageId ? state.pages[pane.pageId] : undefined;
   const path = useMemo(() => (page ? getPagePath(page.id) : []), [page, getPagePath]);
   const childPages = useMemo(
     () =>
@@ -142,6 +145,57 @@ export const PagePane: React.FC<PagePaneProps> = ({
         : [],
     [page, state.pages]
   );
+
+  const isTarget = state.targetPaneId === pane.id;
+  const targetButton = (
+    <button
+      type="button"
+      className={`icon-btn target-pane-btn${isTarget ? ' is-on' : ''}`}
+      title={
+        isTarget
+          ? 'Target pane: middle-click on any page link opens it here. Click to turn off'
+          : 'Target pane: middle-click opens pages here'
+      }
+      aria-label={isTarget ? 'Stop using this pane as the target pane' : 'Make this the target pane for middle-click'}
+      aria-pressed={isTarget}
+      onClick={() => setTargetPane(isTarget ? null : pane.id)}
+    >
+      <Crosshair size={14} />
+    </button>
+  );
+
+  // An empty pane (new layout slot): a page picker until something is opened here
+  if (pane.pageId === null) {
+    return (
+      <section
+        data-pane-id={pane.id}
+        className={`pane-shell is-empty${isActive ? ' is-active' : ''}${isTarget ? ' is-target' : ''}`}
+        style={slotStyle}
+        onMouseDown={() => setActivePane(pane.id)}
+      >
+        <header className="pane-header">
+          <div className="pane-breadcrumbs">
+            <span className="empty-pane-label">Empty pane</span>
+          </div>
+          <div className="pane-header-actions">
+            {targetButton}
+            {canClose && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Close pane"
+                aria-label="Close pane"
+                onClick={() => closePane(pane.id)}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+        </header>
+        <EmptyPanePicker paneId={pane.id} />
+      </section>
+    );
+  }
 
   if (!page) return null;
 
@@ -219,7 +273,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
     <section
       data-pane-id={pane.id}
       data-page-id={page.id}
-      className={`pane-shell${isActive ? ' is-active' : ''}${pane.sticky ? ' is-sticky' : ''}${activeDrillLink ? ' is-drill-child' : ''}`}
+      className={`pane-shell${isActive ? ' is-active' : ''}${isTarget ? ' is-target' : ''}${pane.sticky ? ' is-sticky' : ''}${activeDrillLink ? ' is-drill-child' : ''}`}
       style={
         activeDrillLink
           ? ({ ...slotStyle, '--link-color': activeDrillLink.color } as React.CSSProperties)
@@ -291,6 +345,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
               )}
               <button
                 type="button"
+                data-page-link={crumb.id}
                 className={`crumb-btn${idx === path.length - 1 ? ' current' : ''}`}
                 title={`${crumb.title} (Cmd+Click to open in new pane)`}
                 onClick={(e) => {
@@ -312,6 +367,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
           {primaryParent && (
             <button
               type="button"
+              data-page-link={primaryParent.parentPageId}
               className="drill-origin-chip"
               title={`${primaryParent.sourceKind === 'link' ? 'Linked from' : 'Opened from'} "${primaryParent.sourceLabel}" in ${primaryParent.parentPageTitle}${activeDrillLink ? ' (open beside)' : ''}. Click to go there (Cmd+Click: side by side)`}
               onClick={(e) =>
@@ -336,6 +392,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
         {focusedBlock && <div className="pane-header-block" ref={setToolbarHost} />}
 
         <div className="pane-header-actions">
+          {targetButton}
           <button
             type="button"
             className={`icon-btn${pane.sticky ? ' active' : ''}`}
@@ -629,6 +686,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
                     <button
                       key={child.id}
                       type="button"
+                      data-page-link={child.id}
                       className={`subpage-card${link ? ' is-open' : ''}${link && hoveredLinkPageId === child.id ? ' is-hot' : ''}`}
                       style={link ? ({ '--link-color': link.color } as React.CSSProperties) : undefined}
                       onMouseEnter={link ? () => setHoveredLinkPageId(child.id) : undefined}
