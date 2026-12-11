@@ -21,6 +21,51 @@ const STORE_NAME = 'pdfs';
 const memoryCache = new Map<string, StoredPdfFile>();
 let dbPromise: Promise<IDBDatabase> | null = null;
 
+function isDevServerAvailable(): boolean {
+  return Boolean(import.meta.env.DEV && typeof fetch !== 'undefined');
+}
+
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  const chunkSize = 0x8000;
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+function base64ToArrayBuffer(b64: string): ArrayBuffer {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
+async function putPdfToServer(record: StoredPdfFile): Promise<void> {
+  if (!isDevServerAvailable()) return;
+  try {
+    await fetch(`/__diaflex/storage/pdf-files/${encodeURIComponent(record.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: record.id,
+        fileName: record.fileName,
+        sizeBytes: record.sizeBytes,
+        createdAt: record.createdAt,
+        pageCount: record.pageCount,
+        pageTexts: record.pageTexts,
+        dataBase64: arrayBufferToBase64(record.data),
+      }),
+    });
+  } catch {
+    // ignore network errors in offline/static mode
+  }
+}
+
 function openDb(): Promise<IDBDatabase> {
   if (dbPromise) return dbPromise;
   dbPromise = new Promise((resolve, reject) => {
@@ -43,6 +88,7 @@ function openDb(): Promise<IDBDatabase> {
 
 export async function savePdfFile(record: StoredPdfFile): Promise<void> {
   memoryCache.set(record.id, record);
+  void putPdfToServer(record);
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
@@ -75,6 +121,52 @@ export async function loadPdfFile(id: string): Promise<StoredPdfFile | null> {
   } catch {
     // ignore
   }
+  if (isDevServerAvailable()) {
+    try {
+      const res = await fetch(`/__diaflex/storage/pdf-files/${encodeURIComponent(id)}`);
+      if (res.ok) {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          exists?: boolean;
+          record?: {
+            id: string;
+            fileName: string;
+            sizeBytes: number;
+            createdAt: number;
+            pageCount?: number;
+            pageTexts?: string[];
+            dataBase64: string;
+          };
+        };
+        if (data?.ok && data.exists && data.record?.dataBase64) {
+          const hydrated: StoredPdfFile = {
+            id: data.record.id || id,
+            fileName: data.record.fileName,
+            data: base64ToArrayBuffer(data.record.dataBase64),
+            sizeBytes: data.record.sizeBytes,
+            createdAt: data.record.createdAt,
+            pageCount: data.record.pageCount,
+            pageTexts: data.record.pageTexts,
+          };
+          memoryCache.set(hydrated.id, hydrated);
+          try {
+            const db = await openDb();
+            await new Promise<void>((resolve) => {
+              const tx = db.transaction(STORE_NAME, 'readwrite');
+              tx.objectStore(STORE_NAME).put(hydrated);
+              tx.oncomplete = () => resolve();
+              tx.onerror = () => resolve();
+            });
+          } catch {
+            // ignore
+          }
+          return hydrated;
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
   return null;
 }
 
@@ -95,6 +187,11 @@ export async function updatePdfTextCache(
 
 export async function deletePdfFile(id: string): Promise<void> {
   memoryCache.delete(id);
+  if (isDevServerAvailable()) {
+    void fetch(`/__diaflex/storage/pdf-files/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    }).catch(() => {});
+  }
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
@@ -103,6 +200,27 @@ export async function deletePdfFile(id: string): Promise<void> {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('Failed to delete PDF'));
     });
+  } catch {
+    // ignore
+  }
+}
+
+/** Pushes any locally cached IndexedDB PDFs up to the shared dev server store. */
+export async function syncLocalPdfFilesToServer(): Promise<void> {
+  if (!isDevServerAvailable()) return;
+  try {
+    const db = await openDb();
+    const items = await new Promise<StoredPdfFile[]>((resolve) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).getAll();
+      req.onsuccess = () => resolve((req.result as StoredPdfFile[]) ?? []);
+      req.onerror = () => resolve([]);
+    });
+    for (const item of items) {
+      if (item && item.id && item.data) {
+        await putPdfToServer(item);
+      }
+    }
   } catch {
     // ignore
   }

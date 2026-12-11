@@ -13,7 +13,8 @@ import {
   replaceLeafBlock,
 } from '../utils/pageBlocks';
 import { buildSubgraphChildDiagram, collapseSubgraphToNode, resolveDrillTargets } from './drilldown';
-import { deletePdfFile } from './pdfFilesDb';
+import { deletePdfFile, syncLocalPdfFilesToServer } from './pdfFilesDb';
+import { syncLocalSketchFilesToServer } from './sketchFilesDb';
 import type {
   ColorKey,
   ColorName,
@@ -36,6 +37,11 @@ import { MAIN_SKETCH_TAB_ID, newSketchTabId, withSketchTabData } from '../utils/
 const STORAGE_KEY = 'diaflex.workspace.v3';
 const AUTO_ZOOM_KEY = 'diaflex.auto-zoom.v1';
 const SKETCHES_GUIDE_MIGRATION_KEY = 'diaflex.seeded.sketches-guide.v1';
+const SERVER_SYNC_MIGRATED_KEY = 'diaflex.server-sync-migrated.v1';
+const CLIENT_ID =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 const SKETCHES_GUIDE_IDS = ['pg-sketches', 'pg-sketch-canvas', 'pg-sketch-images', 'pg-sketch-ai'] as const;
 
 const LAYOUT_SLOT_COUNT: Record<PaneLayoutMode, number> = {
@@ -245,65 +251,119 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
   };
 }
 
+function parseAndMigrateState(parsed: Partial<WorkspaceState>): WorkspaceState | null {
+  if (!parsed || !parsed.pages || Object.keys(parsed.pages).length === 0 || !Array.isArray(parsed.panes)) {
+    return null;
+  }
+  const seed = createSeedWorkspace();
+  // Refresh unmodified built-in seed pages & clear legacy small heights while preserving all user edits
+  const migratedPages: Record<string, PageItem> = {};
+  for (const [pid, pg] of Object.entries(parsed.pages)) {
+    if (seed.pages[pid] && pg.updatedAt === seed.pages[pid].updatedAt) {
+      migratedPages[pid] = seed.pages[pid];
+    } else {
+      migratedPages[pid] = {
+        ...pg,
+        blocks: pg.blocks.map((b) =>
+          b.type === 'diagram' && b.id.startsWith('blk-') && b.height !== undefined && b.height <= 460
+            ? { ...b, height: undefined }
+            : b
+        ),
+      };
+    }
+  }
+  // One-time injection of the new Sketches & Whiteboards guide folder into existing workspaces
+  const expanded = { ...(parsed.expandedPageIds ?? {}) };
+  let injectedSketchesGuide = false;
+  if (!localStorage.getItem(SKETCHES_GUIDE_MIGRATION_KEY)) {
+    for (const gid of SKETCHES_GUIDE_IDS) {
+      if (!migratedPages[gid] && seed.pages[gid]) {
+        migratedPages[gid] = seed.pages[gid];
+        injectedSketchesGuide = true;
+      }
+    }
+    if (injectedSketchesGuide) {
+      expanded['pg-sketches'] = true;
+    }
+    try {
+      localStorage.setItem(SKETCHES_GUIDE_MIGRATION_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  const panes = parsed.panes.slice(0, 4).filter((p) => migratedPages[p.pageId]);
+  if (panes.length === 0) return seed;
+  return {
+    pages: normalizePages(migratedPages),
+    panes,
+    activePaneId: panes.some((p) => p.id === parsed.activePaneId) ? parsed.activePaneId! : panes[0].id,
+    layoutMode: parsed.layoutMode ?? layoutForCount(panes.length, 'cols-2'),
+    splitColRatio: parsed.splitColRatio ?? 0.42,
+    splitRowRatio: parsed.splitRowRatio ?? 0.5,
+    expandedPageIds: expanded,
+    sidebarWidth: parsed.sidebarWidth ?? 232,
+    sidebarCollapsed: parsed.sidebarCollapsed ?? false,
+    // Saved before the workspace key existed: start from the built-in default
+    colorKey: 'colorKey' in parsed ? normalizeColorKey(parsed.colorKey) : seed.colorKey,
+  };
+}
+
+function mergeUnmigratedLocalPages(
+  serverState: WorkspaceState,
+  localState: WorkspaceState
+): { merged: WorkspaceState; changed: boolean } {
+  const seed = createSeedWorkspace();
+  const isBlankUntitled = (pg: PageItem): boolean =>
+    pg.title === 'Untitled Page' &&
+    pg.blocks.length === 1 &&
+    pg.blocks[0].type === 'markdown' &&
+    !pg.blocks[0].content.trim();
+  const isUnmodifiedSeed = (pg: PageItem): boolean =>
+    Boolean(seed.pages[pg.id] && pg.updatedAt === seed.pages[pg.id].updatedAt);
+
+  const pages: Record<string, PageItem> = { ...serverState.pages };
+  let changed = false;
+
+  for (const [pid, localPg] of Object.entries(localState.pages)) {
+    if (isBlankUntitled(localPg) || isUnmodifiedSeed(localPg)) continue;
+    const existing = pages[pid];
+    if (!existing) {
+      pages[pid] = localPg;
+      changed = true;
+    } else if (seed.pages[pid] && localPg.updatedAt > existing.updatedAt && isUnmodifiedSeed(existing)) {
+      pages[pid] = localPg;
+      changed = true;
+    }
+  }
+
+  if (!changed) {
+    return { merged: serverState, changed: false };
+  }
+
+  for (const [pid, pg] of Object.entries(pages)) {
+    if (pg.parentId && !pages[pg.parentId]) {
+      pages[pid] = { ...pg, parentId: null };
+    }
+  }
+
+  return {
+    merged: {
+      ...serverState,
+      pages: normalizePages(pages),
+      expandedPageIds: { ...serverState.expandedPageIds, ...localState.expandedPageIds },
+    },
+    changed: true,
+  };
+}
+
 function loadInitialState(): WorkspaceState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<WorkspaceState>;
-      if (parsed && parsed.pages && Object.keys(parsed.pages).length > 0 && Array.isArray(parsed.panes)) {
-        const seed = createSeedWorkspace();
-        // Refresh unmodified built-in seed pages & clear legacy small heights while preserving all user edits
-        const migratedPages: Record<string, PageItem> = {};
-        for (const [pid, pg] of Object.entries(parsed.pages)) {
-          if (seed.pages[pid] && pg.updatedAt === seed.pages[pid].updatedAt) {
-            migratedPages[pid] = seed.pages[pid];
-          } else {
-            migratedPages[pid] = {
-              ...pg,
-              blocks: pg.blocks.map((b) =>
-                b.type === 'diagram' && b.id.startsWith('blk-') && b.height !== undefined && b.height <= 460
-                  ? { ...b, height: undefined }
-                  : b
-              ),
-            };
-          }
-        }
-        // One-time injection of the new Sketches & Whiteboards guide folder into existing workspaces
-        const expanded = { ...(parsed.expandedPageIds ?? {}) };
-        let injectedSketchesGuide = false;
-        if (!localStorage.getItem(SKETCHES_GUIDE_MIGRATION_KEY)) {
-          for (const gid of SKETCHES_GUIDE_IDS) {
-            if (!migratedPages[gid] && seed.pages[gid]) {
-              migratedPages[gid] = seed.pages[gid];
-              injectedSketchesGuide = true;
-            }
-          }
-          if (injectedSketchesGuide) {
-            expanded['pg-sketches'] = true;
-          }
-          try {
-            localStorage.setItem(SKETCHES_GUIDE_MIGRATION_KEY, '1');
-          } catch {
-            // ignore storage errors
-          }
-        }
-
-        const panes = parsed.panes.slice(0, 4).filter((p) => migratedPages[p.pageId]);
-        if (panes.length === 0) return seed;
-        return {
-          pages: normalizePages(migratedPages),
-          panes,
-          activePaneId: panes.some((p) => p.id === parsed.activePaneId) ? parsed.activePaneId! : panes[0].id,
-          layoutMode: parsed.layoutMode ?? layoutForCount(panes.length, 'cols-2'),
-          splitColRatio: parsed.splitColRatio ?? 0.42,
-          splitRowRatio: parsed.splitRowRatio ?? 0.5,
-          expandedPageIds: expanded,
-          sidebarWidth: parsed.sidebarWidth ?? 232,
-          sidebarCollapsed: parsed.sidebarCollapsed ?? false,
-          // Saved before the workspace key existed: start from the built-in default
-          colorKey: 'colorKey' in parsed ? normalizeColorKey(parsed.colorKey) : seed.colorKey,
-        };
-      }
+      const migrated = parseAndMigrateState(parsed);
+      if (migrated) return migrated;
     }
   } catch {
     // ignore corrupted localStorage
@@ -483,6 +543,25 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   } | null>(null);
   const undoRef = useRef<UndoStack>({ past: [], future: [] });
   const [, setHistoryTick] = useState(0);
+  const serverAvailableRef = useRef(false);
+  const serverSyncReadyRef = useRef(false);
+  const skipNextServerSaveRef = useRef(false);
+  const pendingServerSaveRef = useRef(false);
+  const latestStateRef = useRef(state);
+  latestStateRef.current = state;
+
+  const pushWorkspaceToServer = useCallback(async (nextState: WorkspaceState, keepalive = false) => {
+    try {
+      await fetch('/__diaflex/storage/workspace', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientId: CLIENT_ID, state: nextState }),
+        keepalive,
+      });
+    } catch {
+      // ignore network errors in offline/static mode
+    }
+  }, []);
 
   const toggleEditMode = useCallback(() => setEditMode((v) => !v), []);
 
@@ -543,17 +622,148 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
   const closeLightbox = useCallback(() => setLightboxTarget(null), []);
 
-  // Autosave to localStorage
+  // Initial hydration + live cross-tab sync with the local Vite disk store (`.diaflex-data/`)
   useEffect(() => {
+    if (!import.meta.env.DEV || typeof fetch === 'undefined') return;
+    let cancelled = false;
+
+    const hydrateFromServer = async () => {
+      try {
+        const res = await fetch('/__diaflex/storage/workspace');
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          ok?: boolean;
+          exists?: boolean;
+          state?: Partial<WorkspaceState>;
+        };
+        if (cancelled || !data?.ok) return;
+        serverAvailableRef.current = true;
+
+        if (!data.exists || !data.state) {
+          await pushWorkspaceToServer(latestStateRef.current);
+          void syncLocalSketchFilesToServer();
+          void syncLocalPdfFilesToServer();
+          try {
+            localStorage.setItem(SERVER_SYNC_MIGRATED_KEY, '1');
+          } catch {
+            // ignore
+          }
+          serverSyncReadyRef.current = true;
+          return;
+        }
+
+        const serverState = parseAndMigrateState(data.state);
+        if (serverState) {
+          let alreadyMigrated = false;
+          try {
+            alreadyMigrated = localStorage.getItem(SERVER_SYNC_MIGRATED_KEY) === '1';
+          } catch {
+            alreadyMigrated = true;
+          }
+
+          if (!alreadyMigrated) {
+            const { merged, changed } = mergeUnmigratedLocalPages(serverState, latestStateRef.current);
+            try {
+              localStorage.setItem(SERVER_SYNC_MIGRATED_KEY, '1');
+            } catch {
+              // ignore
+            }
+            skipNextServerSaveRef.current = true;
+            setState(merged);
+            if (changed) {
+              await pushWorkspaceToServer(merged);
+              void syncLocalSketchFilesToServer();
+              void syncLocalPdfFilesToServer();
+            }
+          } else {
+            skipNextServerSaveRef.current = true;
+            setState(serverState);
+          }
+        }
+        serverSyncReadyRef.current = true;
+      } catch {
+        // Static build or offline: stay in localStorage-only mode
+      }
+    };
+
+    void hydrateFromServer();
+
+    const handleRemoteUpdate = async (ev: Event) => {
+      const detail = (ev as CustomEvent<{ clientId?: string }>).detail;
+      if (detail?.clientId === CLIENT_ID) return;
+      try {
+        const res = await fetch('/__diaflex/storage/workspace');
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          ok?: boolean;
+          exists?: boolean;
+          state?: Partial<WorkspaceState>;
+        };
+        if (cancelled || !data?.ok || !data.exists || !data.state) return;
+        const serverState = parseAndMigrateState(data.state);
+        if (!serverState) return;
+        skipNextServerSaveRef.current = true;
+        setState((prev) => {
+          const validPanes = prev.panes.filter((p) => serverState.pages[p.pageId]);
+          const nextPanes = validPanes.length > 0 ? validPanes : serverState.panes;
+          const nextActivePaneId = nextPanes.some((p) => p.id === prev.activePaneId)
+            ? prev.activePaneId
+            : nextPanes[0].id;
+          return {
+            ...prev,
+            pages: serverState.pages,
+            colorKey: serverState.colorKey,
+            expandedPageIds: { ...prev.expandedPageIds, ...serverState.expandedPageIds },
+            panes: nextPanes,
+            activePaneId: nextActivePaneId,
+          };
+        });
+      } catch {
+        // ignore
+      }
+    };
+
+    const flushPendingSave = () => {
+      if (pendingServerSaveRef.current && serverAvailableRef.current && serverSyncReadyRef.current) {
+        pendingServerSaveRef.current = false;
+        void pushWorkspaceToServer(latestStateRef.current, true);
+      }
+    };
+
+    window.addEventListener('diaflex:server-workspace-updated', handleRemoteUpdate);
+    window.addEventListener('pagehide', flushPendingSave);
+    window.addEventListener('beforeunload', flushPendingSave);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('diaflex:server-workspace-updated', handleRemoteUpdate);
+      window.removeEventListener('pagehide', flushPendingSave);
+      window.removeEventListener('beforeunload', flushPendingSave);
+    };
+  }, [pushWorkspaceToServer]);
+
+  // Autosave to localStorage + shared local Vite disk store
+  useEffect(() => {
+    const shouldPushServer =
+      serverAvailableRef.current && serverSyncReadyRef.current && !skipNextServerSaveRef.current;
+    if (skipNextServerSaveRef.current) {
+      skipNextServerSaveRef.current = false;
+    }
+    if (shouldPushServer) {
+      pendingServerSaveRef.current = true;
+    }
     const timer = window.setTimeout(() => {
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
       } catch {
         // quota exceeded or disabled storage
       }
+      if (shouldPushServer) {
+        pendingServerSaveRef.current = false;
+        void pushWorkspaceToServer(state);
+      }
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [state]);
+  }, [state, pushWorkspaceToServer]);
 
   const toggleExpand = useCallback((pageId: string) => {
     setState((prev) => ({

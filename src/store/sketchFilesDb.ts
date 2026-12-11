@@ -19,6 +19,25 @@ const STORE_NAME = 'files';
 const memoryCache = new Map<string, StoredSketchFile>();
 let dbPromise: Promise<IDBDatabase | null> | null = null;
 
+function isDevServerAvailable(): boolean {
+  return Boolean(import.meta.env.DEV && typeof fetch !== 'undefined');
+}
+
+async function putSketchFilesToServer(files: StoredSketchFile[]): Promise<void> {
+  if (!isDevServerAvailable() || files.length === 0) return;
+  try {
+    await fetch('/__diaflex/storage/sketch-files', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        files: Object.fromEntries(files.map((f) => [f.id, f])),
+      }),
+    });
+  } catch {
+    // ignore network errors in offline/static mode
+  }
+}
+
 function openDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null);
   if (dbPromise) return dbPromise;
@@ -63,6 +82,8 @@ export async function saveSketchFiles(files: Record<string, StoredSketchFile>): 
   }
 
   if (toWrite.length === 0) return;
+
+  void putSketchFilesToServer(toWrite);
 
   const db = await openDb();
   if (!db) return;
@@ -130,6 +151,49 @@ export async function loadSketchFiles(fileIds: string[]): Promise<Record<string,
     }
   });
 
+  const stillMissing = missing.filter((id) => !result[id]);
+  if (stillMissing.length > 0 && isDevServerAvailable()) {
+    try {
+      const qs = encodeURIComponent(stillMissing.join(','));
+      const res = await fetch(`/__diaflex/storage/sketch-files?ids=${qs}`);
+      if (res.ok) {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          files?: Record<string, StoredSketchFile>;
+        };
+        if (data?.ok && data.files) {
+          const fetched: StoredSketchFile[] = [];
+          for (const item of Object.values(data.files)) {
+            if (item && item.id && item.dataURL) {
+              memoryCache.set(item.id, item);
+              result[item.id] = item;
+              fetched.push(item);
+            }
+          }
+          if (fetched.length > 0) {
+            const cacheDb = await openDb();
+            if (cacheDb) {
+              await new Promise<void>((resolve) => {
+                try {
+                  const tx = cacheDb.transaction(STORE_NAME, 'readwrite');
+                  const store = tx.objectStore(STORE_NAME);
+                  for (const item of fetched) store.put(item);
+                  tx.oncomplete = () => resolve();
+                  tx.onerror = () => resolve();
+                  tx.onabort = () => resolve();
+                } catch {
+                  resolve();
+                }
+              });
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   return result;
 }
 
@@ -164,5 +228,57 @@ export async function loadAllSketchFiles(): Promise<Record<string, StoredSketchF
     }
   });
 
+  if (isDevServerAvailable()) {
+    try {
+      const res = await fetch('/__diaflex/storage/sketch-files');
+      if (res.ok) {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          files?: Record<string, StoredSketchFile>;
+        };
+        if (data?.ok && data.files) {
+          for (const item of Object.values(data.files)) {
+            if (item && item.id && item.dataURL) {
+              memoryCache.set(item.id, item);
+              result[item.id] = item;
+            }
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   return result;
+}
+
+/** Pushes any locally cached IndexedDB sketch files up to the shared dev server store. */
+export async function syncLocalSketchFilesToServer(): Promise<void> {
+  if (!isDevServerAvailable()) return;
+  const local: StoredSketchFile[] = [];
+  const db = await openDb();
+  if (db) {
+    await new Promise<void>((resolve) => {
+      try {
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const req = tx.objectStore(STORE_NAME).getAll();
+        req.onsuccess = () => {
+          const items = (req.result as StoredSketchFile[]) ?? [];
+          for (const item of items) {
+            if (item && item.id && item.dataURL) {
+              local.push(item);
+            }
+          }
+          resolve();
+        };
+        req.onerror = () => resolve();
+      } catch {
+        resolve();
+      }
+    });
+  }
+  if (local.length > 0) {
+    await putSketchFilesToServer(local);
+  }
 }

@@ -1021,6 +1021,14 @@ export function useDiaflexLiveBridge(): void {
     let es: EventSource | null = null;
     if (import.meta.env.DEV && typeof EventSource !== 'undefined') {
       es = new EventSource('/__diaflex/events');
+      es.addEventListener('workspace-updated', (ev: MessageEvent) => {
+        try {
+          const detail = JSON.parse(ev.data) as { clientId?: string; updatedAt?: number };
+          window.dispatchEvent(new CustomEvent('diaflex:server-workspace-updated', { detail }));
+        } catch {
+          // ignore malformed events
+        }
+      });
       es.addEventListener('command', async (ev: MessageEvent) => {
         let requestId = '';
         try {
