@@ -207,9 +207,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           </button>
 
-          {/* Folder icon only for top-level pages with sub-pages; nested pages stay pages (the chevron shows they open) */}
-          {hasKids && depth === 0 ? (
-            expanded ? (
+          {/* Every top-level page is a folder (open icon when expanded with sub-pages); nested pages stay pages */}
+          {depth === 0 ? (
+            hasKids && expanded ? (
               <FolderOpen size={14} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
             ) : (
               <Folder size={14} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
