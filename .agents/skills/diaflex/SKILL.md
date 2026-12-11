@@ -4,10 +4,20 @@ description: >-
   Work live with the user inside Diaflex, a personal learning workspace combining Markdown prose,
   structured Mermaid flowcharts with drill-down pages, and freeform Excalidraw sketches (with images).
   Use whenever the user asks to create, read, explain, or update notes, diagrams, or Excalidraw
-  sketches in Diaflex while talking.
+  sketches in Diaflex, asks to start or join a Diaflex session, or mentions their captured notes or questions.
 ---
 
 # Collaborating Live with the User in Diaflex
+
+## Start of a session (do this once when the skill is activated)
+
+1. **Dev server:** run `pnpm diaflex health`. If it cannot reach the server, start `pnpm dev` as a background command (Claude Code: `run_in_background: true`; other agents: a separate terminal) and tell the user to open http://localhost:5173. If `connectedTabs` is `0`, ask them to open that URL. Only one dev server should run: never start a second one on another port.
+2. **Listen for notes the user sends:** if your harness wakes you when a background command exits (Claude Code does), start `pnpm diaflex wait` in the background now and again after every note you answer (section 5). Otherwise run `pnpm diaflex inbox` at the start of each turn.
+3. **Pick up anything already waiting:** `pnpm diaflex inbox --peek` shows notes sent while no agent was listening (`wait` claims them immediately anyway).
+4. **See where the user is:** `pnpm diaflex context`.
+
+Then tell the user in one line that you are connected and listening. The app's **Focus** pill (top right) has a green outline in the tab agents follow; commands go to the tab the user last clicked in.
+
 
 > **Style rule:** Never use em-dashes (U+2014) in prose, titles, diagram labels, or sketch text. Use commas, colons, parentheses, or plain sentences instead.
 

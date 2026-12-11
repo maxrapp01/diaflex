@@ -4,6 +4,7 @@
 - **Never use em-dashes (U+2014)** anywhere in prose, UI copy, page titles, diagram labels, sketch text, docs, or comments. Use commas, colons, parentheses, or short separate sentences instead.
 
 ## Working Live with Diaflex
+- When the user starts working with you in Diaflex (or says "start a Diaflex session" / "listen for notes"), follow **Start of a session** at the top of `.agents/skills/diaflex/SKILL.md` (dev server, note listener, context). In Claude Code this is the `/diaflex` skill.
 - Read `.agents/skills/diaflex/SKILL.md` for the full guide on creating and updating Markdown blocks, Mermaid diagrams, Excalidraw sketches, multi-column blocks, and PDF reader panes.
 - Use `pnpm diaflex context` when you need to see what page, split panes, PDF page/selection, visible blocks, focused canvas, or selected nodes/elements the user is looking at (no need to re-run it every turn if you are already working on the same spot).
 - After creating or updating any Mermaid diagram or Excalidraw sketch, always run `pnpm diaflex render /tmp/diaflex-check.png` (passing `--page` / `--block` if needed) and inspect the PNG visually to catch overlapping text, cramped arrows, or bad layout before finishing.
