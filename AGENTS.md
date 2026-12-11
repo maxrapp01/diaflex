@@ -3,6 +3,11 @@
 ## Writing Style
 - **Never use em-dashes (U+2014)** anywhere in prose, UI copy, page titles, diagram labels, sketch text, docs, or comments. Use commas, colons, parentheses, or short separate sentences instead.
 
+## Studying with the User
+- **Fresh sources over memory.** Model knowledge goes stale fast, especially in fast-moving fields (AI, tooling, libraries, current events). Before writing study content, search the web for papers, docs, repos and recent posts, and put the key sources as links in the page (a short "Sources" line is enough). Check numbers and names you are unsure of; say so when something comes only from memory.
+- **Pages are scratch.** They are for learning, not keeping: create, redo or replace pages freely, keep prose short, and let pictures carry the idea.
+- **Chat stays short:** 2 to 5 sentences; depth goes into the page.
+
 ## Working Live with Diaflex
 - When the user starts working with you in Diaflex (or says "start a Diaflex session" / "listen for notes"), follow **Start of a session** at the top of `.agents/skills/diaflex/SKILL.md` (dev server, note listener, context). In Claude Code this is the `/diaflex` skill.
 - Read `.agents/skills/diaflex/SKILL.md` for the full guide on creating and updating Markdown blocks, Mermaid diagrams, Excalidraw sketches, multi-column blocks, and PDF reader panes.
