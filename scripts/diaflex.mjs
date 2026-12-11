@@ -372,7 +372,8 @@ async function runNotesCommand(sub, rest) {
     const pendingCount = pending.reduce((sum, b) => sum + b.notes.length, 0);
 
     if (kind === 'prompt') {
-      if (pendingCount === 0) return;
+      // Only nudge sessions that opted in with /listen (a listener record exists, even if its process ended)
+      if (pendingCount === 0 || !notes.readListener(ROOT, sid)) return;
       console.log(
         `Diaflex: the user sent ${pendingCount} capture note(s) to AI from the app that no session has claimed yet. ` +
           'If this session is working with the user in Diaflex, run `pnpm diaflex inbox` to claim and answer them.'

@@ -4,19 +4,14 @@ description: >-
   Work live with the user inside Diaflex, a personal learning workspace combining Markdown prose,
   structured Mermaid flowcharts with drill-down pages, and freeform Excalidraw sketches (with images).
   Use whenever the user asks to create, read, explain, or update notes, diagrams, or Excalidraw
-  sketches in Diaflex, asks to start or join a Diaflex session, or mentions their captured notes or questions.
+  sketches in Diaflex, or mentions their captured notes or questions.
 ---
 
 # Collaborating Live with the User in Diaflex
 
-## Start of a session (do this once when the skill is activated)
+## Live sessions and listening are opt-in
 
-1. **Dev server:** run `pnpm diaflex health`. If it cannot reach the server, start `pnpm dev` as a background command (Claude Code: `run_in_background: true`; other agents: a separate terminal) and tell the user to open http://localhost:5173. If `connectedTabs` is `0`, ask them to open that URL. Only one dev server should run: never start a second one on another port.
-2. **Listen for notes the user sends:** if your harness wakes you when a background command exits (Claude Code does), start `pnpm diaflex wait` in the background now and again after every note you answer (section 5). Otherwise run `pnpm diaflex inbox` at the start of each turn.
-3. **Pick up anything already waiting:** `pnpm diaflex inbox --peek` shows notes sent while no agent was listening (`wait` claims them immediately anyway).
-4. **See where the user is:** `pnpm diaflex context`.
-
-Then tell the user in one line that you are connected and listening. The app's **Focus** pill (top right) has a green outline in the tab agents follow; commands go to the tab the user last clicked in.
+Help the user in Diaflex with the commands below whenever they ask. Do **not** start the note listener (`pnpm diaflex wait`) on your own: only when the user runs `/listen` (`.agents/skills/listen/SKILL.md`) or asks you to listen for their notes. Commands go to the Diaflex tab the user last clicked in.
 
 
 > **Style rule:** Never use em-dashes (U+2014) in prose, titles, diagram labels, or sketch text. Use commas, colons, parentheses, or plain sentences instead.
@@ -251,7 +246,7 @@ After answering a note, always run `pnpm diaflex done` with where the answer is,
 
 ### Listening for "Send to AI" without polling
 
-`pnpm diaflex wait` blocks at zero cost (it only watches local files) until the user sends a note, then claims it, prints it and exits. Start it as a **background** command when you are working live with the user in Diaflex:
+`pnpm diaflex wait` blocks at zero cost (it only watches local files) until the user sends a note, then claims it, prints it and exits. Only start it when the user ran `/listen` or asked you to listen; then keep it running as a **background** command:
 
 - **Claude Code:** run `pnpm diaflex wait` with `run_in_background: true`. When the user hits Send the command exits and you are woken with the note. Answer it, then start `pnpm diaflex wait` in the background again. The repo's `.claude/settings.json` Stop hook enforces this: once a session has listened, it will not let the turn end while the listener is down, and a UserPromptSubmit hook mentions unclaimed sent notes on every prompt. `pnpm diaflex unlisten` opts the session out.
-- **Agents without background wake-ups** (Codex, Antigravity, others): run `pnpm diaflex inbox` at the start of each turn while working in Diaflex, and whenever the user mentions their notes or questions. It is a cheap local file read.
+- **Agents without background wake-ups** (Codex, Antigravity, others): after `/listen`, run `pnpm diaflex inbox` at the start of each turn, and whenever the user mentions their notes or questions. It is a cheap local file read.
