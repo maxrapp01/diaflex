@@ -352,13 +352,12 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
           <button
             type="button"
             className="btn btn-sm btn-ghost notes-toggle-btn"
-            title={`Notes queue (N)${notesListening ? ': AI listening' : ''}`}
+            title="Notes queue (N)"
             aria-label={`Notes queue, ${notesOpenCount} open`}
             onClick={() => window.dispatchEvent(new CustomEvent(TOGGLE_NOTES_PANEL_EVENT))}
           >
             <Inbox size={13} />
             {notesOpenCount > 0 && <span className="notes-badge">{notesOpenCount}</span>}
-            {notesListening && <span className="listen-dot is-on" />}
           </button>
           <button
             type="button"
@@ -369,7 +368,7 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
             <Search size={13} />
             <kbd>⌘K</kbd>
           </button>
-          <AiLinkIndicator />
+          <AiLinkIndicator listening={notesListening} />
         </div>
       </div>
 

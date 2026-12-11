@@ -19,7 +19,7 @@ const TITLES: Record<LinkStatus, string> = {
 };
 
 /** Toolbar pill: is this the tab AI agents follow, and are they doing something right now? */
-export const AiLinkIndicator: React.FC = () => {
+export const AiLinkIndicator: React.FC<{ listening: boolean }> = ({ listening }) => {
   const [status, setStatus] = useState<LinkStatus>(
     () => ((window as Window & { __diaflexAiLink?: LinkStatus }).__diaflexAiLink ?? 'connecting')
   );
@@ -47,8 +47,12 @@ export const AiLinkIndicator: React.FC = () => {
 
   return (
     <span
-      className={`ai-link-pill is-${status}${activity ? ' is-active' : ''}`}
-      title={activity ? `AI ${activity} in this tab` : TITLES[status]}
+      className={`ai-link-pill is-${status}${status === 'here' && listening ? ' is-listening' : ''}${activity ? ' is-active' : ''}`}
+      title={
+        activity
+          ? `AI ${activity} in this tab`
+          : `${TITLES[status]}${status === 'here' ? (listening ? ' An AI session is listening for notes you Send.' : ' No AI session is listening for notes right now (Send still queues them for the next one).') : ''}`
+      }
       role="status"
       aria-live="polite"
     >

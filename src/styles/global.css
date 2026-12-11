@@ -3687,8 +3687,13 @@ kbd {
 }
 
 .ai-link-pill.is-here {
-  border-color: light-dark(rgba(22, 163, 74, 0.45), rgba(74, 222, 128, 0.4));
-  color: light-dark(#3f7a55, #8cc9a1);
+  color: var(--text-muted);
+}
+
+/* Green only when this is the followed tab AND an AI session is listening for notes */
+.ai-link-pill.is-here.is-listening {
+  border-color: light-dark(rgba(22, 163, 74, 0.3), rgba(74, 222, 128, 0.28));
+  color: light-dark(#5f9472, #a3d4b3);
 }
 
 .ai-link-pill.is-other {

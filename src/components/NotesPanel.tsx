@@ -12,7 +12,7 @@ import {
   type NoteIntent,
   type WriteVariant,
 } from '../notes/notesTypes';
-import { isAnyListenerAlive, refreshNotes, useNotesSnapshot } from '../notes/useNotes';
+import { refreshNotes, useNotesSnapshot } from '../notes/useNotes';
 import { anchorLabel } from './AskPopup';
 
 interface NotesPanelProps {
@@ -243,7 +243,6 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
   const [showDone, setShowDone] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
-  const listening = isAnyListenerAlive(snap);
 
   const openNotes = useMemo(() => snap.notes.filter((n) => n.status !== 'done'), [snap.notes]);
   const doneNotes = useMemo(() => snap.notes.filter((n) => n.status === 'done'), [snap.notes]);
@@ -329,17 +328,6 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
           <strong>Notes</strong>
           <span className="notes-count">{openNotes.length} open</span>
         </div>
-        <span
-          className={`notes-listen${listening ? ' is-on' : ''}`}
-          title={
-            listening
-              ? 'An AI session is listening and will pick up notes you send'
-              : 'No AI session is listening. Sent notes wait until an AI session runs `pnpm diaflex inbox` or `pnpm diaflex wait`.'
-          }
-        >
-          <span className={`listen-dot${listening ? ' is-on' : ''}`} />
-          {listening ? 'AI listening' : 'No AI listening'}
-        </span>
         {queuedIds.length > 0 && (
           <button
             type="button"

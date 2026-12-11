@@ -245,7 +245,6 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, listening, onSubmit, 
               title={listening ? 'Send to AI now (↵). An AI session is listening.' : 'Send to AI (↵). No AI session is listening yet; it waits until one starts.'}
               onClick={() => void submit('sent')}
             >
-              <span className={`ask-send-dot${listening ? ' is-on' : ''}`} />
               Send
             </button>
           </div>
