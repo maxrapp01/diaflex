@@ -698,13 +698,22 @@ export function diaflexAiBridgePlugin(): Plugin {
             }
             const imageMatch = rest.match(/^([A-Za-z0-9_-]+)\/image$/);
             if (imageMatch && req.method === 'GET') {
-              const fp = notesStore.imagePath(root, imageMatch[1]);
-              if (!notesStore.isSafeNoteId(imageMatch[1]) || !fs.existsSync(fp)) {
+              const id = imageMatch[1];
+              const q = new URL(req.url ?? '', 'http://x').searchParams;
+              const note = notesStore.isSafeNoteId(id) ? notesStore.readNote(root, id) : null;
+              const part = Number(q.get('part'));
+              const name: string | undefined = q.get('full')
+                ? note?.capture?.fullImage
+                : Number.isInteger(part) && part > 0
+                ? note?.capture?.parts?.find((p: { n: number; image?: string }) => p.n === part)?.image
+                : note?.capture?.image;
+              const fp = name ? notesStore.noteFilePath(root, name) : '';
+              if (!fp || !fs.existsSync(fp)) {
                 sendJson(res, 404, { ok: false, error: 'No image for this note' });
                 return;
               }
               res.statusCode = 200;
-              res.setHeader('Content-Type', 'image/png');
+              res.setHeader('Content-Type', fp.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
               res.setHeader('Cache-Control', 'no-cache');
               res.end(fs.readFileSync(fp));
               return;

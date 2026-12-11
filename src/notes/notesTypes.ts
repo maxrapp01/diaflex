@@ -11,14 +11,14 @@
 export type NoteStatus = 'queued' | 'sent' | 'working' | 'done';
 
 /** How the user wants the answer. `auto` lets the AI pick the best form and place. */
-export type NoteIntentMode = 'auto' | 'draw' | 'write';
+export type NoteIntentMode = 'auto' | 'draw' | 'diagram' | 'write';
 
 export type DrawVariant = 'extend' | 'redraw' | 'reframe' | 'new-tab';
 export type WriteVariant = 'below' | 'concise' | 'new-page';
 
 export interface NoteIntent {
   mode: NoteIntentMode;
-  /** Only for draw / write. Omitted means "AI decides within this mode". */
+  /** Only for draw / diagram (draw variants) and write. Omitted means "AI decides within this mode". */
   variant?: DrawVariant | WriteVariant;
 }
 
@@ -62,8 +62,37 @@ export interface NoteCapture {
   viewport?: { width: number; height: number };
   /** True when the user drew pen/arrow/box marks (burned into the PNG). */
   marked?: boolean;
-  /** Image file name inside `.diaflex-data/notes/` (region captures). */
+  /** Image file name inside `.diaflex-data/notes/` (region captures; part 1 when there are parts). */
   image?: string;
+  /** Id of the clicked element (list item id is not stable, so markdown picks have none). */
+  pickedId?: string;
+  /** Two or more picks captured together, numbered 1..N in the order they were picked. */
+  parts?: NoteCapturePart[];
+  /** Downscaled JPEG of the whole window with the picks outlined and numbered. */
+  fullImage?: string;
+}
+
+export interface NoteCapturePart {
+  n: number;
+  rect?: { x: number; y: number; width: number; height: number };
+  text?: string;
+  /** Diagram node/edge id or sketch element id when an element was clicked. */
+  pickedId?: string;
+  /** Short human label of what was picked (e.g. "list item", "node"). */
+  label?: string;
+  anchor?: NoteAnchor | null;
+  image?: string;
+}
+
+/** One pick as the browser sends it when creating a note. */
+export interface CreateNotePart {
+  n: number;
+  rect: { x: number; y: number; width: number; height: number };
+  text?: string;
+  pickedId?: string;
+  label?: string;
+  anchor?: NoteAnchor | null;
+  imageDataURL?: string;
 }
 
 export interface NoteRequest {
@@ -113,10 +142,14 @@ export interface NotesSnapshot {
 export interface CreateNoteInput {
   question: string;
   intent: NoteIntent;
-  capture: Omit<NoteCapture, 'image'>;
+  capture: Omit<NoteCapture, 'image' | 'parts' | 'fullImage'>;
   anchor: NoteAnchor | null;
   /** PNG data URL of the cropped region with marks burned in. */
   imageDataURL?: string;
+  /** Two or more picks; each gets its own image file. */
+  parts?: CreateNotePart[];
+  /** JPEG data URL of the whole window with picks outlined. */
+  fullImageDataURL?: string;
   /** 'queued' to save for later, 'sent' to send to AI right away. */
   status: 'queued' | 'sent';
 }

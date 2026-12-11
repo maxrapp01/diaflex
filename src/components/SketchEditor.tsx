@@ -770,6 +770,10 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
                 <img
                   className="sketch-canvas-img"
                   src={preview.url}
+                  data-sketch-tab-id={activeTabId}
+                  data-origin-x={preview.originX}
+                  data-origin-y={preview.originY}
+                  data-scene-width={preview.width}
                   style={{
                     width: `${preview.width * view.zoom}px`,
                     height: `${preview.height * view.zoom}px`,

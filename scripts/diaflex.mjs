@@ -149,7 +149,10 @@ function sessionId() {
 const HOW_TO_ANSWER = [
   'Answer each note in Diaflex (read .agents/skills/diaflex/SKILL.md, section "Capture notes", once per session).',
   'Open `image` (if present) to see exactly what the user framed and marked; `where` says which page/block/tab it is.',
+  'A note with `parts` holds several picks (numbered 1..N, each with its own image, text and pickedId); the question may refer to them by number.',
+  'Start from the picks and text; open `layers.fullScreen` only when the surroundings matter; run `layers.source` when you will edit or extend that block.',
   'intent: auto = you pick form and place; draw/extend = patchSketch the same tab; draw/redraw = cleaner version in a new sketch tab;',
+  'diagram = answer with a Mermaid diagram (diagram/extend updates the same diagram; other variants add a new diagram block after the captured block);',
   'draw/reframe = same idea from another angle in a new tab; draw/new-tab = follow-up tab; write/below = markdown right after the block',
   '(addMarkdown with afterBlockId); write/concise = 2-5 sentence markdown below the block; write/new-page = child page of the note page.',
   'Batch mode each = answer every note as above; overview = ONE new top-level page that explains all notes together (sections per note,',
@@ -204,6 +207,50 @@ async function runNotesCommand(sub, rest) {
   if (sub === 'note') {
     const n = notes.readNote(ROOT, positional[0] ?? '');
     if (!n) throw new Error(`Note not found: ${positional[0] ?? ''}`);
+    if (flags.source) {
+      if (!n.anchor?.pageId) throw new Error('This note has no page to read source from');
+      const out = await dispatch('getPage', { ref: n.anchor.pageId });
+      if (!out?.ok) {
+        console.log(JSON.stringify({ ok: false, error: `Dev server not reachable or page missing: ${out?.error ?? 'no response'}` }));
+        process.exitCode = 1;
+        return;
+      }
+      const page = out.result;
+      const wanted = notes.noteBlockIds(n);
+      const found = [];
+      const walk = (blocks) => {
+        for (const b of blocks ?? []) {
+          if (wanted.includes(b.id)) found.push(b);
+          else if (b.type === 'columns') for (const col of b.columns ?? []) walk(col);
+        }
+      };
+      walk(page.blocks);
+      const tabFor = new Map([[n.anchor.blockId, n.anchor.sketchTabId]]);
+      for (const p of n.capture?.parts ?? []) if (p.anchor?.blockId && p.anchor.sketchTabId) tabFor.set(p.anchor.blockId, p.anchor.sketchTabId);
+      const blocks = found.map((b) => {
+        // Multi-tab sketch: only the tab the note was captured on
+        const tab = tabFor.get(b.id);
+        if (b.type === 'sketch' && Array.isArray(b.tabs) && tab) {
+          const t = b.tabs.find((x) => x.id === tab);
+          if (t) return { ...b, tabs: [t] };
+        }
+        return b;
+      });
+      console.log(
+        JSON.stringify(
+          {
+            ok: true,
+            page: { id: page.id, title: page.title, kind: page.kind },
+            ...(page.kind === 'pdf' ? { pdf: page.pdf } : {}),
+            blocks,
+            ...(wanted.length === 0 && page.kind !== 'pdf' ? { note: 'Note is not tied to a block; showing none. Use `pnpm diaflex get` for the whole page.' } : {}),
+          },
+          null,
+          2
+        )
+      );
+      return;
+    }
     console.log(JSON.stringify({ ok: true, note: notes.describeNote(ROOT, n), raw: n }, null, 2));
     return;
   }
@@ -376,6 +423,7 @@ Capture notes (Space in the app grabs text or a screen region; works without the
   pnpm diaflex unlisten                  stop listening in this session
   pnpm diaflex notes [--all|--status <s>] list the queue (queued, sent, working, done)
   pnpm diaflex note <id>                 one note in full
+  pnpm diaflex note <id> --source        full source of the block(s) the note touches
   pnpm diaflex done <id...> [--page <title>] [--page-id <id>] [--block <id>] [--tab <t>] [--summary <text>]
   pnpm diaflex requeue <id...>           put notes back in the queue for later
   pnpm diaflex send <id...> [--mode each|overview|concise]`);

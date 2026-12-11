@@ -1,14 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { overlayHost } from '../notes/overlayHost';
-import { anchorForRegion, cropAndBurn, readTextSelection, type CaptureMark, type Rect } from '../notes/captureContext';
+import {
+  anchorForRegion,
+  cropAndBurn,
+  readTextSelection,
+  renderFullImage,
+  type CaptureMark,
+  type Rect,
+} from '../notes/captureContext';
 import { createNote, OPEN_CAPTURE_EVENT, TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
 import type { NoteIntent } from '../notes/notesTypes';
 import { isAnyListenerAlive, refreshNotes, useNotesSnapshot } from '../notes/useNotes';
 import { useWorkspace } from '../store/workspaceStore';
 import { captureShellCanvas, prewarmScreenshot } from '../utils/viewportScreenshot';
-import { AskPopup, type CaptureDraft } from './AskPopup';
-import { CaptureOverlay } from './CaptureOverlay';
+import { AskPopup, type CaptureDraft, type DraftImages, type DraftPart } from './AskPopup';
+import { CaptureOverlay, type CapturePick } from './CaptureOverlay';
 import { NotesPanel } from './NotesPanel';
 
 interface Toast {
@@ -107,29 +114,67 @@ export const NotesLayer: React.FC = () => {
     setPhase({ kind: 'region', busy: false });
   }, []);
 
-  const confirmRegion = useCallback(
-    (region: Rect, marks: CaptureMark[]) => {
+  const confirmPicks = useCallback(
+    (picks: CapturePick[], marks: CaptureMark[]) => {
       const c = wsRef.current;
-      const anchor = anchorForRegion(
-        { state: c.state, activeSketchTabs: c.activeSketchTabs, lightbox: c.lightboxTarget },
-        region
-      );
+      const ctx = { state: c.state, activeSketchTabs: c.activeSketchTabs, lightbox: c.lightboxTarget };
+      const parts: DraftPart[] = picks.map((p, i) => ({
+        n: i + 1,
+        rect: p.rect,
+        text: p.text,
+        pickedId: p.pickedId,
+        label: p.label,
+        anchor: anchorForRegion(ctx, p.rect),
+      }));
       const shot = shotRef.current ?? captureShellCanvas();
       shotRef.current = null;
-      const imagePending = shot
-        .then(({ canvas, shellRect }) => cropAndBurn(canvas, shellRect, region, marks))
+      const pending: Promise<DraftImages> = shot
+        .then(async ({ canvas, shellRect }) => {
+          const images = await Promise.all(parts.map((p) => cropAndBurn(canvas, shellRect, p.rect, marks)));
+          let full: string | undefined;
+          try {
+            full = renderFullImage(canvas, shellRect, parts, marks);
+          } catch {
+            full = undefined;
+          }
+          return { images, full };
+        })
         .catch((err: unknown) => {
           console.warn('[diaflex] capture failed', err);
           pushToast('Screenshot failed; the note keeps the location only');
-          return undefined;
+          return { images: parts.map(() => undefined), full: undefined };
         });
-      const draft: CaptureDraft = { kind: 'region', rect: region, imagePending, anchor, marked: marks.length > 0 };
-      // Open the ask box right away; the thumbnail fills in when the crop is ready
+      const xs = parts.map((p) => p.rect.x);
+      const ys = parts.map((p) => p.rect.y);
+      const x = Math.min(...xs);
+      const y = Math.min(...ys);
+      const union = {
+        x,
+        y,
+        width: Math.max(...parts.map((p) => p.rect.x + p.rect.width)) - x,
+        height: Math.max(...parts.map((p) => p.rect.y + p.rect.height)) - y,
+      };
+      const draft: CaptureDraft = {
+        kind: 'region',
+        rect: union,
+        parts,
+        pending,
+        anchor: parts[0]?.anchor ?? null,
+        marked: marks.length > 0,
+      };
+      // Open the ask box right away; thumbnails fill in when the crops are ready
       setPhase({ kind: 'ask', draft });
-      void imagePending.then((imageDataURL) => {
+      void pending.then(({ images, full }) => {
         setPhase((p) =>
-          p.kind === 'ask' && p.draft.imagePending === imagePending
-            ? { kind: 'ask', draft: { ...p.draft, imageDataURL } }
+          p.kind === 'ask' && p.draft.pending === pending
+            ? {
+                kind: 'ask',
+                draft: {
+                  ...p.draft,
+                  fullImageDataURL: full,
+                  parts: p.draft.parts?.map((part, i) => ({ ...part, imageDataURL: images[i] })),
+                },
+              }
             : p
         );
       });
@@ -139,22 +184,46 @@ export const NotesLayer: React.FC = () => {
 
   const submitNote = useCallback(
     async (draft: CaptureDraft, question: string, intent: NoteIntent, status: 'queued' | 'sent') => {
-      const imageDataURL = draft.imageDataURL ?? (draft.imagePending ? await draft.imagePending : undefined);
+      const round = (r: Rect) => ({
+        x: Math.round(r.x),
+        y: Math.round(r.y),
+        width: Math.round(r.width),
+        height: Math.round(r.height),
+      });
+      let parts = draft.parts ?? [];
+      let full = draft.fullImageDataURL;
+      if (draft.pending && parts.some((p) => !p.imageDataURL)) {
+        const got = await draft.pending;
+        parts = parts.map((p, i) => ({ ...p, imageDataURL: got.images[i] }));
+        full = got.full;
+      }
+      const single = parts.length === 1 ? parts[0] : undefined;
+      const text = draft.kind === 'text' ? draft.text : single?.text;
       const note = await createNote({
         question,
         intent,
         status,
         anchor: draft.anchor,
-        imageDataURL,
+        imageDataURL: single?.imageDataURL,
+        ...(parts.length > 1
+          ? {
+              parts: parts.map((p) => ({
+                n: p.n,
+                rect: round(p.rect),
+                ...(p.text ? { text: p.text } : {}),
+                ...(p.pickedId ? { pickedId: p.pickedId } : {}),
+                ...(p.label ? { label: p.label } : {}),
+                anchor: p.anchor ?? null,
+                imageDataURL: p.imageDataURL,
+              })),
+            }
+          : {}),
+        ...(full ? { fullImageDataURL: full } : {}),
         capture: {
           kind: draft.kind,
-          ...(draft.text ? { text: draft.text } : {}),
-          rect: {
-            x: Math.round(draft.rect.x),
-            y: Math.round(draft.rect.y),
-            width: Math.round(draft.rect.width),
-            height: Math.round(draft.rect.height),
-          },
+          ...(text ? { text } : {}),
+          ...(single?.pickedId ? { pickedId: single.pickedId } : {}),
+          rect: round(draft.rect),
           viewport: { width: window.innerWidth, height: window.innerHeight },
           ...(draft.marked ? { marked: true } : {}),
         },
@@ -162,7 +231,7 @@ export const NotesLayer: React.FC = () => {
       if (!note) return false;
       setPhase({ kind: 'idle' });
       window.getSelection()?.removeAllRanges();
-      pushToast(status === 'sent' ? 'Sent to AI' : 'Saved to queue');
+      pushToast(status === 'sent' ? 'Sent to AI' : 'Queued');
       void refreshNotes();
       return true;
     },
@@ -237,7 +306,8 @@ export const NotesLayer: React.FC = () => {
       {phase.kind === 'region' && (
         <CaptureOverlay
           busy={phase.busy}
-          onConfirm={(r, m) => confirmRegion(r, m)}
+          pickInput={{ state: ws.state }}
+          onConfirm={(picks, m) => confirmPicks(picks, m)}
           onCancel={() => {
             shotRef.current = null;
             setPhase({ kind: 'idle' });

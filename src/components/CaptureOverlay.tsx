@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { overlayHost } from '../notes/overlayHost';
 import { ArrowUpRight, Loader2, MousePointer2, PenLine, Square, X } from 'lucide-react';
+import { pickAt, type PickInput, type PickTarget } from '../notes/pickTargets';
 import {
   MARK_COLORS,
   marksBounds,
@@ -14,15 +15,24 @@ import {
 
 type Tool = 'select' | MarkTool;
 
+/** One piece the user picked (clicked element or dragged area), in window CSS pixels */
+export interface CapturePick {
+  rect: Rect;
+  text?: string;
+  pickedId?: string;
+  label: string;
+}
+
 interface CaptureOverlayProps {
   /** Busy while the parent renders the screenshot */
   busy: boolean;
-  onConfirm: (region: Rect, marks: CaptureMark[]) => void;
+  pickInput: PickInput;
+  onConfirm: (picks: CapturePick[], marks: CaptureMark[]) => void;
   onCancel: () => void;
 }
 
 const TOOLS: Array<{ id: Tool; key: string; label: string; icon: React.ReactNode }> = [
-  { id: 'select', key: 'V', label: 'Select area (V)', icon: <MousePointer2 size={14} /> },
+  { id: 'select', key: 'V', label: 'Pick (V): click pieces or drag areas', icon: <MousePointer2 size={14} /> },
   { id: 'pen', key: 'P', label: 'Pen (P)', icon: <PenLine size={14} /> },
   { id: 'arrow', key: 'A', label: 'Arrow (A)', icon: <ArrowUpRight size={14} /> },
   { id: 'box', key: 'B', label: 'Box (B)', icon: <Square size={14} /> },
@@ -37,36 +47,20 @@ function normRect(a: MarkPoint, b: MarkPoint): Rect {
   };
 }
 
-/** Leaf block (or pane) under a point, ignoring the overlay itself */
-function blockRectAt(x: number, y: number): Rect | null {
-  const els = document.elementsFromPoint(x, y);
-  for (const el of els) {
-    if (el.closest('.capture-overlay')) continue;
-    if (!el.closest('.app-shell')) continue;
-    const target =
-      el.closest<HTMLElement>('[data-pdf-page]') ??
-      el.closest<HTMLElement>('[data-block-id]:not([data-block-type="columns"])') ??
-      el.closest<HTMLElement>('[data-pane-id]');
-    if (!target) continue;
-    let r = target.getBoundingClientRect();
-    // Clip to the pane's visible area so a tall block does not grab offscreen space
-    const pane = target.closest<HTMLElement>('[data-pane-id]');
-    const pr = pane?.getBoundingClientRect();
-    if (pr && pane !== target) {
-      const left = Math.max(r.left, pr.left);
-      const top = Math.max(r.top, pr.top);
-      const right = Math.min(r.right, pr.right);
-      const bottom = Math.min(r.bottom, pr.bottom);
-      r = new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top));
-    }
-    if (r.width < 4 || r.height < 4) continue;
-    return { x: r.left, y: r.top, width: r.width, height: r.height };
-  }
-  return null;
+function sameRect(a: Rect, b: Rect, tol = 8): boolean {
+  return (
+    Math.abs(a.x - b.x) <= tol &&
+    Math.abs(a.y - b.y) <= tol &&
+    Math.abs(a.width - b.width) <= tol * 2 &&
+    Math.abs(a.height - b.height) <= tol * 2
+  );
 }
 
-function activePaneRect(): Rect | null {
+/** What to capture when nothing was picked: the popped-out canvas, else the active pane */
+function defaultRect(): Rect | null {
   const el =
+    document.querySelector<HTMLElement>('dialog.diagram-lightbox[open] .diagram-canvas-host') ??
+    document.querySelector<HTMLElement>('dialog.diagram-lightbox[open]') ??
     document.querySelector<HTMLElement>('.app-shell .pane-shell.is-active') ??
     document.querySelector<HTMLElement>('.app-shell [data-pane-id]');
   if (!el) return null;
@@ -97,25 +91,49 @@ function markPath(m: CaptureMark): React.ReactNode {
   );
 }
 
-export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, onConfirm, onCancel }) => {
+export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, pickInput, onConfirm, onCancel }) => {
   const [tool, setTool] = useState<Tool>('select');
   const [color, setColor] = useState<string>(MARK_COLORS[0]);
-  const [region, setRegion] = useState<Rect | null>(null);
+  const [picks, setPicks] = useState<CapturePick[]>([]);
   const [marks, setMarks] = useState<CaptureMark[]>([]);
+  /** Order of additions, so Cmd+Z undoes the latest pick or mark */
+  const [history, setHistory] = useState<Array<'pick' | 'mark'>>([]);
   const [draft, setDraft] = useState<CaptureMark | { kind: 'select'; from: MarkPoint; to: MarkPoint } | null>(null);
-  const [hoverRect, setHoverRect] = useState<Rect | null>(null);
+  const [hover, setHover] = useState<PickTarget | null>(null);
   const draftRef = useRef(draft);
   draftRef.current = draft;
+  const pickInputRef = useRef(pickInput);
+  pickInputRef.current = pickInput;
 
   const confirm = useCallback(() => {
     if (busy) return;
+    if (picks.length > 0) {
+      onConfirm(picks, marks);
+      return;
+    }
     const fromMarks = marksBounds(marks);
-    const r =
-      region ??
-      (fromMarks ? padRect(fromMarks, 40) : null) ??
-      activePaneRect() ?? { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
-    onConfirm(r, marks);
-  }, [busy, marks, onConfirm, region]);
+    const r = (fromMarks ? padRect(fromMarks, 40) : null) ??
+      defaultRect() ?? { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+    onConfirm([{ rect: r, label: fromMarks ? 'marked area' : 'view' }], marks);
+  }, [busy, marks, onConfirm, picks]);
+
+  const undo = useCallback(() => {
+    const last = history[history.length - 1];
+    if (!last) return;
+    setHistory((h) => h.slice(0, -1));
+    if (last === 'pick') setPicks((p) => p.slice(0, -1));
+    else setMarks((m) => m.slice(0, -1));
+  }, [history]);
+
+  const removePick = (i: number) => {
+    setPicks((p) => p.filter((_, j) => j !== i));
+    setHistory((h) => {
+      // Drop the matching 'pick' entry (the i-th one) from the history
+      let seen = -1;
+      const idx = h.findIndex((x) => x === 'pick' && ++seen === i);
+      return idx < 0 ? h : [...h.slice(0, idx), ...h.slice(idx + 1)];
+    });
+  };
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -134,8 +152,7 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, onConfirm,
       }
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
-        if (marks.length > 0) setMarks((m) => m.slice(0, -1));
-        else setRegion(null);
+        undo();
         return;
       }
       if (mod || e.altKey) return;
@@ -154,13 +171,13 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, onConfirm,
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [busy, confirm, marks.length, onCancel]);
+  }, [busy, confirm, onCancel, undo]);
 
   const pointFrom = (e: React.PointerEvent): MarkPoint => [e.clientX, e.clientY];
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (busy || e.button !== 0) return;
-    if ((e.target as HTMLElement).closest('.capture-toolbar')) return;
+    if ((e.target as HTMLElement).closest('.capture-toolbar, .capture-badge')) return;
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     const p = pointFrom(e);
@@ -173,7 +190,7 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, onConfirm,
     const d = draftRef.current;
     const p = pointFrom(e);
     if (!d) {
-      if (tool === 'select' && !region) setHoverRect(blockRectAt(p[0], p[1]));
+      if (tool === 'select') setHover(pickAt(pickInputRef.current, p[0], p[1]));
       return;
     }
     if (d.kind === 'pen') {
@@ -185,6 +202,11 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, onConfirm,
     }
   };
 
+  const addPick = (pick: CapturePick) => {
+    setPicks((all) => [...all, pick]);
+    setHistory((h) => [...h, 'pick']);
+  };
+
   const onPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = draftRef.current;
     if (!d) return;
@@ -193,28 +215,36 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, onConfirm,
     if (d.kind === 'select') {
       const r = normRect(d.from, p);
       if (r.width < 6 && r.height < 6) {
-        // A click grabs the block (or PDF page / pane) under the pointer
-        const hit = blockRectAt(p[0], p[1]);
-        setRegion(hit);
-        setHoverRect(null);
+        const hit = pickAt(pickInputRef.current, p[0], p[1]);
+        if (!hit) return;
+        const rect = padRect(hit.rect, 6);
+        // Clicking something already picked removes it
+        const existing = picks.findIndex(
+          (x) => (hit.pickedId && x.pickedId === hit.pickedId) || sameRect(x.rect, rect)
+        );
+        if (existing >= 0) removePick(existing);
+        else addPick({ rect, text: hit.text, pickedId: hit.pickedId, label: hit.label });
       } else {
-        setRegion(r);
-        setHoverRect(null);
+        addPick({ rect: r, label: 'area' });
       }
       return;
     }
     if (d.kind === 'pen') {
       setMarks((m) => [...m, d]);
+      setHistory((h) => [...h, 'mark']);
       return;
     }
-    const to = p;
-    if (Math.hypot(to[0] - d.from[0], to[1] - d.from[1]) < 4) return;
-    setMarks((m) => [...m, { ...d, to }]);
+    if (Math.hypot(p[0] - d.from[0], p[1] - d.from[1]) < 4) return;
+    setMarks((m) => [...m, { ...d, to: p }]);
+    setHistory((h) => [...h, 'mark']);
   };
 
   const selDraft = draft && draft.kind === 'select' ? normRect(draft.from, draft.to) : null;
-  const shownRegion = selDraft ?? region;
-  const preview = !shownRegion && tool === 'select' ? hoverRect : null;
+  const dragging = Boolean(selDraft && (selDraft.width >= 6 || selDraft.height >= 6));
+  const hoverPicked =
+    hover && picks.some((x) => (hover.pickedId && x.pickedId === hover.pickedId) || sameRect(x.rect, padRect(hover.rect, 6)));
+  const preview = tool === 'select' && !draft && hover ? padRect(hover.rect, 6) : null;
+  const cutouts = [...picks.map((x) => x.rect), ...(dragging && selDraft ? [selDraft] : [])];
   const markDraft = draft && draft.kind !== 'select' ? draft : null;
   const vw = window.innerWidth;
   const vh = window.innerHeight;
@@ -225,22 +255,15 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, onConfirm,
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerLeave={() => setHoverRect(null)}
+      onPointerLeave={() => setHover(null)}
     >
       <svg className="capture-svg" width={vw} height={vh} viewBox={`0 0 ${vw} ${vh}`}>
         <defs>
           <mask id="capture-cutout">
             <rect x={0} y={0} width={vw} height={vh} fill="white" />
-            {shownRegion && (
-              <rect
-                x={shownRegion.x}
-                y={shownRegion.y}
-                width={shownRegion.width}
-                height={shownRegion.height}
-                rx={4}
-                fill="black"
-              />
-            )}
+            {cutouts.map((r, i) => (
+              <rect key={i} x={r.x} y={r.y} width={r.width} height={r.height} rx={4} fill="black" />
+            ))}
           </mask>
         </defs>
         <rect
@@ -248,12 +271,12 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, onConfirm,
           y={0}
           width={vw}
           height={vh}
-          className={shownRegion ? 'capture-dim' : 'capture-dim is-light'}
+          className={cutouts.length > 0 ? 'capture-dim' : 'capture-dim is-light'}
           mask="url(#capture-cutout)"
         />
         {preview && (
           <rect
-            className="capture-hover"
+            className={`capture-hover${hoverPicked ? ' is-picked' : ''}`}
             x={preview.x}
             y={preview.y}
             width={preview.width}
@@ -261,15 +284,11 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, onConfirm,
             rx={4}
           />
         )}
-        {shownRegion && (
-          <rect
-            className="capture-region"
-            x={shownRegion.x}
-            y={shownRegion.y}
-            width={shownRegion.width}
-            height={shownRegion.height}
-            rx={4}
-          />
+        {picks.map((x, i) => (
+          <rect key={i} className="capture-region" x={x.rect.x} y={x.rect.y} width={x.rect.width} height={x.rect.height} rx={4} />
+        ))}
+        {dragging && selDraft && (
+          <rect className="capture-region is-draft" x={selDraft.x} y={selDraft.y} width={selDraft.width} height={selDraft.height} rx={4} />
         )}
         <g className="capture-marks">
           {marks.map((m, i) => (
@@ -279,7 +298,31 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, onConfirm,
         </g>
       </svg>
 
-      <div className="capture-toolbar" onPointerDown={(e) => e.stopPropagation()}>
+      {preview && hover && (
+        <span
+          className="capture-tag"
+          style={{ left: preview.x, top: Math.max(4, preview.y - 22) }}
+        >
+          {hoverPicked ? 'Click to remove' : hover.label}
+        </span>
+      )}
+      {picks.map((x, i) => (
+        <button
+          key={i}
+          type="button"
+          className="capture-badge"
+          style={{ left: x.rect.x - 9, top: x.rect.y - 9 }}
+          title="Remove this pick"
+          aria-label={`Remove pick ${i + 1}`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onPointerUp={(e) => e.stopPropagation()}
+          onClick={() => removePick(i)}
+        >
+          {i + 1}
+        </button>
+      ))}
+
+      <div className="capture-toolbar" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
         {busy ? (
           <span className="capture-busy">
             <Loader2 size={14} className="spin" /> Capturing...
@@ -319,12 +362,12 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, onConfirm,
             </div>
             <span className="capture-hint">
               {tool === 'select'
-                ? 'Drag an area, or click a block. Then mark it up with P / A / B.'
-                : 'Draw on anything. V goes back to selecting.'}
-              <kbd>Enter</kbd> next <kbd>Esc</kbd> cancel
+                ? 'Click pieces or drag areas, as many as you like.'
+                : 'Draw on anything. V goes back to picking.'}
+              <kbd>↵</kbd> next <kbd>Esc</kbd> cancel
             </span>
             <button type="button" className="btn btn-sm btn-primary" onClick={confirm}>
-              Next
+              {picks.length > 1 ? `Next (${picks.length})` : 'Next'}
             </button>
             <button type="button" className="icon-btn" title="Cancel (Esc)" aria-label="Cancel capture" onClick={onCancel}>
               <X size={14} />

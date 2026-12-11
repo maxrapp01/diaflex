@@ -89,9 +89,9 @@ export async function sendNotes(noteIds: string[], mode: BatchMode): Promise<str
   }
 }
 
-export function noteImageUrl(note: DiaflexNote): string | null {
+export function noteImageUrl(note: DiaflexNote, part?: number): string | null {
   if (!note.capture.image) return null;
-  return `${BASE}/${encodeURIComponent(note.id)}/image?v=${note.createdAt}`;
+  return `${BASE}/${encodeURIComponent(note.id)}/image?v=${note.createdAt}${part ? `&part=${part}` : ''}`;
 }
 
 /** Fired by the bridge SSE listener whenever any note file changes on disk */

@@ -73,6 +73,8 @@ export const DiagramLightbox: React.FC = () => {
     <dialog
       ref={dialogRef}
       className="diagram-lightbox"
+      data-page-id={lightboxTarget?.pageId}
+      data-block-id={lightboxTarget?.blockId}
       aria-label={block?.title || (block?.type === 'sketch' ? 'Sketch' : 'Diagram')}
       {...({ closedby: 'any' } as Record<string, string>)}
     >

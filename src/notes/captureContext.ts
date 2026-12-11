@@ -329,3 +329,47 @@ export async function cropAndBurn(
   );
   return canvas.toDataURL('image/png');
 }
+
+/**
+ * The whole window as a small JPEG (long side at most 1600px) with every pick outlined and
+ * numbered and the marks burned in, so the AI can see where each pick sits when it needs to.
+ */
+export function renderFullImage(
+  shot: HTMLCanvasElement,
+  shellRect: DOMRect,
+  picks: Array<{ n: number; rect: Rect }>,
+  marks: CaptureMark[]
+): string {
+  const srcScale = shot.width / Math.max(1, shellRect.width);
+  const cap = Math.min(1, 1600 / Math.max(shot.width, shot.height));
+  const k = srcScale * cap;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(shot.width * cap));
+  canvas.height = Math.max(1, Math.round(shot.height * cap));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D is not available');
+  ctx.drawImage(shot, 0, 0, canvas.width, canvas.height);
+  const toLocal = ([x, y]: MarkPoint): MarkPoint => [(x - shellRect.left) * k, (y - shellRect.top) * k];
+  drawMarks(ctx, marks, toLocal, k);
+  ctx.font = `600 ${Math.max(11, Math.round(13 * k))}px system-ui, sans-serif`;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'center';
+  for (const p of picks) {
+    const [x, y] = toLocal([p.rect.x, p.rect.y]);
+    const w = p.rect.width * k;
+    const h = p.rect.height * k;
+    ctx.strokeStyle = '#ff3b45';
+    ctx.lineWidth = Math.max(1.5, 2 * k);
+    ctx.strokeRect(x, y, w, h);
+    const r = Math.max(8, 10 * k);
+    const bx = Math.max(r, x);
+    const by = Math.max(r, y);
+    ctx.fillStyle = '#ff3b45';
+    ctx.beginPath();
+    ctx.arc(bx, by, r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(String(p.n), bx, by + 0.5);
+  }
+  return canvas.toDataURL('image/jpeg', 0.8);
+}

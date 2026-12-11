@@ -31,6 +31,8 @@ interleaved block types:
 | `sketch` | Freeform Excalidraw whiteboards: spatial intuition, memory layouts, timelines, math/geometry sketches, annotated screenshots/images | Compact AI Excalidraw JSON (`elements` / `{ add, update, remove }` patches) |
 | `columns` | Side-by-side 2 or 3 column rows holding any mix of Markdown, Diagrams, and Sketches (auto-stacks in narrow split panes) | `<!-- columns: 50,50 --> ... <!-- col --> ... <!-- /columns -->` |
 
+**Before drawing a sketch,** read the `diaflex-drawing` skill (`.agents/skills/diaflex-drawing/SKILL.md`): which kind of picture fits, variety rules and the user's learned taste.
+
 **Rule of thumb:** Use a `diagram` when the topic is a directed graph of boxes and flows (especially when nodes should drill down into subpages). Use a `sketch` when freeform layout, spatial grouping, custom annotations, or pasted images explain the concept better.
 
 ---
@@ -207,20 +209,21 @@ If the user is not running `pnpm dev` (or asks for snippets in chat):
 
 ## 5. Capture notes: what the user asks from inside the app
 
-In the app the user presses **Space** (outside text fields) to capture: highlighted text goes straight to a small Ask box; with no selection they frame a region of the live window (drag a box, optionally draw pen/arrow/box marks) and then ask. Each capture is a **note** stored on disk in `.diaflex-data/notes/` (`<id>.json` + `<id>.png` with their marks burned in), so every agent (Claude Code, Codex, Antigravity, plain shells) sees the same queue, with or without the dev server. **N** opens the queue panel, where the user can send several notes at once.
+In the app the user presses **Space** (outside text fields) to capture: highlighted text goes straight to a small Ask box; with no selection they **click pieces** (a list item, paragraph, diagram node, sketch box, PDF line) or drag areas, as many as they like (numbered 1..N), optionally draw pen/arrow/box marks, and then ask. Each capture is a **note** stored on disk in `.diaflex-data/notes/` (`<id>.json` + `<id>.png` with their marks burned in), so every agent (Claude Code, Codex, Antigravity, plain shells) sees the same queue, with or without the dev server. **N** opens the queue panel, where the user can send several notes at once.
 
-- **Save to queue** (Enter): status `queued`. Do not act on these unless the user asks ("answer my notes").
-- **Send to AI** (Cmd+Enter, or sending a selection from the queue): status `sent`, waiting for an agent.
+- **Queue** (Cmd+Enter): status `queued`. Do not act on these unless the user asks ("answer my notes").
+- **Send** (Enter, double-clicking an intent chip, or "Send all" / a selection in the queue panel): status `sent`, waiting for an agent.
 
 ```bash
 pnpm diaflex inbox            # claim everything sent to AI and print it (marks it `working`)
 pnpm diaflex inbox --peek     # look without claiming
 pnpm diaflex notes [--all]    # the whole queue; `pnpm diaflex note <id>` for one note in full
+pnpm diaflex note <id> --source  # full source (Markdown, Mermaid, or the sketch tab's elements) of the block(s) the note touches
 pnpm diaflex done <id...> --page "<page title>" --block <blockId> [--tab <tab>] --summary "<one line>"
 pnpm diaflex requeue <id...>  # give a note back to the queue for later
 ```
 
-Each note gives `question` (verbatim, may be empty: then explain what was captured), `image` (absolute PNG path: **open it**, it shows exactly what they framed and circled), `text` (highlighted text), `where` (page, block id/type/title, sketch tab, PDF page, selected node or element ids, other blocks the region touched) and `intent`:
+Each note gives `question` (verbatim, may be empty: then explain what was captured), `image` (absolute PNG path: **open it**, it shows exactly what they framed and circled), `text` (highlighted or picked text), `pickedId` (clicked diagram node/edge or sketch element id), `parts` (when they picked 2+ pieces: each with `n`, `image`, `text`, `pickedId`; the question may say "1" or "3"), `where` (page, block id/type/title, sketch tab, PDF page, selected node or element ids, other blocks the region touched) and `intent`:
 
 | intent | where the answer goes |
 | --- | --- |
@@ -229,9 +232,12 @@ Each note gives `question` (verbatim, may be empty: then explain what was captur
 | `draw/redraw` | A clearer version of the same picture in a new sketch tab (e.g. "Redraw"). |
 | `draw/reframe` | Same idea from a different perspective or metaphor, in a new sketch tab. |
 | `draw/new-tab` | A follow-up drawing in a new tab of that sketch (or a new sketch block below a diagram/text). |
+| `diagram` | Answer with a Mermaid diagram. `diagram/extend` updates the captured diagram; `redraw`, `reframe` and `new-tab` add a new diagram block right after the captured block. |
 | `write/below` | `addMarkdown` with `afterBlockId` set to the captured block. |
 | `write/concise` | 2 to 5 sentences of Markdown right below the block. |
 | `write/new-page` | `createPage` as a child of the note's page, then answer there. |
+
+Context is layered, lean first: start from the picks and text; open `layers.fullScreen` (the whole window with the picks outlined and numbered) only when the surroundings matter; run `layers.source` (`pnpm diaflex note <id> --source`) when you will edit or extend that block.
 
 Batch `mode` (when the user sends several notes together): `each` = answer every note as its intent says; `overview` = ONE new top-level page that explains them all together (a section per note, `[[links]]` back to the source pages); `concise` = one short page or section with a few sentences per note, so the user can pick which to expand next (they will send those again with a bigger intent).
 

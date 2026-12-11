@@ -83,16 +83,62 @@ export function imagePath(root, id) {
   return path.join(notesPaths(root).dir, `${id}.png`);
 }
 
-/** Creates a note from the browser's CreateNoteInput. */
+function pngBuffer(dataURL) {
+  if (typeof dataURL !== 'string' || !dataURL.startsWith('data:image/png;base64,')) return null;
+  return Buffer.from(dataURL.slice('data:image/png;base64,'.length), 'base64');
+}
+
+function jpegBuffer(dataURL) {
+  if (typeof dataURL !== 'string' || !dataURL.startsWith('data:image/jpeg;base64,')) return null;
+  return Buffer.from(dataURL.slice('data:image/jpeg;base64,'.length), 'base64');
+}
+
+/** Absolute path of a stored note file name (part images, full-window image). */
+export function noteFilePath(root, name) {
+  return path.join(notesPaths(root).dir, path.basename(name));
+}
+
+/**
+ * Creates a note from the browser's CreateNoteInput. A capture with 2+ picks sends `parts`
+ * (one PNG each, stored as `<id>-<n>.png`); the full window goes to `<id>-full.jpg`.
+ */
 export function createNote(root, input) {
   const now = Date.now();
   const id = newNoteId();
   const capture = { ...(input.capture ?? { kind: 'region' }) };
   delete capture.image;
-  if (typeof input.imageDataURL === 'string' && input.imageDataURL.startsWith('data:image/png;base64,')) {
-    const buf = Buffer.from(input.imageDataURL.slice('data:image/png;base64,'.length), 'base64');
-    writeFileAtomic(imagePath(root, id), buf);
-    capture.image = `${id}.png`;
+  delete capture.parts;
+  delete capture.fullImage;
+  const parts = Array.isArray(input.parts) ? input.parts : [];
+  if (parts.length >= 2) {
+    capture.parts = parts.map((p, i) => {
+      const n = Number.isInteger(p?.n) ? p.n : i + 1;
+      const out = { n };
+      if (p?.rect) out.rect = p.rect;
+      if (typeof p?.text === 'string' && p.text) out.text = p.text;
+      if (typeof p?.pickedId === 'string' && p.pickedId) out.pickedId = p.pickedId;
+      if (typeof p?.label === 'string' && p.label) out.label = p.label;
+      if (p?.anchor) out.anchor = p.anchor;
+      const buf = pngBuffer(p?.imageDataURL);
+      if (buf) {
+        writeFileAtomic(path.join(notesPaths(root).dir, `${id}-${n}.png`), buf);
+        out.image = `${id}-${n}.png`;
+      }
+      return out;
+    });
+    const first = capture.parts.find((p) => p.image);
+    if (first) capture.image = first.image;
+  } else {
+    const buf = pngBuffer(input.imageDataURL ?? parts[0]?.imageDataURL);
+    if (buf) {
+      writeFileAtomic(imagePath(root, id), buf);
+      capture.image = `${id}.png`;
+    }
+  }
+  const full = jpegBuffer(input.fullImageDataURL);
+  if (full) {
+    writeFileAtomic(path.join(notesPaths(root).dir, `${id}-full.jpg`), full);
+    capture.fullImage = `${id}-full.jpg`;
   }
   const status = input.status === 'sent' ? 'sent' : 'queued';
   const note = {
@@ -112,7 +158,7 @@ export function createNote(root, input) {
 }
 
 function normalizeIntent(intent) {
-  const mode = intent?.mode === 'draw' || intent?.mode === 'write' ? intent.mode : 'auto';
+  const mode = ['draw', 'diagram', 'write'].includes(intent?.mode) ? intent.mode : 'auto';
   const out = { mode };
   if (mode !== 'auto' && typeof intent?.variant === 'string' && intent.variant) out.variant = intent.variant;
   return out;
@@ -151,9 +197,15 @@ export function updateNote(root, id, patch) {
 export function deleteNote(root, id) {
   if (!isSafeNoteId(id)) return;
   const { dir } = notesPaths(root);
-  for (const fp of [path.join(dir, `${id}.json`), path.join(dir, `${id}.png`)]) {
+  let names = [];
+  try {
+    names = fs.readdirSync(dir).filter((f) => f === `${id}.json` || f === `${id}.png` || f.startsWith(`${id}-`));
+  } catch {
+    // no notes dir
+  }
+  for (const f of names) {
     try {
-      fs.unlinkSync(fp);
+      fs.unlinkSync(path.join(dir, f));
     } catch {
       // already gone
     }
@@ -289,6 +341,21 @@ export function listListeners(root) {
 }
 
 /** Compact, agent-friendly view of a note (absolute image path so any agent can open it). */
+function clip(text) {
+  return text.length > 1500 ? `${text.slice(0, 1500)}...` : text;
+}
+
+/** Block ids a note touches: the primary anchor plus each part's anchor, deduped. */
+export function noteBlockIds(n) {
+  const ids = [];
+  const add = (id) => {
+    if (id && !ids.includes(id)) ids.push(id);
+  };
+  add(n.anchor?.blockId);
+  for (const p of n.capture?.parts ?? []) add(p.anchor?.blockId);
+  return ids;
+}
+
 export function describeNote(root, n) {
   const a = n.anchor ?? {};
   return {
@@ -298,7 +365,22 @@ export function describeNote(root, n) {
     capture: n.capture?.kind,
     ...(n.capture?.image ? { image: path.join(notesPaths(root).dir, n.capture.image) } : {}),
     ...(n.capture?.marked ? { marked: true } : {}),
-    ...(n.capture?.text ? { text: n.capture.text.length > 1500 ? `${n.capture.text.slice(0, 1500)}...` : n.capture.text } : {}),
+    ...(n.capture?.text ? { text: clip(n.capture.text) } : {}),
+    ...(n.capture?.pickedId ? { pickedId: n.capture.pickedId } : {}),
+    ...(n.capture?.parts?.length > 1
+      ? {
+          parts: n.capture.parts.map((p) => ({
+            n: p.n,
+            ...(p.label ? { picked: p.label } : {}),
+            ...(p.pickedId ? { pickedId: p.pickedId } : {}),
+            ...(p.text ? { text: clip(p.text) } : {}),
+            ...(p.image ? { image: path.join(notesPaths(root).dir, p.image) } : {}),
+            ...(p.anchor?.blockId && p.anchor.blockId !== a.blockId
+              ? { blockId: p.anchor.blockId, blockType: p.anchor.blockType, blockTitle: p.anchor.blockTitle }
+              : {}),
+          })),
+        }
+      : {}),
     where: {
       page: a.pageTitle,
       pageId: a.pageId,
@@ -310,6 +392,14 @@ export function describeNote(root, n) {
         ? { alsoCovers: a.hits.slice(1, 4).map((h) => `${h.blockId} (${h.blockType}, ${Math.round(h.coverage * 100)}%)`) }
         : {}),
     },
+    ...(n.capture?.fullImage || a.pageId
+      ? {
+          layers: {
+            ...(n.capture?.fullImage ? { fullScreen: path.join(notesPaths(root).dir, n.capture.fullImage) } : {}),
+            ...(a.pageId ? { source: `pnpm diaflex note ${n.id} --source` } : {}),
+          },
+        }
+      : {}),
     status: n.status,
     createdAt: new Date(n.createdAt).toISOString(),
     ...(n.answer ? { answer: n.answer } : {}),

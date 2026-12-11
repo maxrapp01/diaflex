@@ -1329,6 +1329,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
             return (
               <g
                 key={edge.id}
+                data-edge-id={edge.id}
                 onPointerDown={(e) => {
                   if (!editable) return;
                   e.stopPropagation();
@@ -1422,6 +1423,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
             return (
               <g
                 key={node.id}
+                data-node-id={node.id}
                 transform={`translate(${node.x}, ${node.y})`}
                 onPointerEnter={() => {
                   setHoveredNodeId(node.id);
@@ -1717,6 +1719,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                   }}
                 >
                   <span
+                    data-edge-label-id={edge.id}
                     style={{
                       padding: wrapMaxW ? '2px 6px' : '1px 6px',
                       borderRadius: wrapMaxW ? 8 : 999,

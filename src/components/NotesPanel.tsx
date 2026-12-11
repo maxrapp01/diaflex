@@ -24,10 +24,10 @@ interface NotesPanelProps {
 
 function intentLabel(intent: NoteIntent): string {
   if (intent.mode === 'auto') return 'Auto';
-  const base = intent.mode === 'draw' ? 'Draw' : 'Write';
+  const base = intent.mode === 'draw' ? 'Draw' : intent.mode === 'diagram' ? 'Diagram' : 'Write';
   if (!intent.variant) return base;
   const v =
-    intent.mode === 'draw'
+    intent.mode !== 'write'
       ? DRAW_VARIANT_LABELS[intent.variant as DrawVariant]
       : WRITE_VARIANT_LABELS[intent.variant as WriteVariant];
   return v ? `${base}: ${v}` : base;
@@ -84,7 +84,16 @@ const NoteRow: React.FC<{
       )}
       <div className="note-body">
         <div className="note-media">
-          {img ? (
+          {note.capture.parts && note.capture.parts.length > 1 ? (
+            <div className="note-parts">
+              {note.capture.parts.map((p) => (
+                <figure key={p.n} className="ask-shot" title={p.text ?? p.label}>
+                  {p.image ? <img src={noteImageUrl(note, p.n) ?? ''} alt={`Pick ${p.n}`} loading="lazy" /> : null}
+                  <span className="ask-shot-n">{p.n}</span>
+                </figure>
+              ))}
+            </div>
+          ) : img ? (
             <img src={img} alt="" loading="lazy" />
           ) : note.capture.text ? (
             <blockquote>{note.capture.text}</blockquote>
@@ -274,6 +283,16 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
   const ids = openNotes.filter((n) => selected.has(n.id)).map((n) => n.id);
   const allSelected = openNotes.length > 0 && ids.length === openNotes.length;
 
+  const queuedIds = openNotes.filter((n) => n.status === 'queued').map((n) => n.id);
+
+  const sendAll = async () => {
+    if (queuedIds.length === 0) return;
+    const batch = await sendNotes(queuedIds, 'each');
+    onToast(batch ? `Sent ${queuedIds.length} note${queuedIds.length > 1 ? 's' : ''} to AI` : 'Could not send');
+    setSelected(new Set());
+    void refreshNotes();
+  };
+
   const sendSelected = async (mode: BatchMode) => {
     setMenuOpen(false);
     if (ids.length === 0) return;
@@ -321,6 +340,16 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
           <span className={`listen-dot${listening ? ' is-on' : ''}`} />
           {listening ? 'AI listening' : 'No AI listening'}
         </span>
+        {queuedIds.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-sm btn-primary"
+            title="Send every queued note to AI, each answered in place"
+            onClick={() => void sendAll()}
+          >
+            <Send size={12} /> Send all ({queuedIds.length})
+          </button>
+        )}
         <button type="button" className="icon-btn" aria-label="Close notes" title="Close (N)" onClick={onClose}>
           <X size={14} />
         </button>
