@@ -3579,3 +3579,70 @@ kbd {
   scrollbar-width: none;
   min-width: 0;
 }
+
+/* AI link pill: which tab agents follow, and live activity */
+.ai-link-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+  transition: border-color 0.2s, background 0.2s, color 0.2s;
+}
+
+.ai-link-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex: none;
+}
+
+.ai-link-pill.is-here {
+  color: var(--text-primary);
+}
+
+.ai-link-pill.is-here .ai-link-dot {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2);
+}
+
+.ai-link-pill.is-other {
+  opacity: 0.75;
+}
+
+.ai-link-pill.is-other .ai-link-dot {
+  background: transparent;
+  border: 1.5px solid var(--text-muted);
+}
+
+.ai-link-pill.is-offline {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.ai-link-pill.is-offline .ai-link-dot {
+  background: var(--danger);
+}
+
+.ai-link-pill.is-active {
+  border-color: #22c55e;
+  background: rgba(34, 197, 94, 0.1);
+}
+
+.ai-link-pill.is-active .ai-link-dot {
+  background: #22c55e;
+  animation: ai-link-pulse 0.7s ease-in-out infinite alternate;
+}
+
+@keyframes ai-link-pulse {
+  from { box-shadow: 0 0 0 0 rgba(34, 197, 94, 0.45); }
+  to { box-shadow: 0 0 0 5px rgba(34, 197, 94, 0); }
+}

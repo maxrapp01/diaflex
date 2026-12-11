@@ -1041,6 +1041,20 @@ export function useDiaflexLiveBridge(): void {
       window.addEventListener('pointerdown', reportActive, true);
       window.addEventListener('keydown', reportActive, true);
       document.addEventListener('visibilitychange', reportActive);
+      // Tells the toolbar whether agents follow this tab ('here'), another tab ('other') or nothing ('offline')
+      const setLink = (status: 'here' | 'other' | 'offline') => {
+        (window as Window & { __diaflexAiLink?: string }).__diaflexAiLink = status;
+        window.dispatchEvent(new CustomEvent('diaflex:ai-link', { detail: { status } }));
+      };
+      es.addEventListener('ai-target', (ev: MessageEvent) => {
+        try {
+          const { tab } = JSON.parse(ev.data) as { tab?: string | null };
+          setLink(tab === tabId ? 'here' : 'other');
+        } catch {
+          // ignore malformed events
+        }
+      });
+      es.onerror = () => setLink('offline');
       es.addEventListener('connected', () => {
         lastReport = 0;
         if (document.hasFocus()) reportActive();
@@ -1072,6 +1086,7 @@ export function useDiaflexLiveBridge(): void {
           };
           requestId = msg.requestId;
           const args = msg.args ?? {};
+          window.dispatchEvent(new CustomEvent('diaflex:ai-command', { detail: { action: msg.action } }));
           let result: unknown;
 
           switch (msg.action) {

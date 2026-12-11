@@ -91,6 +91,21 @@ export function diaflexAiBridgePlugin(): Plugin {
         }
         return best;
       };
+      let announcedTarget: string | null = null;
+      const announceTarget = (force = false) => {
+        const t = pickTab();
+        const id = t ? tabIds.get(t) ?? null : null;
+        if (!force && id === announcedTarget) return;
+        announcedTarget = id;
+        const frame = `event: ai-target\ndata: ${JSON.stringify({ tab: id })}\n\n`;
+        for (const client of Array.from(clients)) {
+          try {
+            client.write(frame);
+          } catch {
+            clients.delete(client);
+          }
+        }
+      };
 
       // --- Shared local disk storage (`.diaflex-data/`, gitignored) ---
       const dataDir = path.join(server.config.root, '.diaflex-data');
@@ -273,6 +288,7 @@ export function diaflexAiBridgePlugin(): Plugin {
           clients.add(res);
           const tabId = parsed.searchParams.get('tab');
           if (tabId) tabIds.set(res, tabId);
+          announceTarget(true);
 
           const heartbeat = setInterval(() => {
             try {
@@ -289,6 +305,7 @@ export function diaflexAiBridgePlugin(): Plugin {
             const closedId = tabIds.get(res);
             tabIds.delete(res);
             if (closedId) tabLastActive.delete(closedId);
+            announceTarget();
           });
           return;
         }
@@ -321,6 +338,7 @@ export function diaflexAiBridgePlugin(): Plugin {
           try {
             const body = JSON.parse(await readBody(req)) as { tab?: string };
             if (typeof body.tab === 'string' && body.tab) tabLastActive.set(body.tab, Date.now());
+            announceTarget();
             sendJson(res, 200, { ok: true });
           } catch {
             sendJson(res, 400, { ok: false, error: 'Malformed tab-active payload' });

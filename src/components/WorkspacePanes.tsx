@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { AiLinkIndicator } from './AiLinkIndicator';
 import { Eye, Inbox, Moon, PanelLeftOpen, Pencil, Redo2, ScanSearch, Search, Sun, TextSelect, Undo2 } from 'lucide-react';
 import { OPEN_CAPTURE_EVENT, TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
 import { isAnyListenerAlive, openNoteCount, useNotesSnapshot } from '../notes/useNotes';
@@ -340,6 +341,7 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
             </button>
           </div>
 
+          <AiLinkIndicator />
           <button
             type="button"
             className="btn btn-sm btn-ghost"
