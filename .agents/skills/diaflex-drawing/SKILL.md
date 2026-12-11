@@ -1,0 +1,69 @@
+---
+name: diaflex-drawing
+description: >-
+  Drawing guide for Diaflex sketches (Excalidraw): which kind of picture fits an idea, variety rules,
+  the user's learned taste, and the "draw it N ways" workflow. Use before drawing or redrawing any
+  sketch in Diaflex, and whenever the user asks to see a concept drawn several ways.
+---
+
+# Drawing in Diaflex
+
+How to draw (commands, compact Excalidraw JSON, layout hygiene) lives in the `diaflex` skill. This guide is about **what** to draw. Read **Learned preferences** below before every drawing.
+
+> Never use em-dashes (U+2014) in labels or text.
+
+## First question: what shape does this idea have?
+
+Pick the picture from the idea, not from habit. Visual first: the drawing carries the meaning and text is a short caption, never a paragraph in a box. A sketch made of rectangles holding sentences is a slide, not a drawing.
+
+## Kinds of picture (pick by fit; rotate for variety)
+
+| # | Kind | Fits when the idea is about... |
+| --- | --- | --- |
+| 1 | **Map / territory** | where things sit relative to each other (2x2, regions, axes) |
+| 2 | **Step strip** | an order of steps, a pipeline, a comic strip of a process |
+| 3 | **Cutaway / anatomy** | what is inside something, layers, parts of a machine |
+| 4 | **Metaphor scene** | an everyday physical analogy (kitchen, factory, library, post office) drawn as a scene |
+| 5 | **Before / after** | a change, an improvement, with vs without |
+| 6 | **Timeline / evolution** | how something developed or happens over time |
+| 7 | **Zoom ladder** | the same thing at 2 to 3 scales, big picture down to the detail |
+| 8 | **Small multiples / grid** | comparing several cases side by side with the same layout |
+| 9 | **Quantity picture** | sizes, costs, counts: bars, proportional areas, dot counts, real numbers |
+| 10 | **Network / ecosystem** | who talks to whom, dependencies, flows between many actors |
+| 11 | **Cycle / loop** | feedback, iteration, training loops, retries |
+| 12 | **Worked example** | one concrete instance traced through with real values |
+| 13 | **Mechanism close-up** | the one trick that makes it work, drawn big |
+| 14 | **Wildcard** | anything else that fits: a graph of a function, a physical object, a map of a board game |
+
+Mix freely: one canvas can hold a big picture plus a small zoom-in, a caption with a tiny worked example, and so on.
+
+## Variety rules (so the guide does not collapse to one style)
+
+- When drawing a concept **N ways**, each version uses a **different kind** from the table.
+- At least one version uses a kind **not used in the last 5 rounds** (see Recent rounds), and one version is a **wildcard** that tries something new.
+- At most one version may be "boxes connected by arrows". Other versions need a real picture: a scene, a shape, a quantity, a spatial layout.
+- Learned preferences say **why** something worked. Apply the reason to new kinds of picture; never copy a past layout as a template.
+
+## Draw it N ways (default N = 4)
+
+1. Make a child page of the page the concept comes from, titled `<Concept>: N ways`, with one sketch block. Each version is a **tab** titled `<n>. <Kind>: <hook>` (for example `3. Metaphor: a library`). Put one short caption under each drawing saying what to look for.
+2. Choose the N kinds with the variety rules. Ground each in the real material: check the page (and the web if needed) so numbers and names are right.
+3. Draw each tab, render it (`pnpm diaflex render ... --tab "<tab>"`), look at the PNG and fix overlaps or cramped spots before moving on.
+4. Add a row to **Recent rounds** below (date, concept, kinds tried; picks left blank).
+5. Ask the user one line: which versions work, and why. When they answer, they can run `/diaflex-learn` to save the lesson.
+
+## Learned preferences
+
+Principles distilled from the user's picks (newest first). Each says why, so it transfers. Keep at most about 15: merge and rewrite rather than append.
+
+- **Visual first, minimal text.** Pictures, vector arrows, bit rows, curves, stacked bars; equations only as small captions. A square, text-heavy sketch did much worse than a wide visual story strip. *(2026-12-05)*
+- **Layout follows the idea.** Wide strip, one big canvas with several drawings in different spots, a single focused picture or a comparison, whatever fits. No fixed square page and no always-four-equal-panels template. *(2026-12-05)*
+
+## Disliked
+
+- Square pages of text boxes ("a slide pretending to be a drawing"). *(2026-12-05)*
+
+## Recent rounds
+
+| Date | Concept | Kinds tried | Picked (and why) |
+| --- | --- | --- | --- |
