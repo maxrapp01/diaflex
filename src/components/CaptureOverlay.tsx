@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { overlayHost } from '../notes/overlayHost';
 import { ArrowUpRight, Loader2, MousePointer2, PenLine, Square, X } from 'lucide-react';
 import {
   MARK_COLORS,
@@ -332,6 +333,6 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, onConfirm,
         )}
       </div>
     </div>,
-    document.body
+    overlayHost()
   );
 };

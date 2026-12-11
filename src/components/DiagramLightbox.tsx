@@ -46,6 +46,10 @@ export const DiagramLightbox: React.FC = () => {
         return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
       };
       const onDown = (e: PointerEvent) => {
+        if ((e.target as HTMLElement | null)?.closest('.capture-overlay, .ask-popup')) {
+          pressedOutside = false;
+          return;
+        }
         pressedOutside = isOutside(e);
       };
       const onUp = (e: PointerEvent) => {

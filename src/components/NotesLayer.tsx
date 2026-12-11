@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { overlayHost } from '../notes/overlayHost';
 import { anchorForRegion, cropAndBurn, readTextSelection, type CaptureMark, type Rect } from '../notes/captureContext';
 import { createNote, OPEN_CAPTURE_EVENT, TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
 import type { NoteIntent } from '../notes/notesTypes';
@@ -27,7 +28,8 @@ function isShortcutTarget(e: KeyboardEvent): boolean {
     if (el.closest('.excalidraw')) return false;
     if (el.closest('.ask-popup, .notes-panel, .capture-overlay')) return false;
   }
-  if (document.querySelector('dialog[open], .lightbox-backdrop')) return false;
+  // The popped-out diagram/sketch is fine to capture; other modal dialogs are not
+  if (document.querySelector('dialog[open]:not(.diagram-lightbox)')) return false;
   return true;
 }
 
@@ -108,7 +110,10 @@ export const NotesLayer: React.FC = () => {
   const confirmRegion = useCallback(
     (region: Rect, marks: CaptureMark[]) => {
       const c = wsRef.current;
-      const anchor = anchorForRegion({ state: c.state, activeSketchTabs: c.activeSketchTabs }, region);
+      const anchor = anchorForRegion(
+        { state: c.state, activeSketchTabs: c.activeSketchTabs, lightbox: c.lightboxTarget },
+        region
+      );
       const shot = shotRef.current ?? captureShellCanvas();
       shotRef.current = null;
       const imagePending = shot
@@ -173,18 +178,13 @@ export const NotesLayer: React.FC = () => {
       if (!isSpace && !isN) return;
       if (phaseRef.current.kind !== 'idle') return;
       if (!isShortcutTarget(e)) return;
+      if (isN && e.shiftKey) return;
+      e.preventDefault();
       if (isN) {
-        if (e.shiftKey) return;
-        e.preventDefault();
         setPanelOpen((v) => !v);
         return;
       }
-      // Space+drag pans an armed diagram canvas; leave Space alone there
-      const c = wsRef.current;
       const el = e.target as HTMLElement | null;
-      if (c.armedCanvasId) return;
-      if (el?.closest('[data-zoom-canvas-id]')) return;
-      e.preventDefault();
       if (el && el.tagName === 'BUTTON') el.blur();
       startCapture();
     };
@@ -279,7 +279,7 @@ export const NotesLayer: React.FC = () => {
               </div>
             ))}
           </div>,
-          document.body
+          overlayHost()
         )}
     </>
   );

@@ -82,7 +82,10 @@ export async function captureLiveViewportPng(
  * of the whole window). Returns the canvas plus the shell's on-screen rect for cropping.
  */
 export async function captureShellCanvas(): Promise<{ canvas: HTMLCanvasElement; shellRect: DOMRect }> {
-  const targetEl = document.querySelector<HTMLElement>('.app-shell') ?? document.body;
+  const targetEl =
+    document.querySelector<HTMLElement>('dialog.diagram-lightbox[open]') ??
+    document.querySelector<HTMLElement>('.app-shell') ??
+    document.body;
   const shellRect = targetEl.getBoundingClientRect();
   const width = Math.max(1, Math.round(shellRect.width || window.innerWidth));
   const height = Math.max(1, Math.round(shellRect.height || window.innerHeight));
@@ -93,7 +96,14 @@ export async function captureShellCanvas(): Promise<{ canvas: HTMLCanvasElement;
     height,
     scale,
     backgroundColor: getComputedStyle(document.body).backgroundColor || '#ffffff',
-    filter: (node) => !(node instanceof HTMLElement && node.classList.contains('pdf-drop-overlay')),
+    filter: (node) =>
+      !(
+        node instanceof HTMLElement &&
+        (node.classList.contains('pdf-drop-overlay') ||
+          node.classList.contains('capture-overlay') ||
+          node.classList.contains('ask-popup') ||
+          node.classList.contains('note-toasts'))
+      ),
   });
   return { canvas, shellRect };
 }

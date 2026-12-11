@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { overlayHost } from '../notes/overlayHost';
 import { Inbox, Send, X } from 'lucide-react';
 import type { Rect } from '../notes/captureContext';
 import {
@@ -226,6 +227,6 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, listening, onSubmit, 
         </div>
       </div>
     </>,
-    document.body
+    overlayHost()
   );
 };

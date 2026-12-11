@@ -30,6 +30,8 @@ export const MARK_COLORS = ['#ff3b45', '#ffb020', '#20b8ff'] as const;
 interface ContextInput {
   state: WorkspaceState;
   activeSketchTabs: Record<string, string>;
+  /** Popped-out diagram/sketch, when one is open */
+  lightbox?: { pageId: string; blockId: string; paneId?: string } | null;
 }
 
 function blockTitle(block: PageBlock): string | undefined {
@@ -135,6 +137,21 @@ export function readTextSelection(input: ContextInput): { text: string; rect: Re
 /** Which panes / pages / blocks the region covers, the largest overlap first */
 export function anchorForRegion(input: ContextInput, region: Rect): NoteAnchor | null {
   const area = Math.max(1, region.width * region.height);
+
+  // Inside the popped-out diagram/sketch: that block is what the capture is about
+  const dlg = document.querySelector<HTMLDialogElement>('dialog.diagram-lightbox[open]');
+  if (input.lightbox && dlg && intersect(region, dlg.getBoundingClientRect()) > 0) {
+    const page = input.state.pages[input.lightbox.pageId];
+    if (page) {
+      const described = describeBlock(input, page, input.lightbox.blockId);
+      return {
+        ...(input.lightbox.paneId ? { paneId: input.lightbox.paneId } : {}),
+        pageId: page.id,
+        pageTitle: page.title,
+        ...described,
+      };
+    }
+  }
 
   // Pane with the largest overlap decides the page
   let bestPane: { el: HTMLElement; cov: number } | null = null;

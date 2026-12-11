@@ -247,7 +247,8 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
 
   const [view, setView] = useState({ x: 16, y: 16, zoom: 1 });
   const [isPanning, setIsPanning] = useState(false);
-  const [spaceDown, setSpaceDown] = useState(false);
+  // Space is the app-wide capture key, so it no longer pans (plain drag on the background pans)
+  const spaceDown = false;
   const [hoveredNodeId, setHoveredNodeId] = useState<string | null>(null);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
@@ -442,23 +443,6 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
     });
   }, [zoomControl]);
 
-  // Spacebar pan cursor
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT'].includes((e.target as HTMLElement)?.tagName)) {
-        setSpaceDown(true);
-      }
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space') setSpaceDown(false);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
-    return () => {
-      window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
-    };
-  }, []);
 
   const wheelZoomEnabledRef = useRef(wheelZoomEnabled);
   wheelZoomEnabledRef.current = wheelZoomEnabled;
