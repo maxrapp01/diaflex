@@ -51,6 +51,7 @@ export interface DiaflexLiveApi {
   ) => { pageId: string; title: string };
   closePane: (paneId?: string) => { closedPaneId: string };
   renamePage: (ref: string, title: string) => { pageId: string; title: string };
+  movePage: (ref: string, parent: string | null) => { pageId: string; parentId: string | null };
   deletePage: (ref: string) => { deletedPageId: string };
   addMarkdown: (
     pageRef: string,
@@ -574,6 +575,14 @@ export function useDiaflexLiveBridge(): void {
         const page = findPage(c, ref);
         c.renamePage(page.id, title);
         return { pageId: page.id, title };
+      },
+
+      movePage(ref, parent) {
+        const c = ctxRef.current;
+        const page = findPage(c, ref);
+        const parentId = parent ? findPage(c, parent).id : null;
+        c.movePage(page.id, parentId);
+        return { pageId: page.id, parentId };
       },
 
       deletePage(ref) {
@@ -1116,6 +1125,12 @@ export function useDiaflexLiveBridge(): void {
               break;
             case 'renamePage':
               result = api.renamePage(String(args.ref ?? ''), String(args.title ?? ''));
+              break;
+            case 'movePage':
+              result = api.movePage(
+                String(args.ref ?? ''),
+                args.parent == null || args.parent === '' ? null : String(args.parent)
+              );
               break;
             case 'deletePage':
               result = api.deletePage(String(args.ref ?? ''));

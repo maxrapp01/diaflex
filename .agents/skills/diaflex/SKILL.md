@@ -159,6 +159,7 @@ pnpm diaflex render /tmp/tab.png --page "Topic" --block blk-... --tab Matmul
 - `openPage`: `{ "ref": "Page Title", "newPane": true, "focusedBlockId": "blk-..." }`
 - `closePane`: `{ "paneId?": "pane-..." }` (omit `paneId` to close the active pane)
 - `renamePage`: `{ "ref": "Old Title", "title": "New Title" }`
+- `movePage`: `{ "ref": "Page Title", "parent": "New Parent Title" }` (re-nests a page with its sub-pages; `"parent": null` makes it top-level)
 - `deletePage`: `{ "ref": "Page Title" }`
 - `deleteBlock`: `{ "pageRef": "Page Title", "blockId": "blk-..." }`
 - `addImageToSketch`: `{ "pageRef": "...", "blockId": "...", "dataURL": "data:image/png;base64,...", "x": 80, "y": 80, "width": 360, "height": 240 }`
