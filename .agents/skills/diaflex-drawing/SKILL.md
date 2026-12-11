@@ -50,7 +50,7 @@ Mix freely: one canvas can hold a big picture plus a small zoom-in, a caption wi
 2. Choose the N kinds with the variety rules. Ground each in the real material: check the page (and the web if needed) so numbers and names are right.
 3. Draw each tab, render it (`pnpm diaflex render ... --tab "<tab>"`), look at the PNG and fix overlaps or cramped spots before moving on.
 4. Add a row to **Recent rounds** below (date, concept, kinds tried; picks left blank).
-5. Ask the user one line: which versions work, and why. When they answer, they can type `/like ...` (for example "/like 2 and 4, because...") to save the lesson.
+5. Ask the user one line: which versions work, and why. When they answer, they can type `/good ...` or `/bad ...` (for example "/good 2 and 4, because...", "/bad 3, too wordy") to save the lesson.
 
 ## Learned preferences
 
