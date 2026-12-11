@@ -191,3 +191,44 @@ Never write verbose raw Excalidraw boilerplate (`seed`, `versionNonce`, `boundEl
 If the user is not running `pnpm dev` (or asks for snippets in chat):
 - Output standard Markdown with ` ```mermaid ` fences for flowcharts and ` ```excalidraw ` fences (using Compact AI JSON) for sketches. Pasting into any Diaflex text block turns both into live blocks when leaving the block.
 - To update an existing sketch in place without the dev bridge, give the user a compact `{ "add": [...], "update": [...], "remove": [...] }` JSON patch they can paste into the sketch's `</>` **Excalidraw Source** drawer and apply with `Cmd+Enter`.
+
+---
+
+## 5. Capture notes: what the user asks from inside the app
+
+In the app the user presses **Space** (outside text fields) to capture: highlighted text goes straight to a small Ask box; with no selection they frame a region of the live window (drag a box, optionally draw pen/arrow/box marks) and then ask. Each capture is a **note** stored on disk in `.diaflex-data/notes/` (`<id>.json` + `<id>.png` with their marks burned in), so every agent (Claude Code, Codex, Antigravity, plain shells) sees the same queue, with or without the dev server. **N** opens the queue panel, where the user can send several notes at once.
+
+- **Save to queue** (Enter): status `queued`. Do not act on these unless the user asks ("answer my notes").
+- **Send to AI** (Cmd+Enter, or sending a selection from the queue): status `sent`, waiting for an agent.
+
+```bash
+pnpm diaflex inbox            # claim everything sent to AI and print it (marks it `working`)
+pnpm diaflex inbox --peek     # look without claiming
+pnpm diaflex notes [--all]    # the whole queue; `pnpm diaflex note <id>` for one note in full
+pnpm diaflex done <id...> --page "<page title>" --block <blockId> [--tab <tab>] --summary "<one line>"
+pnpm diaflex requeue <id...>  # give a note back to the queue for later
+```
+
+Each note gives `question` (verbatim, may be empty: then explain what was captured), `image` (absolute PNG path: **open it**, it shows exactly what they framed and circled), `text` (highlighted text), `where` (page, block id/type/title, sketch tab, PDF page, selected node or element ids, other blocks the region touched) and `intent`:
+
+| intent | where the answer goes |
+| --- | --- |
+| `auto` | Your call: pick the form (sketch, diagram, prose) and place that best fits the question. Prefer in place, right where they looked. |
+| `draw/extend` | `patchSketch` the same sketch tab (or extend the same diagram), adding to what is there. |
+| `draw/redraw` | A clearer version of the same picture in a new sketch tab (e.g. "Redraw"). |
+| `draw/reframe` | Same idea from a different perspective or metaphor, in a new sketch tab. |
+| `draw/new-tab` | A follow-up drawing in a new tab of that sketch (or a new sketch block below a diagram/text). |
+| `write/below` | `addMarkdown` with `afterBlockId` set to the captured block. |
+| `write/concise` | 2 to 5 sentences of Markdown right below the block. |
+| `write/new-page` | `createPage` as a child of the note's page, then answer there. |
+
+Batch `mode` (when the user sends several notes together): `each` = answer every note as its intent says; `overview` = ONE new top-level page that explains them all together (a section per note, `[[links]]` back to the source pages); `concise` = one short page or section with a few sentences per note, so the user can pick which to expand next (they will send those again with a bigger intent).
+
+After answering a note, always run `pnpm diaflex done` with where the answer is, so the app can show "Answer ready" with a jump link. Keep the answer in Diaflex; reply in chat with one line at most.
+
+### Listening for "Send to AI" without polling
+
+`pnpm diaflex wait` blocks at zero cost (it only watches local files) until the user sends a note, then claims it, prints it and exits. Start it as a **background** command when you are working live with the user in Diaflex:
+
+- **Claude Code:** run `pnpm diaflex wait` with `run_in_background: true`. When the user hits Send the command exits and you are woken with the note. Answer it, then start `pnpm diaflex wait` in the background again. The repo's `.claude/settings.json` Stop hook enforces this: once a session has listened, it will not let the turn end while the listener is down, and a UserPromptSubmit hook mentions unclaimed sent notes on every prompt. `pnpm diaflex unlisten` opts the session out.
+- **Agents without background wake-ups** (Codex, Antigravity, others): run `pnpm diaflex inbox` at the start of each turn while working in Diaflex, and whenever the user mentions their notes or questions. It is a cheap local file read.

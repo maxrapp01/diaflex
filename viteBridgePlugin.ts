@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
+import * as notesStore from './scripts/notesStore.mjs';
 
 interface PendingRequest {
   resolve: (value: { ok: boolean; result?: unknown; error?: string }) => void;
@@ -93,6 +94,25 @@ export function diaflexAiBridgePlugin(): Plugin {
           }
         }
       };
+
+      // --- Capture notes (`.diaflex-data/notes/`): watched so CLI/agent edits refresh open tabs ---
+      const root = server.config.root;
+      const notesDir = notesStore.notesPaths(root).dir;
+      fs.mkdirSync(notesDir, { recursive: true });
+      let notesTimer: ReturnType<typeof setTimeout> | null = null;
+      const announceNotes = () => {
+        if (notesTimer) clearTimeout(notesTimer);
+        notesTimer = setTimeout(() => broadcastEvent('notes-updated', {}), 120);
+      };
+      try {
+        const watcher = fs.watch(notesDir, { recursive: true }, (_ev, file) => {
+          if (file && String(file).includes('.tmp-')) return;
+          announceNotes();
+        });
+        server.httpServer?.once('close', () => watcher.close());
+      } catch {
+        // fs.watch unsupported: tabs still refresh on their own actions
+      }
 
       const dispatchToTab = (
         action: string,
@@ -596,6 +616,71 @@ export function diaflexAiBridgePlugin(): Plugin {
                 error: err instanceof Error ? err.message : 'Failed to delete PDF file',
               });
             }
+            return;
+          }
+        }
+
+        // 9. Capture notes queue
+        if (pathname === '/__diaflex/notes' || pathname.startsWith('/__diaflex/notes/')) {
+          try {
+            const rest = pathname.slice('/__diaflex/notes'.length).replace(/^\//, '');
+            if (rest === '' && req.method === 'GET') {
+              sendJson(res, 200, {
+                ok: true,
+                notes: notesStore.listNotes(root),
+                listeners: notesStore.listListeners(root),
+              });
+              return;
+            }
+            if (rest === '' && req.method === 'POST') {
+              const body = JSON.parse(await readBody(req));
+              const note = notesStore.createNote(root, body);
+              announceNotes();
+              sendJson(res, 200, { ok: true, note });
+              return;
+            }
+            if (rest === 'send' && req.method === 'POST') {
+              const body = JSON.parse(await readBody(req)) as { noteIds?: string[]; mode?: string };
+              const request = notesStore.sendNotes(root, Array.isArray(body.noteIds) ? body.noteIds : [], body.mode);
+              announceNotes();
+              sendJson(res, 200, { ok: true, batchId: request.batchId });
+              return;
+            }
+            const imageMatch = rest.match(/^([A-Za-z0-9_-]+)\/image$/);
+            if (imageMatch && req.method === 'GET') {
+              const fp = notesStore.imagePath(root, imageMatch[1]);
+              if (!notesStore.isSafeNoteId(imageMatch[1]) || !fs.existsSync(fp)) {
+                sendJson(res, 404, { ok: false, error: 'No image for this note' });
+                return;
+              }
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'image/png');
+              res.setHeader('Cache-Control', 'no-cache');
+              res.end(fs.readFileSync(fp));
+              return;
+            }
+            if (notesStore.isSafeNoteId(rest)) {
+              if (req.method === 'GET') {
+                const note = notesStore.readNote(root, rest);
+                sendJson(res, note ? 200 : 404, note ? { ok: true, note } : { ok: false, error: 'Note not found' });
+                return;
+              }
+              if (req.method === 'PATCH') {
+                const body = JSON.parse(await readBody(req));
+                const note = notesStore.updateNote(root, rest, body);
+                announceNotes();
+                sendJson(res, 200, { ok: true, note });
+                return;
+              }
+              if (req.method === 'DELETE') {
+                notesStore.deleteNote(root, rest);
+                announceNotes();
+                sendJson(res, 200, { ok: true });
+                return;
+              }
+            }
+          } catch (err) {
+            sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Notes request failed' });
             return;
           }
         }

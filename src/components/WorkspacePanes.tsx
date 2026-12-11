@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, Moon, PanelLeftOpen, Pencil, Redo2, ScanSearch, Search, Sun, Undo2 } from 'lucide-react';
+import { Eye, Inbox, Moon, PanelLeftOpen, Pencil, Redo2, ScanSearch, Search, Sun, TextSelect, Undo2 } from 'lucide-react';
+import { OPEN_CAPTURE_EVENT, TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
+import { isAnyListenerAlive, openNoteCount, useNotesSnapshot } from '../notes/useNotes';
 import { COLOR_MAP } from '../grammar/visualGrammar';
 import { useWorkspace } from '../store/workspaceStore';
 import type { DrillLink, PaneLayoutMode } from '../types/model';
@@ -84,6 +86,9 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
     setSplitRatios,
   } = useWorkspace();
   const gridRef = useRef<HTMLDivElement | null>(null);
+  const notesSnap = useNotesSnapshot();
+  const notesOpenCount = openNoteCount(notesSnap);
+  const notesListening = isAnyListenerAlive(notesSnap);
   const [scheme, setScheme] = useState<'light' | 'dark'>(getEffectiveScheme);
 
   useEffect(() => subscribeColorScheme(() => setScheme(getEffectiveScheme())), []);
@@ -335,6 +340,28 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
             </button>
           </div>
 
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            title="Ask about an area or highlighted text (Space)"
+            aria-label="Ask about an area or highlighted text"
+            onClick={() => window.dispatchEvent(new CustomEvent(OPEN_CAPTURE_EVENT))}
+          >
+            <TextSelect size={13} />
+            <span>Ask</span>
+            <kbd>Space</kbd>
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost notes-toggle-btn"
+            title={`Notes queue (N)${notesListening ? ': AI listening' : ''}`}
+            aria-label={`Notes queue, ${notesOpenCount} open`}
+            onClick={() => window.dispatchEvent(new CustomEvent(TOGGLE_NOTES_PANEL_EVENT))}
+          >
+            <Inbox size={13} />
+            {notesOpenCount > 0 && <span className="notes-badge">{notesOpenCount}</span>}
+            {notesListening && <span className="listen-dot is-on" />}
+          </button>
           <button
             type="button"
             className="btn btn-sm btn-ghost"

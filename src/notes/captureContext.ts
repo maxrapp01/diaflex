@@ -1,0 +1,313 @@
+/**
+ * Turns what the user grabbed (a text selection or a screen region with marks) into
+ * compact, AI-friendly metadata: which pane, page, block, sketch tab, PDF page and
+ * selected ids it is about, plus a cropped PNG with the marks burned in.
+ */
+
+import { getBlockSelection, getPdfViewState } from '../bridge/liveContext';
+import type { PageBlock, PageItem, WorkspaceState } from '../types/model';
+import { findBlockById } from '../utils/pageBlocks';
+import { findSketchTab, MAIN_SKETCH_TAB_ID } from '../utils/sketchTabs';
+import type { NoteAnchor, NoteBlockHit } from './notesTypes';
+
+export interface Rect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export type MarkTool = 'pen' | 'arrow' | 'box';
+export type MarkPoint = [number, number];
+
+/** A mark drawn on the capture overlay, in window CSS pixels */
+export type CaptureMark =
+  | { kind: 'pen'; color: string; points: MarkPoint[] }
+  | { kind: 'arrow' | 'box'; color: string; from: MarkPoint; to: MarkPoint };
+
+export const MARK_COLORS = ['#ff3b45', '#ffb020', '#20b8ff'] as const;
+
+interface ContextInput {
+  state: WorkspaceState;
+  activeSketchTabs: Record<string, string>;
+}
+
+function blockTitle(block: PageBlock): string | undefined {
+  if (block.type === 'diagram' || block.type === 'sketch') return block.title || undefined;
+  if (block.type === 'markdown') {
+    const clean = (l: string) =>
+      l
+        .replace(/^#+\s*/, '')
+        .replace(/\[\[([^\]|]+)(\|[^\]]*)?\]\]/g, '$1')
+        .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/[*_`>]/g, '')
+        .trim();
+    const lines = block.content.split('\n');
+    const heading = lines.find((l) => /^#{1,6}\s+\S/.test(l));
+    const line = clean(heading ?? '') || lines.map(clean).find(Boolean);
+    if (!line) return undefined;
+    return line.length > 60 ? `${line.slice(0, 57)}...` : line;
+  }
+  return undefined;
+}
+
+function intersect(a: Rect, b: DOMRect): number {
+  const x1 = Math.max(a.x, b.left);
+  const y1 = Math.max(a.y, b.top);
+  const x2 = Math.min(a.x + a.width, b.right);
+  const y2 = Math.min(a.y + a.height, b.bottom);
+  if (x2 <= x1 || y2 <= y1) return 0;
+  return (x2 - x1) * (y2 - y1);
+}
+
+/** Fills in block-level details (title, type, sketch tab, selection) for the primary block */
+function describeBlock(
+  input: ContextInput,
+  page: PageItem,
+  blockId: string
+): Pick<NoteAnchor, 'blockId' | 'blockType' | 'blockTitle' | 'sketchTabId' | 'sketchTabTitle' | 'selectedIds'> {
+  const block = findBlockById(page.blocks, blockId);
+  if (!block) return { blockId };
+  const out: ReturnType<typeof describeBlock> = {
+    blockId,
+    blockType: block.type,
+    blockTitle: blockTitle(block),
+  };
+  if (block.type === 'sketch') {
+    const tab = findSketchTab(block, input.activeSketchTabs[block.id] ?? MAIN_SKETCH_TAB_ID);
+    if (tab) {
+      out.sketchTabId = tab.id;
+      out.sketchTabTitle = tab.title;
+    }
+  }
+  const sel = getBlockSelection(block.id);
+  if (sel && sel.ids.length > 0) out.selectedIds = sel.ids.slice(0, 40);
+  return out;
+}
+
+function pageOfElement(input: ContextInput, el: Element): { page: PageItem; paneId?: string } | null {
+  const paneEl = el.closest<HTMLElement>('[data-pane-id]');
+  const pageId = paneEl?.dataset.pageId;
+  const page = pageId ? input.state.pages[pageId] : undefined;
+  if (!page) return null;
+  return { page, paneId: paneEl?.dataset.paneId };
+}
+
+function pdfPageFor(el: Element | null, pageId: string): number | undefined {
+  const sheet = el?.closest<HTMLElement>('[data-pdf-page]');
+  const n = sheet ? parseInt(sheet.dataset.pdfPage ?? '', 10) : NaN;
+  if (Number.isFinite(n)) return n;
+  return getPdfViewState(pageId)?.currentPage;
+}
+
+/** Highlighted text in the app (outside inputs), with the block it lives in */
+export function readTextSelection(input: ContextInput): { text: string; rect: Rect; anchor: NoteAnchor | null } | null {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed || sel.rangeCount === 0) return null;
+  const text = sel.toString().trim();
+  if (!text) return null;
+  const range = sel.getRangeAt(0);
+  const node = range.commonAncestorContainer;
+  const el = node instanceof Element ? node : node.parentElement;
+  if (!el || !el.closest('.app-shell')) return null;
+  if (el.closest('input, textarea, [contenteditable="true"]')) return null;
+
+  const r = range.getBoundingClientRect();
+  const rect: Rect = { x: r.left, y: r.top, width: r.width, height: r.height };
+
+  const owner = pageOfElement(input, el);
+  let anchor: NoteAnchor | null = null;
+  if (owner) {
+    anchor = { paneId: owner.paneId, pageId: owner.page.id, pageTitle: owner.page.title };
+    if (owner.page.pdf) {
+      anchor.blockType = 'pdf';
+      anchor.pdfPage = pdfPageFor(el, owner.page.id);
+    } else {
+      const blockEl = el.closest<HTMLElement>('[data-block-id]');
+      if (blockEl?.dataset.blockId) {
+        Object.assign(anchor, describeBlock(input, owner.page, blockEl.dataset.blockId));
+      }
+    }
+  }
+  return { text: text.length > 4000 ? `${text.slice(0, 4000)}...` : text, rect, anchor };
+}
+
+/** Which panes / pages / blocks the region covers, the largest overlap first */
+export function anchorForRegion(input: ContextInput, region: Rect): NoteAnchor | null {
+  const area = Math.max(1, region.width * region.height);
+
+  // Pane with the largest overlap decides the page
+  let bestPane: { el: HTMLElement; cov: number } | null = null;
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>('.app-shell [data-pane-id]'))) {
+    const cov = intersect(region, el.getBoundingClientRect()) / area;
+    if (cov > 0 && (!bestPane || cov > bestPane.cov)) bestPane = { el, cov };
+  }
+
+  const hits: NoteBlockHit[] = [];
+  for (const el of Array.from(document.querySelectorAll<HTMLElement>('.app-shell [data-block-id]'))) {
+    const blockId = el.dataset.blockId;
+    if (!blockId) continue;
+    const cov = intersect(region, el.getBoundingClientRect()) / area;
+    if (cov <= 0.01) continue;
+    const owner = pageOfElement(input, el);
+    if (!owner) continue;
+    const block = findBlockById(owner.page.blocks, blockId);
+    if (!block || block.type === 'columns') continue;
+    if (hits.some((h) => h.blockId === blockId && h.pageId === owner.page.id)) continue;
+    hits.push({
+      pageId: owner.page.id,
+      blockId,
+      blockType: block.type,
+      title: blockTitle(block),
+      coverage: Math.round(Math.min(1, cov) * 100) / 100,
+    });
+  }
+  hits.sort((a, b) => b.coverage - a.coverage);
+
+  const primaryHit = hits[0];
+  const paneEl =
+    (primaryHit &&
+      document.querySelector<HTMLElement>(
+        `.app-shell [data-pane-id][data-page-id="${CSS.escape(primaryHit.pageId)}"]`
+      )) ||
+    bestPane?.el;
+  const owner = paneEl ? pageOfElement(input, paneEl) : null;
+  if (!owner) return null;
+
+  const anchor: NoteAnchor = {
+    paneId: owner.paneId,
+    pageId: owner.page.id,
+    pageTitle: owner.page.title,
+  };
+
+  if (owner.page.pdf) {
+    anchor.blockType = 'pdf';
+    // PDF page sheet with the largest overlap
+    let bestSheet: { n: number; cov: number } | null = null;
+    for (const sheet of Array.from(paneEl!.querySelectorAll<HTMLElement>('[data-pdf-page]'))) {
+      const cov = intersect(region, sheet.getBoundingClientRect());
+      const n = parseInt(sheet.dataset.pdfPage ?? '', 10);
+      if (cov > 0 && Number.isFinite(n) && (!bestSheet || cov > bestSheet.cov)) bestSheet = { n, cov };
+    }
+    anchor.pdfPage = bestSheet?.n ?? getPdfViewState(owner.page.id)?.currentPage;
+  } else if (primaryHit && primaryHit.pageId === owner.page.id) {
+    Object.assign(anchor, describeBlock(input, owner.page, primaryHit.blockId));
+  }
+
+  if (hits.length > 0) anchor.hits = hits.slice(0, 8);
+  return anchor;
+}
+
+/** Bounding box of every point of every mark */
+export function marksBounds(marks: CaptureMark[]): Rect | null {
+  const pts: MarkPoint[] = [];
+  for (const m of marks) {
+    if (m.kind === 'pen') pts.push(...m.points);
+    else pts.push(m.from, m.to);
+  }
+  if (pts.length === 0) return null;
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+}
+
+export function padRect(r: Rect, pad: number): Rect {
+  const x = Math.max(0, r.x - pad);
+  const y = Math.max(0, r.y - pad);
+  const right = Math.min(window.innerWidth, r.x + r.width + pad);
+  const bottom = Math.min(window.innerHeight, r.y + r.height + pad);
+  return { x, y, width: right - x, height: bottom - y };
+}
+
+/** Draws marks onto a 2D context; `toLocal` maps window CSS pixels to canvas pixels */
+export function drawMarks(
+  ctx: CanvasRenderingContext2D,
+  marks: CaptureMark[],
+  toLocal: (p: MarkPoint) => MarkPoint,
+  scale: number
+): void {
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const m of marks) {
+    ctx.strokeStyle = m.color;
+    ctx.fillStyle = m.color;
+    ctx.lineWidth = 3 * scale;
+    if (m.kind === 'pen') {
+      if (m.points.length === 0) continue;
+      ctx.beginPath();
+      const [x0, y0] = toLocal(m.points[0]);
+      ctx.moveTo(x0, y0);
+      if (m.points.length === 1) ctx.lineTo(x0 + 0.1, y0 + 0.1);
+      for (const p of m.points.slice(1)) {
+        const [x, y] = toLocal(p);
+        ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    } else if (m.kind === 'box') {
+      const [x1, y1] = toLocal(m.from);
+      const [x2, y2] = toLocal(m.to);
+      ctx.strokeRect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1));
+    } else {
+      const [x1, y1] = toLocal(m.from);
+      const [x2, y2] = toLocal(m.to);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+      const angle = Math.atan2(y2 - y1, x2 - x1);
+      const head = 14 * scale;
+      ctx.beginPath();
+      ctx.moveTo(x2, y2);
+      ctx.lineTo(x2 - head * Math.cos(angle - Math.PI / 7), y2 - head * Math.sin(angle - Math.PI / 7));
+      ctx.lineTo(x2 - head * Math.cos(angle + Math.PI / 7), y2 - head * Math.sin(angle + Math.PI / 7));
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+}
+
+function loadImage(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Could not load screenshot'));
+    img.src = src;
+  });
+}
+
+/**
+ * Crops a full-window screenshot (of `.app-shell`, whose top-left is `shellRect`) to the
+ * region and burns the marks in at the screenshot's resolution. Output is capped at
+ * ~1600px on the long side so note files stay small.
+ */
+export async function cropAndBurn(
+  screenshotDataURL: string,
+  shellRect: DOMRect,
+  region: Rect,
+  marks: CaptureMark[]
+): Promise<string> {
+  const img = await loadImage(screenshotDataURL);
+  const scale = img.naturalWidth / Math.max(1, shellRect.width);
+  const sx = (region.x - shellRect.left) * scale;
+  const sy = (region.y - shellRect.top) * scale;
+  const sw = region.width * scale;
+  const sh = region.height * scale;
+  const cap = Math.min(1, 1600 / Math.max(sw, sh));
+  const outScale = scale * cap;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(sw * cap));
+  canvas.height = Math.max(1, Math.round(sh * cap));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D is not available');
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  drawMarks(
+    ctx,
+    marks,
+    ([x, y]) => [(x - region.x) * outScale, (y - region.y) * outScale],
+    outScale
+  );
+  return canvas.toDataURL('image/png');
+}

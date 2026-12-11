@@ -1,0 +1,141 @@
+/**
+ * Capture notes: what the user grabbed (highlighted text or a screen region with marks),
+ * what they asked, and how they want AI to answer. Stored one file per note in
+ * `.diaflex-data/notes/<id>.json` (+ `<id>.png` for region captures) so the CLI,
+ * hooks and every browser tab share the same queue.
+ *
+ * Keep this file in sync with `scripts/notesStore.mjs` (the plain-Node twin used by the CLI).
+ */
+
+/** queued: saved for later. sent: waiting for AI. working: an AI session claimed it. done: answered. */
+export type NoteStatus = 'queued' | 'sent' | 'working' | 'done';
+
+/** How the user wants the answer. `auto` lets the AI pick the best form and place. */
+export type NoteIntentMode = 'auto' | 'draw' | 'write';
+
+export type DrawVariant = 'extend' | 'redraw' | 'reframe' | 'new-tab';
+export type WriteVariant = 'below' | 'concise' | 'new-page';
+
+export interface NoteIntent {
+  mode: NoteIntentMode;
+  /** Only for draw / write. Omitted means "AI decides within this mode". */
+  variant?: DrawVariant | WriteVariant;
+}
+
+/** Batch instruction when several notes are sent together from the queue. */
+export type BatchMode = 'each' | 'overview' | 'concise';
+
+export interface NoteBlockHit {
+  pageId: string;
+  blockId: string;
+  blockType: string;
+  title?: string;
+  /** Fraction (0..1) of the captured region this block covers. */
+  coverage: number;
+}
+
+export interface NoteAnchor {
+  paneId?: string;
+  pageId: string;
+  pageTitle: string;
+  /** Primary block the capture is about (largest overlap or the one holding the selected text). */
+  blockId?: string;
+  blockType?: string;
+  blockTitle?: string;
+  /** Visible sketch tab of the primary block, when it is a sketch. */
+  sketchTabId?: string;
+  sketchTabTitle?: string;
+  /** PDF page number when captured inside a PDF pane. */
+  pdfPage?: number;
+  /** Diagram node ids or sketch element ids the user had selected in the primary block. */
+  selectedIds?: string[];
+  /** Every block the region touched (largest first), across panes. */
+  hits?: NoteBlockHit[];
+}
+
+export interface NoteCapture {
+  kind: 'text' | 'region';
+  /** Highlighted text (text captures), or text found inside the region if cheap to get. */
+  text?: string;
+  /** Region in CSS pixels of the window at capture time. */
+  rect?: { x: number; y: number; width: number; height: number };
+  viewport?: { width: number; height: number };
+  /** True when the user drew pen/arrow/box marks (burned into the PNG). */
+  marked?: boolean;
+  /** Image file name inside `.diaflex-data/notes/` (region captures). */
+  image?: string;
+}
+
+export interface NoteRequest {
+  batchId: string;
+  mode: BatchMode;
+  sentAt: number;
+  /** All notes in this batch, in queue order. */
+  noteIds: string[];
+}
+
+export interface NoteAnswer {
+  pageId?: string;
+  pageTitle?: string;
+  blockId?: string;
+  sketchTabId?: string;
+  summary?: string;
+  answeredAt: number;
+}
+
+export interface DiaflexNote {
+  id: string;
+  createdAt: number;
+  updatedAt: number;
+  status: NoteStatus;
+  /** The user's own words, verbatim. May be empty (a pure "explain this"). */
+  question: string;
+  intent: NoteIntent;
+  capture: NoteCapture;
+  anchor: NoteAnchor | null;
+  request?: NoteRequest;
+  claimedBy?: string;
+  answer?: NoteAnswer;
+}
+
+export interface NoteListener {
+  sessionId: string;
+  pid: number;
+  alive: boolean;
+  startedAt: number;
+}
+
+export interface NotesSnapshot {
+  notes: DiaflexNote[];
+  listeners: NoteListener[];
+}
+
+export interface CreateNoteInput {
+  question: string;
+  intent: NoteIntent;
+  capture: Omit<NoteCapture, 'image'>;
+  anchor: NoteAnchor | null;
+  /** PNG data URL of the cropped region with marks burned in. */
+  imageDataURL?: string;
+  /** 'queued' to save for later, 'sent' to send to AI right away. */
+  status: 'queued' | 'sent';
+}
+
+export const DRAW_VARIANT_LABELS: Record<DrawVariant, string> = {
+  extend: 'Extend it',
+  redraw: 'Redraw clearer',
+  reframe: 'Different angle',
+  'new-tab': 'New tab',
+};
+
+export const WRITE_VARIANT_LABELS: Record<WriteVariant, string> = {
+  below: 'Section below',
+  concise: 'Short answer',
+  'new-page': 'New page',
+};
+
+export const BATCH_MODE_LABELS: Record<BatchMode, string> = {
+  each: 'Answer each in place',
+  overview: 'One overview page',
+  concise: 'Concise answers first',
+};

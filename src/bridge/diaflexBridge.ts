@@ -1029,6 +1029,9 @@ export function useDiaflexLiveBridge(): void {
           // ignore malformed events
         }
       });
+      es.addEventListener('notes-updated', () => {
+        window.dispatchEvent(new CustomEvent('diaflex:notes-updated'));
+      });
       es.addEventListener('command', async (ev: MessageEvent) => {
         let requestId = '';
         try {

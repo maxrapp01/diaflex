@@ -4,6 +4,7 @@ import { ColorKeyModal } from './components/ColorKeyModal';
 import { CommandPalette } from './components/CommandPalette';
 import { DiagramLightbox } from './components/DiagramLightbox';
 import { ExportModal } from './components/ExportModal';
+import { NotesLayer } from './components/NotesLayer';
 import { Sidebar } from './components/Sidebar';
 import { WorkspacePanes } from './components/WorkspacePanes';
 import { useDiaflexLiveBridge } from './bridge/diaflexBridge';
@@ -283,6 +284,8 @@ const DiaflexShell: React.FC = () => {
       />
 
       <ColorKeyModal open={colorKeyOpen} onClose={() => setColorKeyOpen(false)} />
+
+      <NotesLayer />
 
       <input
         ref={fileInputRef}

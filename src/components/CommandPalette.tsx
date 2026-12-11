@@ -11,6 +11,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { OPEN_CAPTURE_EVENT, TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
 import { useWorkspace } from '../store/workspaceStore';
 import { toggleColorScheme } from '../utils/theme';
 
@@ -142,6 +143,20 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
         sub: 'Import PDF, Markdown, Mermaid, or Excalidraw into a page',
         kind: 'action',
         run: () => onTriggerImport(),
+      },
+      {
+        id: 'act-capture',
+        label: 'Ask About an Area (Space)',
+        sub: 'Grab a region or highlighted text, then ask AI or save a note',
+        kind: 'action',
+        run: () => window.dispatchEvent(new CustomEvent(OPEN_CAPTURE_EVENT)),
+      },
+      {
+        id: 'act-notes',
+        label: 'Notes Queue (N)',
+        sub: 'See saved and sent questions, ask AI about several at once',
+        kind: 'action',
+        run: () => window.dispatchEvent(new CustomEvent(TOGGLE_NOTES_PANEL_EVENT)),
       },
       {
         id: 'act-autozoom',

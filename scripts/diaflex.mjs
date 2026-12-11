@@ -13,11 +13,18 @@
  *   pnpm diaflex markdown [pageIdOrTitle]
  *   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--theme light|dark]
  *   pnpm diaflex cmd <action> [jsonArgs]
+ *
+ * Capture notes (what the user grabbed with Space in the app; works without the dev server):
+ *   pnpm diaflex inbox                 claim + print notes the user sent to AI
+ *   pnpm diaflex wait                  block (zero cost) until the user sends a note, then print it
+ *   pnpm diaflex notes [--all]         list the queue
+ *   pnpm diaflex done <id...> [--page <ref>] [--block <id>] [--tab <t>] [--summary <text>]
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as notes from './notesStore.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BRIDGE_DIR = path.join(ROOT, '.diaflex-bridge');
@@ -125,6 +132,227 @@ function parseFlags(argv) {
   return { positional, flags };
 }
 
+
+// ---------------------------------------------------------------------------
+// Capture notes
+// ---------------------------------------------------------------------------
+
+function sessionId() {
+  return (
+    process.env.CLAUDE_CODE_SESSION_ID ||
+    process.env.CODEX_SESSION_ID ||
+    process.env.DIAFLEX_SESSION_ID ||
+    `shell-${process.ppid}`
+  );
+}
+
+const HOW_TO_ANSWER = [
+  'Answer each note in Diaflex (read .agents/skills/diaflex/SKILL.md, section "Capture notes", once per session).',
+  'Open `image` (if present) to see exactly what the user framed and marked; `where` says which page/block/tab it is.',
+  'intent: auto = you pick form and place; draw/extend = patchSketch the same tab; draw/redraw = cleaner version in a new sketch tab;',
+  'draw/reframe = same idea from another angle in a new tab; draw/new-tab = follow-up tab; write/below = markdown right after the block',
+  '(addMarkdown with afterBlockId); write/concise = 2-5 sentence markdown below the block; write/new-page = child page of the note page.',
+  'Batch mode each = answer every note as above; overview = ONE new top-level page that explains all notes together (sections per note,',
+  'linking back with [[Page]]); concise = one short page or section with a few sentences per note so the user can pick what to expand.',
+  'When a note is answered run: pnpm diaflex done <id> --page "<page>" --block <blockId> --summary "<one line>".',
+].join(' ');
+
+function printBatches(batches, { listening }) {
+  const out = {
+    ok: true,
+    batches: batches.map((b) => ({
+      batchId: b.batchId,
+      mode: b.mode,
+      notes: b.notes.map((n) => notes.describeNote(ROOT, n)),
+    })),
+    howTo: HOW_TO_ANSWER,
+    ...(listening
+      ? {
+          next: 'After answering, start listening again: run `pnpm diaflex wait` as a background command (Claude Code: run_in_background: true).',
+        }
+      : {}),
+  };
+  console.log(JSON.stringify(out, null, 2));
+}
+
+async function readHookInput() {
+  try {
+    const raw = await readStdin();
+    return raw.trim() ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+async function runNotesCommand(sub, rest) {
+  const { positional, flags } = parseFlags(rest);
+
+  if (sub === 'notes') {
+    const all = notes.listNotes(ROOT);
+    const status = typeof flags.status === 'string' ? flags.status : null;
+    const shown = all.filter((n) => (status ? n.status === status : flags.all ? true : n.status !== 'done'));
+    console.log(
+      JSON.stringify(
+        { ok: true, count: shown.length, total: all.length, notes: shown.map((n) => notes.describeNote(ROOT, n)) },
+        null,
+        2
+      )
+    );
+    return;
+  }
+
+  if (sub === 'note') {
+    const n = notes.readNote(ROOT, positional[0] ?? '');
+    if (!n) throw new Error(`Note not found: ${positional[0] ?? ''}`);
+    console.log(JSON.stringify({ ok: true, note: notes.describeNote(ROOT, n), raw: n }, null, 2));
+    return;
+  }
+
+  if (sub === 'inbox') {
+    if (flags.peek) {
+      const pending = notes.pendingBatches(ROOT);
+      printBatches(pending, { listening: false });
+      return;
+    }
+    const won = notes.claimPending(ROOT, sessionId());
+    if (won.length === 0) {
+      console.log(JSON.stringify({ ok: true, batches: [], message: 'No notes waiting for AI.' }));
+      return;
+    }
+    printBatches(won, { listening: Boolean(notes.readListener(ROOT, sessionId())) });
+    return;
+  }
+
+  if (sub === 'wait') {
+    const sid = sessionId();
+    const timeoutSec = flags.timeout ? Number(flags.timeout) : 0;
+    notes.registerListener(ROOT, sid, process.pid);
+    const stopListening = () => {
+      notes.removeListener(ROOT, sid);
+      process.exit(0);
+    };
+    process.on('SIGTERM', stopListening);
+    process.on('SIGINT', stopListening);
+    process.on('SIGHUP', stopListening);
+
+    const { dir } = notes.notesPaths(ROOT);
+    fs.mkdirSync(dir, { recursive: true });
+    const started = Date.now();
+    await new Promise((resolve) => {
+      let busy = false;
+      let watcher = null;
+      let poll = null;
+      const check = () => {
+        if (busy) return;
+        busy = true;
+        try {
+          const won = notes.claimPending(ROOT, sid);
+          if (won.length > 0) {
+            watcher?.close();
+            clearInterval(poll);
+            printBatches(won, { listening: true });
+            resolve();
+            return;
+          }
+          if (timeoutSec > 0 && Date.now() - started > timeoutSec * 1000) {
+            watcher?.close();
+            clearInterval(poll);
+            console.log(JSON.stringify({ ok: true, batches: [], message: 'Timed out, no notes sent.' }));
+            resolve();
+          }
+        } finally {
+          busy = false;
+        }
+      };
+      try {
+        watcher = fs.watch(dir, () => setTimeout(check, 80));
+      } catch {
+        watcher = null;
+      }
+      // Local file check only (no network, no tokens): a fallback in case fs events are missed.
+      poll = setInterval(check, 3000);
+      check();
+    });
+    return;
+  }
+
+  if (sub === 'unlisten') {
+    const rec = notes.readListener(ROOT, sessionId());
+    if (rec && notes.isPidAlive(rec.pid)) {
+      try {
+        process.kill(rec.pid, 'SIGTERM');
+      } catch {
+        // ignore
+      }
+    }
+    notes.removeListener(ROOT, sessionId());
+    console.log(JSON.stringify({ ok: true, message: 'Stopped listening for Diaflex notes in this session.' }));
+    return;
+  }
+
+  if (sub === 'done' || sub === 'requeue' || sub === 'send') {
+    if (positional.length === 0) throw new Error(`Usage: pnpm diaflex ${sub} <noteId...>`);
+    if (sub === 'send') {
+      const req = notes.sendNotes(ROOT, positional, typeof flags.mode === 'string' ? flags.mode : 'each');
+      console.log(JSON.stringify({ ok: true, batchId: req.batchId, noteIds: req.noteIds }, null, 2));
+      return;
+    }
+    const updated = [];
+    for (const id of positional) {
+      if (sub === 'requeue') {
+        updated.push(notes.updateNote(ROOT, id, { status: 'queued' }));
+        continue;
+      }
+      const answer = {
+        ...(flags.page ? { pageTitle: String(flags.page) } : {}),
+        ...(flags['page-id'] ? { pageId: String(flags['page-id']) } : {}),
+        ...(flags.block ? { blockId: String(flags.block) } : {}),
+        ...(flags.tab ? { sketchTabId: String(flags.tab) } : {}),
+        ...(flags.summary ? { summary: String(flags.summary) } : {}),
+      };
+      updated.push(notes.updateNote(ROOT, id, { status: 'done', answer }));
+    }
+    console.log(JSON.stringify({ ok: true, notes: updated.map((n) => ({ id: n.id, status: n.status })) }, null, 2));
+    return;
+  }
+
+  if (sub === 'hook') {
+    // Claude Code hooks (see .claude/settings.json). Never fail loudly: a hook error must not block the user.
+    const kind = positional[0];
+    const input = await readHookInput();
+    const sid = input.session_id || sessionId();
+    const pending = notes.pendingBatches(ROOT);
+    const pendingCount = pending.reduce((sum, b) => sum + b.notes.length, 0);
+
+    if (kind === 'prompt') {
+      if (pendingCount === 0) return;
+      console.log(
+        `Diaflex: the user sent ${pendingCount} capture note(s) to AI from the app that no session has claimed yet. ` +
+          'If this session is working with the user in Diaflex, run `pnpm diaflex inbox` to claim and answer them.'
+      );
+      return;
+    }
+
+    if (kind === 'stop') {
+      if (input.stop_hook_active) return;
+      const rec = notes.readListener(ROOT, sid);
+      if (!rec || notes.isPidAlive(rec.pid)) return;
+      const reason =
+        'This session listens for Diaflex notes, but the listener is not running. ' +
+        'Before ending the turn, run `pnpm diaflex wait` with run_in_background: true' +
+        (pendingCount > 0 ? ` (${pendingCount} note(s) are already waiting, it will return them at once).` : '.') +
+        ' To stop listening instead, run `pnpm diaflex unlisten`.';
+      console.log(JSON.stringify({ decision: 'block', reason }));
+      return;
+    }
+    return;
+  }
+
+  throw new Error(`Unknown notes command: ${sub}`);
+}
+
+const NOTES_COMMANDS = new Set(['notes', 'note', 'inbox', 'wait', 'unlisten', 'done', 'requeue', 'send', 'hook']);
+
 async function main() {
   const [, , rawSub, ...rest] = process.argv;
   const sub = rawSub === '--' ? rest.shift() : rawSub;
@@ -140,7 +368,22 @@ Commands:
   pnpm diaflex markdown [pageIdOrTitle]
   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--theme light|dark]
   pnpm diaflex screenshot [outPath] [--pane active|<paneId|pageTitle>] [--no-sidebar]
-  pnpm diaflex cmd <action> [jsonArgs]   (or pipe JSON args on stdin)`);
+  pnpm diaflex cmd <action> [jsonArgs]   (or pipe JSON args on stdin)
+
+Capture notes (Space in the app grabs text or a screen region; works without the dev server):
+  pnpm diaflex inbox [--peek]            claim and print notes the user sent to AI
+  pnpm diaflex wait [--timeout <sec>]    listen: block until the user sends a note (run in background)
+  pnpm diaflex unlisten                  stop listening in this session
+  pnpm diaflex notes [--all|--status <s>] list the queue (queued, sent, working, done)
+  pnpm diaflex note <id>                 one note in full
+  pnpm diaflex done <id...> [--page <title>] [--page-id <id>] [--block <id>] [--tab <t>] [--summary <text>]
+  pnpm diaflex requeue <id...>           put notes back in the queue for later
+  pnpm diaflex send <id...> [--mode each|overview|concise]`);
+    return;
+  }
+
+  if (NOTES_COMMANDS.has(sub)) {
+    await runNotesCommand(sub, rest);
     return;
   }
 
