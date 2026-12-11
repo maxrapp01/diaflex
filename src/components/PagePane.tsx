@@ -128,6 +128,8 @@ export const PagePane: React.FC<PagePaneProps> = ({
     hoveredLinkPageId,
     setHoveredLinkPageId,
   } = useWorkspace();
+  /** Pane-header slot a focused diagram/sketch renders its toolbar into (one row instead of two) */
+  const [toolbarHost, setToolbarHost] = useState<HTMLElement | null>(null);
 
   const page = state.pages[pane.pageId];
   const path = useMemo(() => (page ? getPagePath(page.id) : []), [page, getPagePath]);
@@ -233,7 +235,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
           </svg>
         </div>
       )}
-      <header className="pane-header" {...linkHoverProps}>
+      <header className={`pane-header${focusedBlock ? ' has-block' : ''}`} {...linkHoverProps}>
         <div className="pane-breadcrumbs">
           {focusedBlock ? (
             <button
@@ -307,11 +309,22 @@ export const PagePane: React.FC<PagePaneProps> = ({
               </button>
             </React.Fragment>
           ))}
-          {focusedBlock && (focusedBlock.type === 'diagram' || focusedBlock.type === 'sketch') && (
-            <>
-              <ChevronRight size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-              <span className="crumb-btn current">{focusedBlock.title}</span>
-            </>
+          {primaryParent && (
+            <button
+              type="button"
+              className="drill-origin-chip"
+              title={`${primaryParent.sourceKind === 'link' ? 'Linked from' : 'Opened from'} "${primaryParent.sourceLabel}" in ${primaryParent.parentPageTitle}${activeDrillLink ? ' (open beside)' : ''}. Click to go there (Cmd+Click: side by side)`}
+              onClick={(e) =>
+                openPage(primaryParent.parentPageId, {
+                  newPane: e.metaKey || e.ctrlKey,
+                  sourcePaneId: pane.id,
+                })
+              }
+            >
+              <span className="drill-dot" style={{ background: activeDrillLink?.color ?? primaryParent.color }} />
+              <ArrowUpLeft size={11} />
+              <span className="drill-origin-label">{primaryParent.sourceLabel}</span>
+            </button>
           )}
           {pane.sticky && (
             <span className="sticky-pill" title="Sticky pane: locked against navigation overwrites">
@@ -319,6 +332,8 @@ export const PagePane: React.FC<PagePaneProps> = ({
             </span>
           )}
         </div>
+
+        {focusedBlock && <div className="pane-header-block" ref={setToolbarHost} />}
 
         <div className="pane-header-actions">
           <button
@@ -370,34 +385,6 @@ export const PagePane: React.FC<PagePaneProps> = ({
         </div>
       </header>
 
-      {/* Parent Drill-Down Connection Bar */}
-      {primaryParent && (
-        <div className="drill-context-bar" {...linkHoverProps}>
-          <button
-            type="button"
-            className="drill-context-btn"
-            title="Go to where this was opened from (Cmd+Click to open side-by-side)"
-            onClick={(e) =>
-              openPage(primaryParent.parentPageId, {
-                newPane: e.metaKey || e.ctrlKey,
-                sourcePaneId: pane.id,
-              })
-            }
-          >
-            <span
-              className="drill-dot"
-              style={{ background: activeDrillLink?.color ?? primaryParent.color }}
-            />
-            <ArrowUpLeft size={12} />
-            <span>
-              {primaryParent.sourceKind === 'link' ? 'Linked from' : 'Inside'}{' '}
-              <strong>{primaryParent.parentPageTitle}</strong> › <code>{primaryParent.sourceLabel}</code>
-            </span>
-            {activeDrillLink && <span className="drill-live-tag">open beside</span>}
-          </button>
-        </div>
-      )}
-
       {page.pdf ? (
         <PdfPaneView page={page} paneId={pane.id} isSticky={pane.sticky} />
       ) : focusedBlock && focusedBlock.type === 'diagram' ? (
@@ -407,6 +394,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
             block={focusedBlock}
             paneId={pane.id}
             focused
+            toolbarHost={toolbarHost}
             openDrillLinkMap={openDrillLinkMap}
             onToggleFocus={() => setPaneFocusedBlock(pane.id, undefined)}
           />
@@ -418,6 +406,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
             block={focusedBlock}
             paneId={pane.id}
             focused
+            toolbarHost={toolbarHost}
             onToggleFocus={() => setPaneFocusedBlock(pane.id, undefined)}
           />
         </div>

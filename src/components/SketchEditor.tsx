@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
@@ -43,6 +44,8 @@ interface SketchEditorProps {
   block: SketchBlock;
   paneId: string;
   focused: boolean;
+  /** When focused, the toolbar renders into this element (the pane header) instead of its own row */
+  toolbarHost?: HTMLElement | null;
   inLightbox?: boolean;
   onToggleFocus: () => void;
   onOpenInNewPane?: () => void;
@@ -55,6 +58,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
   block,
   paneId,
   focused,
+  toolbarHost,
   inLightbox = false,
   onToggleFocus,
   onOpenInNewPane,
@@ -474,6 +478,9 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
     window.addEventListener('pointerup', onUp);
   };
 
+  const placeToolbar = (node: React.ReactElement) =>
+    focused && toolbarHost ? createPortal(node, toolbarHost) : node;
+
   return (
     <div
       ref={containerRef}
@@ -482,214 +489,216 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
       className={`diagram-card sketch-card${focused ? ' focused' : ''}${wheelArmed ? ' is-wheel-armed' : ''}`}
       style={{ outline: 'none' }}
     >
-      <div className="diagram-toolbar">
-        <div className={`diagram-toolbar-group${hasTabs ? ' has-sketch-tabs' : ''}`}>
-          <PenTool size={13} style={{ color: 'var(--accent)', flexShrink: 0, marginLeft: 2 }} />
-          {hasTabs ? (
-            // With tabs, the tabs replace the sketch name so they sit in the toolbar row
-            <div className="sketch-tabs" role="tablist" aria-label="Sketch tabs">
-              {tabs.map((tab, i) => {
-                const isActive = tab.id === activeTabId;
-                if (renamingTabId === tab.id) {
-                  const commit = () => {
-                    renameSketchTab(pageId, block.id, tab.id, renameDraft);
-                    setRenamingTabId(null);
-                  };
+      {placeToolbar(
+        <div className="diagram-toolbar">
+          <div className={`diagram-toolbar-group${hasTabs ? ' has-sketch-tabs' : ''}`}>
+            <PenTool size={13} style={{ color: 'var(--accent)', flexShrink: 0, marginLeft: 2 }} />
+            {hasTabs ? (
+              // With tabs, the tabs replace the sketch name so they sit in the toolbar row
+              <div className="sketch-tabs" role="tablist" aria-label="Sketch tabs">
+                {tabs.map((tab, i) => {
+                  const isActive = tab.id === activeTabId;
+                  if (renamingTabId === tab.id) {
+                    const commit = () => {
+                      renameSketchTab(pageId, block.id, tab.id, renameDraft);
+                      setRenamingTabId(null);
+                    };
+                    return (
+                      <input
+                        key={tab.id}
+                        className="sketch-tab-rename"
+                        value={renameDraft}
+                        autoFocus
+                        aria-label="Tab name"
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onBlur={commit}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') commit();
+                          if (e.key === 'Escape') setRenamingTabId(null);
+                          e.stopPropagation();
+                        }}
+                      />
+                    );
+                  }
                   return (
-                    <input
+                    <div
                       key={tab.id}
-                      className="sketch-tab-rename"
-                      value={renameDraft}
-                      autoFocus
-                      aria-label="Tab name"
-                      onChange={(e) => setRenameDraft(e.target.value)}
-                      onBlur={commit}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') commit();
-                        if (e.key === 'Escape') setRenamingTabId(null);
-                        e.stopPropagation();
-                      }}
-                    />
-                  );
-                }
-                return (
-                  <div
-                    key={tab.id}
-                    role="tab"
-                    aria-selected={isActive}
-                    tabIndex={0}
-                    className={`sketch-tab${isActive ? ' active' : ''}${tab.id === MAIN_SKETCH_TAB_ID ? ' is-main' : ''}`}
-                    title={`${tab.title} · double-click to rename${i < 9 ? ' · [ ] to switch' : ''}`}
-                    onClick={() => setActiveSketchTab(block.id, tab.id)}
-                    onDoubleClick={() => {
-                      setRenameDraft(tab.title);
-                      setRenamingTabId(tab.id);
-                    }}
-                  >
-                    <span className="sketch-tab-label">{tab.title}</span>
-                    {tab.id !== MAIN_SKETCH_TAB_ID && (
-                    <button
-                      type="button"
-                      className="sketch-tab-close"
-                      title={`Delete tab "${tab.title}" (Cmd+Z to undo)`}
-                      aria-label={`Delete tab ${tab.title}`}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        deleteSketchTab(pageId, block.id, tab.id);
+                      role="tab"
+                      aria-selected={isActive}
+                      tabIndex={0}
+                      className={`sketch-tab${isActive ? ' active' : ''}${tab.id === MAIN_SKETCH_TAB_ID ? ' is-main' : ''}`}
+                      title={`${tab.title} · double-click to rename${i < 9 ? ' · [ ] to switch' : ''}`}
+                      onClick={() => setActiveSketchTab(block.id, tab.id)}
+                      onDoubleClick={() => {
+                        setRenameDraft(tab.title);
+                        setRenamingTabId(tab.id);
                       }}
                     >
-                      <X size={11} />
-                    </button>
-                    )}
-                  </div>
-                );
-              })}
+                      <span className="sketch-tab-label">{tab.title}</span>
+                      {tab.id !== MAIN_SKETCH_TAB_ID && (
+                      <button
+                        type="button"
+                        className="sketch-tab-close"
+                        title={`Delete tab "${tab.title}" (Cmd+Z to undo)`}
+                        aria-label={`Delete tab ${tab.title}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          deleteSketchTab(pageId, block.id, tab.id);
+                        }}
+                      >
+                        <X size={11} />
+                      </button>
+                      )}
+                    </div>
+                  );
+                })}
+                <button
+                  type="button"
+                  className="sketch-tab-add"
+                  title="Add a tab: another drawing inside this sketch"
+                  aria-label="Add a sketch tab"
+                  onClick={() => addSketchTab(pageId, block.id)}
+                >
+                  <Plus size={13} />
+                </button>
+              </div>
+            ) : editMode ? (
+              <input
+                className="diagram-title-input"
+                value={block.title}
+                aria-label="Sketch title"
+                onChange={(e) => updateSketchBlockMeta(pageId, block.id, { title: e.target.value })}
+              />
+            ) : (
+              <span className="diagram-title-static" title={block.title}>
+                {block.title}
+              </span>
+            )}
+          </div>
+
+          <div className="diagram-toolbar-group">
+            {!editMode && elementCount > 0 && (
+              <>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="Zoom out"
+                  aria-label="Zoom out"
+                  onClick={() => zoomBy('out')}
+                >
+                  <ZoomOut size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="Zoom in"
+                  aria-label="Zoom in"
+                  onClick={() => zoomBy('in')}
+                >
+                  <ZoomIn size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title="Fit view (0)"
+                  aria-label="Fit view"
+                  onClick={() => {
+                    userMovedRef.current = false;
+                    fitView();
+                  }}
+                >
+                  <Scan size={14} />
+                </button>
+                <div className="toolbar-sep" />
+              </>
+            )}
+            {!hasTabs && (
               <button
                 type="button"
-                className="sketch-tab-add"
+                className="icon-btn"
                 title="Add a tab: another drawing inside this sketch"
                 aria-label="Add a sketch tab"
                 onClick={() => addSketchTab(pageId, block.id)}
               >
-                <Plus size={13} />
+                <Plus size={14} />
               </button>
-            </div>
-          ) : editMode ? (
-            <input
-              className="diagram-title-input"
-              value={block.title}
-              aria-label="Sketch title"
-              onChange={(e) => updateSketchBlockMeta(pageId, block.id, { title: e.target.value })}
-            />
-          ) : (
-            <span className="diagram-title-static" title={block.title}>
-              {block.title}
-            </span>
-          )}
+            )}
+            <button
+              type="button"
+              className={`icon-btn${showCode ? ' active' : ''}`}
+              title="Toggle AI-friendly Excalidraw JSON source (supports full JSON and { add, update, remove } patches)"
+              aria-label="Toggle Excalidraw JSON source"
+              onClick={() => setShowCode((c) => !c)}
+            >
+              <Code2 size={14} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              disabled={elementCount === 0}
+              title="Download editable .excalidraw.svg"
+              aria-label="Download editable .excalidraw.svg"
+              onClick={handleDownloadSvg}
+            >
+              <Download size={14} />
+            </button>
+            {!inLightbox && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Popout full-screen sketch editor (E)"
+                aria-label="Popout full-screen sketch editor"
+                onClick={() => openLightbox({ pageId, blockId: block.id, paneId })}
+              >
+                <Expand size={14} />
+              </button>
+            )}
+            {onOpenInNewPane && !inLightbox && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Open sketch in new pane"
+                aria-label="Open sketch in new pane"
+                onClick={onOpenInNewPane}
+              >
+                <Columns2 size={14} />
+              </button>
+            )}
+            {!inLightbox && (
+              <button
+                type="button"
+                className="icon-btn"
+                title={focused ? 'Exit focus mode' : 'Focus sketch in pane'}
+                aria-label={focused ? 'Exit focus mode' : 'Focus sketch in pane'}
+                onClick={onToggleFocus}
+              >
+                {focused ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              </button>
+            )}
+            <div className="toolbar-sep" />
+            <button
+              type="button"
+              className={`icon-btn${editMode ? ' active' : ''}`}
+              title={editMode ? 'Exit Edit mode (Cmd+E)' : 'Enable Edit mode (Cmd+E)'}
+              onClick={toggleEditMode}
+            >
+              {editMode ? <Check size={13} /> : <Pencil size={13} />}
+              <span style={{ fontSize: 11.5 }}>{editMode ? 'Done' : 'Edit'}</span>
+            </button>
+            {onCloseLightbox && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Close (Esc or click outside)"
+                aria-label="Close overlay"
+                onClick={onCloseLightbox}
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
         </div>
-
-        <div className="diagram-toolbar-group">
-          {!editMode && elementCount > 0 && (
-            <>
-              <button
-                type="button"
-                className="icon-btn"
-                title="Zoom out"
-                aria-label="Zoom out"
-                onClick={() => zoomBy('out')}
-              >
-                <ZoomOut size={14} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                title="Zoom in"
-                aria-label="Zoom in"
-                onClick={() => zoomBy('in')}
-              >
-                <ZoomIn size={14} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                title="Fit view (0)"
-                aria-label="Fit view"
-                onClick={() => {
-                  userMovedRef.current = false;
-                  fitView();
-                }}
-              >
-                <Scan size={14} />
-              </button>
-              <div className="toolbar-sep" />
-            </>
-          )}
-          {!hasTabs && (
-            <button
-              type="button"
-              className="icon-btn"
-              title="Add a tab: another drawing inside this sketch"
-              aria-label="Add a sketch tab"
-              onClick={() => addSketchTab(pageId, block.id)}
-            >
-              <Plus size={14} />
-            </button>
-          )}
-          <button
-            type="button"
-            className={`icon-btn${showCode ? ' active' : ''}`}
-            title="Toggle AI-friendly Excalidraw JSON source (supports full JSON and { add, update, remove } patches)"
-            aria-label="Toggle Excalidraw JSON source"
-            onClick={() => setShowCode((c) => !c)}
-          >
-            <Code2 size={14} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            disabled={elementCount === 0}
-            title="Download editable .excalidraw.svg"
-            aria-label="Download editable .excalidraw.svg"
-            onClick={handleDownloadSvg}
-          >
-            <Download size={14} />
-          </button>
-          {!inLightbox && (
-            <button
-              type="button"
-              className="icon-btn"
-              title="Popout full-screen sketch editor (E)"
-              aria-label="Popout full-screen sketch editor"
-              onClick={() => openLightbox({ pageId, blockId: block.id, paneId })}
-            >
-              <Expand size={14} />
-            </button>
-          )}
-          {onOpenInNewPane && !inLightbox && (
-            <button
-              type="button"
-              className="icon-btn"
-              title="Open sketch in new pane"
-              aria-label="Open sketch in new pane"
-              onClick={onOpenInNewPane}
-            >
-              <Columns2 size={14} />
-            </button>
-          )}
-          {!inLightbox && (
-            <button
-              type="button"
-              className="icon-btn"
-              title={focused ? 'Exit focus mode' : 'Focus sketch in pane'}
-              aria-label={focused ? 'Exit focus mode' : 'Focus sketch in pane'}
-              onClick={onToggleFocus}
-            >
-              {focused ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            </button>
-          )}
-          <div className="toolbar-sep" />
-          <button
-            type="button"
-            className={`icon-btn${editMode ? ' active' : ''}`}
-            title={editMode ? 'Exit Edit mode (Cmd+E)' : 'Enable Edit mode (Cmd+E)'}
-            onClick={toggleEditMode}
-          >
-            {editMode ? <Check size={13} /> : <Pencil size={13} />}
-            <span style={{ fontSize: 11.5 }}>{editMode ? 'Done' : 'Edit'}</span>
-          </button>
-          {onCloseLightbox && (
-            <button
-              type="button"
-              className="icon-btn"
-              title="Close (Esc or click outside)"
-              aria-label="Close overlay"
-              onClick={onCloseLightbox}
-            >
-              <X size={15} />
-            </button>
-          )}
-        </div>
-      </div>
+      )}
 
       <div
         ref={workspaceRef}

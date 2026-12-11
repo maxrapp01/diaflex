@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BoxSelect,
@@ -35,6 +36,8 @@ interface DiagramEditorProps {
   block: DiagramBlock;
   paneId: string;
   focused: boolean;
+  /** When focused, the toolbar renders into this element (the pane header) instead of its own row */
+  toolbarHost?: HTMLElement | null;
   inLightbox?: boolean;
   openDrillLinkMap?: Record<string, DrillLink>;
   onToggleFocus: () => void;
@@ -48,6 +51,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
   block,
   paneId,
   focused,
+  toolbarHost,
   inLightbox = false,
   openDrillLinkMap,
   onToggleFocus,
@@ -380,6 +384,9 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
   const wheelArmed = !focused && !autoZoom && armedCanvasId === block.id;
   const wheelZoomEnabled = focused || autoZoom || wheelArmed;
 
+  const placeToolbar = (node: React.ReactElement) =>
+    focused && toolbarHost ? createPortal(node, toolbarHost) : node;
+
   return (
     <div
       ref={containerRef}
@@ -388,183 +395,185 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
       className={`diagram-card${focused ? ' focused' : ''}${wheelArmed ? ' is-wheel-armed' : ''}`}
       style={{ outline: 'none' }}
     >
-      <div className="diagram-toolbar">
-        <div className="diagram-toolbar-group">
-          {editMode ? (
-            <input
-              className="diagram-title-input"
-              value={block.title}
-              aria-label="Diagram title"
-              onChange={(e) => updateDiagramBlockMeta(pageId, block.id, { title: e.target.value })}
-            />
-          ) : (
-            <span className="diagram-title-static" title={block.title}>
-              {block.title}
-            </span>
-          )}
+      {placeToolbar(
+        <div className="diagram-toolbar">
+          <div className="diagram-toolbar-group">
+            {editMode ? (
+              <input
+                className="diagram-title-input"
+                value={block.title}
+                aria-label="Diagram title"
+                onChange={(e) => updateDiagramBlockMeta(pageId, block.id, { title: e.target.value })}
+              />
+            ) : (
+              <span className="diagram-title-static" title={block.title}>
+                {block.title}
+              </span>
+            )}
 
-          {editMode && (
-            <>
-              <div className="toolbar-sep" />
-              <button type="button" className="icon-btn" title="Add Node (or double-click canvas)" onClick={addNode}>
-                <Plus size={14} /> <span style={{ fontSize: 11.5 }}>Node</span>
-              </button>
-              <button type="button" className="icon-btn" title="Add Subgraph (wraps selection)" onClick={addSubgraph}>
-                <Group size={14} /> <span style={{ fontSize: 11.5 }}>Subgraph</span>
-              </button>
-              <div className="toolbar-sep" />
-              <button
-                type="button"
-                className="icon-btn"
-                title={`Flow direction: ${block.diagram.direction} (click to cycle)`}
-                onClick={cycleDirection}
-              >
-                <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 600 }}>
-                  {block.diagram.direction}
-                </span>
-              </button>
-              <button type="button" className="icon-btn" title="Auto-layout graph" onClick={runAutoLayout}>
-                <LayoutGrid size={14} />
-              </button>
-              <button
-                type="button"
-                className={`icon-btn${snapToGrid ? ' active' : ''}`}
-                title="Snap to grid (G)"
-                onClick={() => setSnapToGrid((s) => !s)}
-              >
-                <Grid size={14} />
-              </button>
-              <button
-                type="button"
-                className={`icon-btn${marqueeMode ? ' active' : ''}`}
-                title={marqueeMode ? 'Box-select mode (click to return to drag-pan)' : 'Box-select tool (or Shift+Drag)'}
-                onClick={() => setMarqueeMode((m) => !m)}
-              >
-                <BoxSelect size={14} />
-              </button>
-            </>
-          )}
-        </div>
+            {editMode && (
+              <>
+                <div className="toolbar-sep" />
+                <button type="button" className="icon-btn" title="Add Node (or double-click canvas)" onClick={addNode}>
+                  <Plus size={14} /> <span style={{ fontSize: 11.5 }}>Node</span>
+                </button>
+                <button type="button" className="icon-btn" title="Add Subgraph (wraps selection)" onClick={addSubgraph}>
+                  <Group size={14} /> <span style={{ fontSize: 11.5 }}>Subgraph</span>
+                </button>
+                <div className="toolbar-sep" />
+                <button
+                  type="button"
+                  className="icon-btn"
+                  title={`Flow direction: ${block.diagram.direction} (click to cycle)`}
+                  onClick={cycleDirection}
+                >
+                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 600 }}>
+                    {block.diagram.direction}
+                  </span>
+                </button>
+                <button type="button" className="icon-btn" title="Auto-layout graph" onClick={runAutoLayout}>
+                  <LayoutGrid size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={`icon-btn${snapToGrid ? ' active' : ''}`}
+                  title="Snap to grid (G)"
+                  onClick={() => setSnapToGrid((s) => !s)}
+                >
+                  <Grid size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={`icon-btn${marqueeMode ? ' active' : ''}`}
+                  title={marqueeMode ? 'Box-select mode (click to return to drag-pan)' : 'Box-select tool (or Shift+Drag)'}
+                  onClick={() => setMarqueeMode((m) => !m)}
+                >
+                  <BoxSelect size={14} />
+                </button>
+              </>
+            )}
+          </div>
 
-        <div className="diagram-toolbar-group">
-          {editMode && (
-            <>
+          <div className="diagram-toolbar-group">
+            {editMode && (
+              <>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!canUndo()}
+                  title="Undo (Cmd+Z)"
+                  onClick={undo}
+                >
+                  <Undo2 size={14} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  disabled={!canRedo()}
+                  title="Redo (Cmd+Shift+Z)"
+                  onClick={redo}
+                >
+                  <Redo2 size={14} />
+                </button>
+                <div className="toolbar-sep" />
+              </>
+            )}
+            <button
+              type="button"
+              className="icon-btn"
+              title="Zoom out"
+              onClick={() => setZoomControl((z) => ({ dir: 'out', seq: z.seq + 1 }))}
+            >
+              <ZoomOut size={14} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              title="Zoom in"
+              onClick={() => setZoomControl((z) => ({ dir: 'in', seq: z.seq + 1 }))}
+            >
+              <ZoomIn size={14} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn"
+              title="Fit view (0)"
+              onClick={() => setFitTrigger((n) => n + 1)}
+            >
+              <Scan size={14} />
+            </button>
+            <button
+              type="button"
+              className={`icon-btn${showMinimap ? ' active' : ''}`}
+              title="Toggle minimap"
+              onClick={() => setShowMinimap((m) => !m)}
+            >
+              <MapIcon size={14} />
+            </button>
+            <button
+              type="button"
+              className={`icon-btn${showLegend ? ' active' : ''}`}
+              title={
+                editMode
+                  ? 'Color key: what each color means here (inherits the workspace key; type to override)'
+                  : 'Show / hide the color key'
+              }
+              onClick={() => setShowLegend((v) => !v)}
+            >
+              <Palette size={14} />
+            </button>
+            <button
+              type="button"
+              className={`icon-btn${showCode ? ' active' : ''}`}
+              title="Toggle live Mermaid code"
+              onClick={() => setShowCode((c) => !c)}
+            >
+              <Code2 size={14} />
+            </button>
+            {!inLightbox && (
               <button
                 type="button"
                 className="icon-btn"
-                disabled={!canUndo()}
-                title="Undo (Cmd+Z)"
-                onClick={undo}
+                title="Popout full-screen editor (E)"
+                aria-label="Popout full-screen editor"
+                onClick={() => openLightbox({ pageId, blockId: block.id, paneId })}
               >
-                <Undo2 size={14} />
+                <Expand size={14} />
               </button>
+            )}
+            {onOpenInNewPane && !inLightbox && (
               <button
                 type="button"
                 className="icon-btn"
-                disabled={!canRedo()}
-                title="Redo (Cmd+Shift+Z)"
-                onClick={redo}
+                title="Open diagram in new pane"
+                onClick={onOpenInNewPane}
               >
-                <Redo2 size={14} />
+                <Columns2 size={14} />
               </button>
-              <div className="toolbar-sep" />
-            </>
-          )}
-          <button
-            type="button"
-            className="icon-btn"
-            title="Zoom out"
-            onClick={() => setZoomControl((z) => ({ dir: 'out', seq: z.seq + 1 }))}
-          >
-            <ZoomOut size={14} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            title="Zoom in"
-            onClick={() => setZoomControl((z) => ({ dir: 'in', seq: z.seq + 1 }))}
-          >
-            <ZoomIn size={14} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            title="Fit view (0)"
-            onClick={() => setFitTrigger((n) => n + 1)}
-          >
-            <Scan size={14} />
-          </button>
-          <button
-            type="button"
-            className={`icon-btn${showMinimap ? ' active' : ''}`}
-            title="Toggle minimap"
-            onClick={() => setShowMinimap((m) => !m)}
-          >
-            <MapIcon size={14} />
-          </button>
-          <button
-            type="button"
-            className={`icon-btn${showLegend ? ' active' : ''}`}
-            title={
-              editMode
-                ? 'Color key: what each color means here (inherits the workspace key; type to override)'
-                : 'Show / hide the color key'
-            }
-            onClick={() => setShowLegend((v) => !v)}
-          >
-            <Palette size={14} />
-          </button>
-          <button
-            type="button"
-            className={`icon-btn${showCode ? ' active' : ''}`}
-            title="Toggle live Mermaid code"
-            onClick={() => setShowCode((c) => !c)}
-          >
-            <Code2 size={14} />
-          </button>
-          {!inLightbox && (
+            )}
+            {!inLightbox && (
+              <button
+                type="button"
+                className="icon-btn"
+                title={focused ? 'Exit focus mode' : 'Focus diagram in pane'}
+                onClick={onToggleFocus}
+              >
+                {focused ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              </button>
+            )}
+            <div className="toolbar-sep" />
             <button
               type="button"
-              className="icon-btn"
-              title="Popout full-screen editor (E)"
-              aria-label="Popout full-screen editor"
-              onClick={() => openLightbox({ pageId, blockId: block.id, paneId })}
+              className={`icon-btn${editMode ? ' active' : ''}`}
+              title={editMode ? 'Exit Edit mode (Cmd+E)' : 'Enable Edit mode (Cmd+E)'}
+              onClick={toggleEditMode}
             >
-              <Expand size={14} />
+              {editMode ? <Check size={13} /> : <Pencil size={13} />}
+              <span style={{ fontSize: 11.5 }}>{editMode ? 'Done' : 'Edit'}</span>
             </button>
-          )}
-          {onOpenInNewPane && !inLightbox && (
-            <button
-              type="button"
-              className="icon-btn"
-              title="Open diagram in new pane"
-              onClick={onOpenInNewPane}
-            >
-              <Columns2 size={14} />
-            </button>
-          )}
-          {!inLightbox && (
-            <button
-              type="button"
-              className="icon-btn"
-              title={focused ? 'Exit focus mode' : 'Focus diagram in pane'}
-              onClick={onToggleFocus}
-            >
-              {focused ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-            </button>
-          )}
-          <div className="toolbar-sep" />
-          <button
-            type="button"
-            className={`icon-btn${editMode ? ' active' : ''}`}
-            title={editMode ? 'Exit Edit mode (Cmd+E)' : 'Enable Edit mode (Cmd+E)'}
-            onClick={toggleEditMode}
-          >
-            {editMode ? <Check size={13} /> : <Pencil size={13} />}
-            <span style={{ fontSize: 11.5 }}>{editMode ? 'Done' : 'Edit'}</span>
-          </button>
+          </div>
         </div>
-      </div>
+      )}
 
       <div
         ref={workspaceRef}

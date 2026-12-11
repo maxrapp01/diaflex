@@ -3484,3 +3484,98 @@ kbd {
   from { background-position: 200% 0; }
   to { background-position: -200% 0; }
 }
+
+/* Drill origin as a chip inside the pane header (was its own row) */
+.drill-origin-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  min-width: 0;
+  max-width: 220px;
+  flex-shrink: 1;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 11px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.drill-origin-chip:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.drill-origin-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Focused diagram/sketch: its toolbar lives in the pane header, so the pane has one header row */
+.pane-header.has-block .pane-breadcrumbs {
+  flex: 0 1 auto;
+  max-width: 40%;
+}
+
+.pane-header.has-block .crumb-btn {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 160px;
+}
+
+.pane-header-block {
+  flex: 1 1 auto;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+}
+
+.pane-header-block > .diagram-toolbar {
+  flex: 1;
+  min-width: 0;
+  flex-wrap: nowrap;
+  padding: 0 0 0 4px;
+  background: transparent;
+  border-bottom: none;
+  min-height: 0;
+}
+
+.pane-header-block > .diagram-toolbar > .diagram-toolbar-group:first-child {
+  flex-wrap: nowrap;
+  overflow: hidden;
+  flex: 1 1 auto;
+}
+
+.pane-header-block > .diagram-toolbar > .diagram-toolbar-group:last-child {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+}
+
+/* Focused block: the back arrow returns to the page, so only the page crumb stays */
+.pane-header.has-block .pane-breadcrumbs > .crumb-btn:not(.current),
+.pane-header.has-block .pane-breadcrumbs > svg {
+  display: none;
+}
+
+.pane-header.has-block .crumb-btn.current {
+  max-width: 140px;
+}
+
+.pane-header.has-block .drill-origin-chip {
+  padding: 1px 5px;
+  margin-left: 2px;
+}
+
+.pane-header.has-block .drill-origin-label {
+  display: none;
+}
+
+.pane-header-block .sketch-tabs {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+}
