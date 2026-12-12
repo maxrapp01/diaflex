@@ -1,4 +1,5 @@
 import { PageShelf } from './PageShelf';
+import { rowDrop, validTreeDrop, type TreeDrop } from '../utils/treeDrop';
 import { PAGE_DRAG_TYPE } from '../utils/paneDrop';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -56,19 +57,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
     deletePage,
     archivePage,
     duplicatePage,
-    movePage,
+    dropPage,
     openPage,
-    togglePinPage,
-    movePinnedPage,
   } = useWorkspace();
 
   const [query, setQuery] = useState('');
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState('');
   const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [dragOverId, setDragOverId] = useState<string | null>(null);
-  /** Reordering pinned folders: where the dragged pin would land */
-  const [pinDrop, setPinDrop] = useState<{ id: string; after: boolean } | null>(null);
+  const [preview, setPreview] = useState<TreeDrop | null>(null);
   const [resizing, setResizing] = useState(false);
   const compact = state.sidebarWidth < 212;
   const previousWidth = useRef(SIDEBAR_WIDTH.default);
@@ -177,14 +174,49 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const clearDrag = () => {
     setDraggedId(null);
-    setDragOverId(null);
-    setPinDrop(null);
+    setPreview(null);
   };
 
-  const renderNode = (page: PageItem, depth: number, inPinned = false) => {
-    // A pinned folder's own row reorders among pins when another pin is dragged onto it
-    const pinRow = inPinned && depth === 0;
-    const draggingPin = Boolean(draggedId && pinnedIds.has(draggedId));
+  // Recompute on drop so the final pointer position wins even after scrolling.
+  const dropTarget = (target: { id: string } | { section: 'pinned' | 'pages' }, blankOnly = false) => {
+    const position = (drop: TreeDrop | null) => {
+      if (!drop) return;
+      if ('id' in target) return 'id' in drop && drop.id === target.id ? drop.position : undefined;
+      if ('section' in drop && drop.section === target.section) return 'inside';
+    };
+    const resolve = (e: React.DragEvent<HTMLDivElement>) => {
+      if (!draggedId || (blankOnly && e.target !== e.currentTarget)) return null;
+      if ('section' in target) return target;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const drop = rowDrop(target.id, (e.clientY - rect.top) / rect.height);
+      return validTreeDrop(state.pages, draggedId, drop) ? drop : null;
+    };
+    return {
+      'data-tree-drop': blankOnly ? undefined : position(preview),
+      onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
+        const drop = resolve(e);
+        if (!drop) return;
+        e.preventDefault();
+        e.stopPropagation();
+        e.dataTransfer.dropEffect = 'move';
+        setPreview(prev => position(prev) === position(drop) ? prev : drop);
+      },
+      onDragLeave: (e: React.DragEvent<HTMLDivElement>) => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        setPreview(prev => position(prev) ? null : prev);
+      },
+      onDrop: (e: React.DragEvent<HTMLDivElement>) => {
+        const drop = resolve(e);
+        if (!drop || !draggedId) return;
+        e.preventDefault();
+        e.stopPropagation();
+        dropPage(draggedId, drop);
+        clearDrag();
+      },
+    };
+  };
+
+  const renderNode = (page: PageItem, depth: number) => {
     const kids = childrenMap.get(page.id) ?? [];
     const hasKids = kids.length > 0;
     const expanded = Boolean(state.expandedPageIds[page.id]);
@@ -197,9 +229,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return (
       <React.Fragment key={page.id}>
         <div
-          className={`tree-row${isActive ? ' open-active' : ''}${dragOverId === page.id ? ' drag-over' : ''}${
-            pinRow && pinDrop?.id === page.id ? (pinDrop.after ? ' pin-drop-after' : ' pin-drop-before') : ''
-          }`}
+          className={`tree-row${isActive ? ' open-active' : ''}`}
+          {...dropTarget({ id: page.id })}
           style={{ paddingLeft: `min(${2 + depth * (compact ? 8 : 10)}px, 30%)` }}
           data-root={depth === 0 || undefined}
           data-page-link={page.id}
@@ -208,36 +239,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             setDraggedId(page.id);
             e.dataTransfer.setData(PAGE_DRAG_TYPE, page.id);
             e.dataTransfer.effectAllowed = 'copyMove';
-          }}
-          onDragOver={(e) => {
-            if (!draggedId || draggedId === page.id) return;
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
-            if (pinRow && draggingPin) {
-              const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
-              setPinDrop({ id: page.id, after: e.clientY > r.top + r.height / 2 });
-              setDragOverId(null);
-              return;
-            }
-            if (draggingPin && inPinned) return;
-            setDragOverId(page.id);
-          }}
-          onDragLeave={() => {
-            if (dragOverId === page.id) setDragOverId(null);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            if (draggedId && draggedId !== page.id) {
-              if (pinRow && draggingPin && pinDrop) {
-                const ids = pinnedPages.map((p) => p.id).filter((id) => id !== draggedId);
-                const at = ids.indexOf(pinDrop.id);
-                movePinnedPage(draggedId, pinDrop.after ? at + 1 : at);
-              } else if (!(draggingPin && inPinned)) {
-                movePage(draggedId, page.id);
-              }
-            }
-            clearDrag();
           }}
           onDragEnd={clearDrag}
           onClick={(e) => {
@@ -327,7 +328,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </button>
           </div>
         </div>
-        {hasKids && expanded && kids.map((child) => renderNode(child, depth + 1, inPinned))}
+        {hasKids && expanded && kids.map((child) => renderNode(child, depth + 1))}
       </React.Fragment>
     );
   };
@@ -379,16 +380,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {!filteredPages && pinnedPages.length > 0 && (
+      {!filteredPages && (
         <>
-          <div className="sidebar-section-bar">
+          <div className="sidebar-section-bar" {...dropTarget({ section: 'pinned' })}>
             <span>Pinned</span>
           </div>
-          <div className="tree-pinned">{pinnedPages.map((p) => renderNode(p, 0, true))}</div>
+          <div className="tree-pinned">{pinnedPages.map((p) => renderNode(p, 0))}</div>
         </>
       )}
 
-      <div className="sidebar-section-bar">
+      <div className="sidebar-section-bar" {...dropTarget({ section: 'pages' })}>
         <span>Pages</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <button
@@ -416,16 +417,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       <div
         className="tree-scroll scroller"
-        onDragOver={(e) => {
-          if (draggedId) e.preventDefault();
-        }}
-        onDrop={(e) => {
-          if (draggedId && e.target === e.currentTarget) {
-            e.preventDefault();
-            movePage(draggedId, null);
-          }
-          clearDrag();
-        }}
+        {...dropTarget({ section: 'pages' }, true)}
       >
         {filteredPages ? (
           filteredPages.length === 0 ? (
@@ -554,7 +546,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               type="button"
               className="ctx-menu-item"
               onClick={() => {
-                togglePinPage(ctxMenu.pageId);
+                dropPage(ctxMenu.pageId, { section: pinnedIds.has(ctxMenu.pageId) ? 'pages' : 'pinned' });
                 setCtxMenu(null);
               }}
             >

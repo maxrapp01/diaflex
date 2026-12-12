@@ -1,3 +1,4 @@
+import { moveInTree, type TreeDrop } from '../utils/treeDrop';
 import { useUnopenedPages } from './pageVisits';
 import { migrateMappings } from './migrateMappings';
 import { expireTrash, restoreBranch, shelve } from './pageShelf';
@@ -81,9 +82,10 @@ function layoutForCount(count: number, current: PaneLayoutMode): PaneLayoutMode 
   return 'grid-2x2';
 }
 
+type Snapshot = Pick<WorkspaceState, 'pages' | 'pinnedPageIds'>;
 interface UndoStack {
-  past: Record<string, PageItem>[];
-  future: Record<string, PageItem>[];
+  past: Snapshot[];
+  future: Snapshot[];
   lastCoalesceKey?: string;
   lastCoalesceAt?: number;
   /** The pages object the newest snapshot was cloned from (guards against double-recording) */
@@ -536,10 +538,7 @@ export interface WorkspaceContextValue {
   goForwardPane: (paneId: string) => void;
   setActivePane: (paneId: string) => void;
   togglePaneSticky: (paneId: string) => void;
-  /** Pin or unpin a top-level page at the top of the sidebar */
-  togglePinPage: (pageId: string) => void;
-  /** Move a pinned page to a new index among the pinned pages */
-  movePinnedPage: (pageId: string, toIndex: number) => void;
+  dropPage: (pageId: string, drop: TreeDrop) => void;
   /** Make a pane THE target pane for middle-click (null clears it) */
   setTargetPane: (paneId: string | null) => void;
   setPaneFocusedBlock: (paneId: string, blockId?: string) => void;
@@ -683,7 +682,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, []);
 
   const recordUndoSnapshot = useCallback(
-    (prevPages: Record<string, PageItem>, coalesceKey?: string) => {
+    ({ pages: prevPages, pinnedPageIds }: Snapshot, coalesceKey?: string) => {
       const now = Date.now();
       const stack = undoRef.current;
       // React runs state updaters twice in StrictMode; the same pages object means the same edit
@@ -700,7 +699,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         stack.lastCoalesceAt = now;
         return;
       }
-      stack.past.push(structuredClone(prevPages));
+      stack.past.push({ pages: structuredClone(prevPages), pinnedPageIds });
       if (stack.past.length > 80) stack.past.shift();
       stack.future = [];
       stack.lastCoalesceKey = coalesceKey;
@@ -946,7 +945,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             ...parent, updatedAt: now, blocks: replaceLeafBlock(parent.blocks, source.id, replacement),
           };
         }
-        recordUndoSnapshot(prev.pages);
+        recordUndoSnapshot(prev);
         const next = { ...prev, pages };
         return nav?.background ? next : navigateTo(next, id, nav);
       });
@@ -960,7 +959,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setState((prev) => {
       const page = prev.pages[pageId];
       if (!page || page.title === clean) return prev;
-      recordUndoSnapshot(prev.pages, `rename:${pageId}`);
+      recordUndoSnapshot(prev, `rename:${pageId}`);
       const pages = { ...prev.pages, [pageId]: { ...page, title: clean, updatedAt: Date.now() } };
 
       // Keep [[Old Title]] links pointing at this page, but only when the old title was
@@ -1035,7 +1034,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setState((prev) => {
       const src = prev.pages[pageId];
       if (!src) return prev;
-      recordUndoSnapshot(prev.pages);
+      recordUndoSnapshot(prev);
       const clonedBlocks: PageBlock[] = reindexClonedBlocks(structuredClone(src.blocks), id.slice(3));
       const siblings = Object.values(prev.pages).filter((p) => p.parentId === src.parentId);
       const maxOrder = siblings.reduce((m, p) => Math.max(m, p.order), -1);
@@ -1055,33 +1054,19 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   }, [recordUndoSnapshot]);
 
-  const movePage = useCallback((pageId: string, newParentId: string | null) => {
-    setState((prev) => {
-      const page = prev.pages[pageId];
-      if (!page || pageId === newParentId) return prev;
-      // Prevent circular nesting
-      let cur = newParentId;
-      while (cur) {
-        if (cur === pageId) return prev;
-        cur = prev.pages[cur]?.parentId ?? null;
-      }
-      const siblings = Object.values(prev.pages).filter((p) => p.parentId === newParentId);
-      const maxOrder = siblings.reduce((m, p) => Math.max(m, p.order), -1);
-      const expanded = { ...prev.expandedPageIds };
-      if (newParentId) expanded[newParentId] = true;
-      recordUndoSnapshot(prev.pages);
-      return {
-        ...prev,
-        pages: {
-          ...prev.pages,
-          [pageId]: { ...page, parentId: newParentId, order: maxOrder + 1, updatedAt: Date.now() },
-        },
-        expandedPageIds: expanded,
-        // Only top-level pages can be pinned
-        pinnedPageIds: newParentId ? (prev.pinnedPageIds ?? []).filter((id) => id !== pageId) : prev.pinnedPageIds,
-      };
+  const dropPage = useCallback((pageId: string, drop: TreeDrop) => {
+    setState(prev => {
+      const next = moveInTree(prev, pageId, drop);
+      if (next !== prev) recordUndoSnapshot(prev);
+      return next;
     });
   }, [recordUndoSnapshot]);
+
+  const movePage = useCallback((pageId: string, parentId: string | null) => {
+    // Bridge moves to the root retain any existing pin and its position.
+    if (!parentId && latestStateRef.current.pinnedPageIds?.includes(pageId)) return;
+    dropPage(pageId, parentId ? { id: parentId, position: 'inside' } : { section: 'pages' });
+  }, [dropPage]);
 
   const makeNewLeafBlock = (id: string, type: 'markdown' | 'diagram' | 'sketch'): LeafBlock =>
     type === 'markdown'
@@ -1104,7 +1089,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setState((prev) => {
         const page = prev.pages[pageId];
         if (!page) return prev;
-        recordUndoSnapshot(prev.pages);
+        recordUndoSnapshot(prev);
         const newBlock: PageBlock =
           type === 'columns'
             ? {
@@ -1157,7 +1142,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!target || target.type !== 'columns' || colIndex < 0 || colIndex >= target.columns.length) {
           return prev;
         }
-        recordUndoSnapshot(prev.pages);
+        recordUndoSnapshot(prev);
         const leaf = makeNewLeafBlock(id, type);
         const nextCols = target.columns.map((col, i) => (i === colIndex ? [...col, leaf] : col));
         return {
@@ -1192,7 +1177,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const target = page.blocks[idx];
         if (target.type === 'columns') return prev;
 
-        recordUndoSnapshot(prev.pages);
+        recordUndoSnapshot(prev);
         const wrapped: PageBlock = {
           id: colsId,
           type: 'columns',
@@ -1221,7 +1206,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!page) return prev;
         const target = page.blocks.find((b) => b.id === columnsBlockId && b.type === 'columns');
         if (!target || target.type !== 'columns') return prev;
-        recordUndoSnapshot(prev.pages);
+        recordUndoSnapshot(prev);
         const flattened = flattenLeafBlocks([target]);
         const blocks = page.blocks.flatMap((b) => (b.id === columnsBlockId ? flattened : [b]));
         return {
@@ -1243,7 +1228,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!page) return prev;
         const target = page.blocks.find((b) => b.id === columnsBlockId && b.type === 'columns');
         if (!target || target.type !== 'columns' || target.columns.length >= 3) return prev;
-        recordUndoSnapshot(prev.pages);
+        recordUndoSnapshot(prev);
         const nextCols = [...target.columns, []];
         const nextRatios = normalizeColumnRatios(nextCols.length);
         return {
@@ -1275,7 +1260,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!target || target.type !== 'columns' || colIndex < 0 || colIndex >= target.columns.length) {
           return prev;
         }
-        recordUndoSnapshot(prev.pages);
+        recordUndoSnapshot(prev);
         const remainingCols = target.columns.filter((_, i) => i !== colIndex);
         const nextBlocks =
           remainingCols.length <= 1
@@ -1353,7 +1338,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           nextCols[destCol].push(moved);
         }
 
-        recordUndoSnapshot(prev.pages);
+        recordUndoSnapshot(prev);
         return {
           ...prev,
           pages: {
@@ -1376,7 +1361,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setState((prev) => {
       const page = prev.pages[pageId];
       if (!page) return prev;
-      recordUndoSnapshot(prev.pages, `md:${blockId}`);
+      recordUndoSnapshot(prev, `md:${blockId}`);
       return {
         ...prev,
         pages: {
@@ -1415,7 +1400,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return prev;
       }
 
-      recordUndoSnapshot(prev.pages);
+      recordUndoSnapshot(prev);
       const replacement: PageBlock[] = mapLeafBlocks(parts, (b) => {
         const canvas = mapDiagrams(b, (diagram) => ({
           ...resolveDrillTargets(diagram, prev.pages, pageId).diagram,
@@ -1469,7 +1454,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const page = prev.pages[pageId];
         if (!page) return prev;
         if (patch.title !== undefined) {
-          recordUndoSnapshot(prev.pages, `diag-title:${blockId}`);
+          recordUndoSnapshot(prev, `diag-title:${blockId}`);
         }
         return {
           ...prev,
@@ -1514,7 +1499,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         }
 
         if (recordHistory) {
-          recordUndoSnapshot(prev.pages);
+          recordUndoSnapshot(prev);
         }
 
         return {
@@ -1546,7 +1531,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!isCanvas(block)) return prev;
 
         if (recordHistory) {
-          recordUndoSnapshot(prev.pages, `sketch:${blockId}:${tabId}`);
+          recordUndoSnapshot(prev, `sketch:${blockId}:${tabId}`);
         }
 
         return {
@@ -1575,7 +1560,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (!page) return prev;
         const block = findBlockById(page.blocks, blockId);
         if (!isCanvas(block)) return prev;
-        recordUndoSnapshot(prev.pages);
+        recordUndoSnapshot(prev);
         return {
           ...prev,
           pages: {
@@ -1648,20 +1633,22 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const travel = useCallback((from: 'past' | 'future') => {
     const stack = undoRef.current;
-    const target = stack[from].pop();
-    if (!target) return;
+    const snapshot = stack[from].pop();
+    if (!snapshot) return;
+    const target = snapshot.pages;
     stack.lastCoalesceKey = undefined;
     stack.lastSource = undefined;
     let saved = false;
     setState((prev) => {
       if (!saved) {
-        stack[from === 'past' ? 'future' : 'past'].push(structuredClone(prev.pages));
+        stack[from === 'past' ? 'future' : 'past'].push({ pages: structuredClone(prev.pages), pinnedPageIds: prev.pinnedPageIds });
         saved = true;
       }
       const fallbackId = Object.keys(target)[0];
       return {
         ...prev,
         pages: target,
+        pinnedPageIds: snapshot.pinnedPageIds,
         panes: prev.panes.map((p) =>
           p.pageId === null || target[p.pageId] ? p : { ...p, pageId: fallbackId, focusedBlockId: undefined }
         ),
@@ -1677,7 +1664,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setState((prev) => {
       const page = prev.pages[pageId];
       if (!page) return prev;
-      recordUndoSnapshot(prev.pages);
+      recordUndoSnapshot(prev);
       const removed = findBlockById(page.blocks, blockId);
       const removedIds = new Set<string>([
         blockId,
@@ -1707,7 +1694,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (idx < 0) return prev;
       const nextIdx = direction === 'up' ? idx - 1 : idx + 1;
       if (nextIdx < 0 || nextIdx >= page.blocks.length) return prev;
-      recordUndoSnapshot(prev.pages);
+      recordUndoSnapshot(prev);
       const blocks = [...page.blocks];
       const [item] = blocks.splice(idx, 1);
       blocks.splice(nextIdx, 0, item);
@@ -1786,27 +1773,6 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       ...prev,
       panes: prev.panes.map((p) => (p.id === paneId ? { ...p, sticky: !p.sticky } : p)),
     }));
-  }, []);
-
-  const togglePinPage = useCallback((pageId: string) => {
-    setState((prev) => {
-      const pins = prev.pinnedPageIds ?? [];
-      if (pins.includes(pageId)) return { ...prev, pinnedPageIds: pins.filter((id) => id !== pageId) };
-      const page = prev.pages[pageId];
-      if (!page || page.parentId) return prev;
-      return { ...prev, pinnedPageIds: [...pins, pageId] };
-    });
-  }, []);
-
-  const movePinnedPage = useCallback((pageId: string, toIndex: number) => {
-    setState((prev) => {
-      const pins = [...(prev.pinnedPageIds ?? [])];
-      const from = pins.indexOf(pageId);
-      if (from < 0) return prev;
-      pins.splice(from, 1);
-      pins.splice(Math.max(0, Math.min(pins.length, toIndex)), 0, pageId);
-      return { ...prev, pinnedPageIds: pins };
-    });
   }, []);
 
   const setTargetPane = useCallback((paneId: string | null) => {
@@ -1993,7 +1959,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ),
         };
 
-        recordUndoSnapshot(prev.pages);
+        recordUndoSnapshot(prev);
         return navigateTo(
           { ...prev, pages: { ...prev.pages, [pageId]: updatedParent, [childPageId]: child } },
           childPageId,
@@ -2030,7 +1996,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           createdAt: now,
           updatedAt: now,
         };
-        recordUndoSnapshot(prev.pages);
+        recordUndoSnapshot(prev);
         return navigateTo({ ...prev, pages: { ...prev.pages, [id]: page } }, id, nav);
       });
       return id;
@@ -2157,8 +2123,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       goForwardPane,
       setActivePane,
       togglePaneSticky,
-      togglePinPage,
-      movePinnedPage,
+      dropPage,
       setTargetPane,
       setPaneFocusedBlock,
       setPaneWidth,
@@ -2238,8 +2203,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       goForwardPane,
       setActivePane,
       togglePaneSticky,
-      togglePinPage,
-      movePinnedPage,
+      dropPage,
       setTargetPane,
       setPaneFocusedBlock,
       setPaneWidth,

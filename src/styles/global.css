@@ -361,7 +361,8 @@ button {
   font-weight: 500;
 }
 
-.tree-row.drag-over {
+.sidebar-section-bar[data-tree-drop="inside"],
+.tree-row[data-tree-drop="inside"] {
   outline: 1.5px solid var(--accent);
   background: var(--accent-soft);
 }
@@ -3842,11 +3843,11 @@ kbd {
   flex-shrink: 0;
 }
 
-.tree-row.pin-drop-before {
+.tree-row[data-tree-drop="before"] {
   box-shadow: inset 0 2px 0 0 var(--accent);
 }
 
-.tree-row.pin-drop-after {
+.tree-row[data-tree-drop="after"] {
   box-shadow: inset 0 -2px 0 0 var(--accent);
 }
 
