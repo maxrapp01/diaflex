@@ -1,3 +1,4 @@
+import { useRevealShape } from './ConnectionCue';
 import { parseSketchLink } from '../utils/pageLinkClicks';
 import { CanvasToolbar } from './CanvasToolbar';
 import { useTabKeys } from './CanvasTabs';
@@ -119,6 +120,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  useRevealShape(viewportRef, view, setView, userMovedRef);
 
   useEffect(() => subscribeColorScheme(() => setScheme(getEffectiveScheme())), []);
 
@@ -566,7 +568,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
                 {links.map(({ id, target, x, y, width, height, angle }) => {
                   const link = openDrillLinkMap?.[target.id];
                   const hot = link && hoveredLinkPageId === target.id;
-                  return <div key={id} className={'sketch-link' + (link ? ' is-open' : '') + (hot ? ' is-hot' : '')}
+                  return <div key={id} data-sketch-id={id} className={'sketch-link' + (link ? ' is-open' : '') + (hot ? ' is-hot' : '')}
                     style={{ left: (x - preview.originX) * view.zoom, top: (y - preview.originY) * view.zoom,
                       width: width * view.zoom, height: height * view.zoom, transform: 'rotate(' + angle + 'rad)',
                       '--link-color': link?.color ?? 'var(--accent)' } as React.CSSProperties}>

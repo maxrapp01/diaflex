@@ -14,9 +14,15 @@ export function CanvasTabs({ block, pageId }: { block: CanvasView; pageId: strin
     const row = strip.current;
     const item = row?.querySelector<HTMLElement>('.active');
     if (!row || !item) return;
-    const r = row.getBoundingClientRect();
-    const t = item.getBoundingClientRect();
-    row.scrollLeft += Math.min(0, t.left - r.left) + Math.max(0, t.right - r.right);
+    const show = () => {
+      const r = row.getBoundingClientRect();
+      const t = item.getBoundingClientRect();
+      row.scrollLeft += Math.min(0, t.left - r.left) + Math.max(0, t.right - r.right);
+    };
+    show();
+    const observer = new ResizeObserver(show);
+    observer.observe(row);
+    return () => observer.disconnect();
   }, [active, tabs.length]);
 
   return <>

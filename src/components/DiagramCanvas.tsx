@@ -1,3 +1,4 @@
+import { useRevealShape } from './ConnectionCue';
 import type { OverlayImage } from '../utils/overlayImages';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
@@ -395,6 +396,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
 
   // Auto-fit on mount, diagram switch, and pane/canvas resize until the user manually pans or zooms
   const userMovedRef = useRef(false);
+  useRevealShape(hostRef, view, setView, userMovedRef);
   const lastFittedIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (lastFittedIdRef.current !== diagramId) {

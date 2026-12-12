@@ -813,30 +813,29 @@ button {
   vector-effect: non-scaling-stroke;
 }
 
-.pane-link-outline.is-hot rect,
-.drill-halo.is-hot {
-  stroke-width: 3.5;
-  opacity: 1;
-  animation: drill-march 700ms linear infinite;
-}
+.pane-link-outline.is-hot rect, .drill-halo.is-hot { opacity: 1; }
 
-.pane-link-outline.is-hot {
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--link-color) 7%, transparent);
+.connection-cue {
+  position: absolute;
+  z-index: 26;
+  top: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 90%;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  padding: 5px 12px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
-
-@keyframes drill-march {
-  to {
-    stroke-dashoffset: -24;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pane-link-outline.is-hot rect,
-  .drill-halo.is-hot {
-    animation: none;
-  }
-}
+.connection-cue.bottom { top: auto; bottom: 10px; }
+.connection-cue:hover { color: var(--accent); }
 
 .pane-shell.is-drill-child .pane-header {
   padding-top: 2px;

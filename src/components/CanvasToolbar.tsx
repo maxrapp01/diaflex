@@ -35,7 +35,7 @@ export function CanvasToolbar({ block, pageId, paneId, focused, onToggleFocus, o
 
   const available = width - (layers ? 30 : 0) - (onCloseLightbox ? 30 : 0);
   const compact = available < 280;
-  const tabsInMenu = available < (block.allTabs.length > 1 ? 285 : 180);
+  const tabsInMenu = available < 180;
   const groups = [
     { name: 'Add', items: [...add,
       { label: 'Sketch tab', icon: PenTool, run: () => addSketchTab(pageId, block.id, { type: 'sketch' }) },

@@ -1,3 +1,4 @@
+import { ConnectionCue } from './ConnectionCue';
 import { Popover } from './Popover';
 import { usePaneScroll } from './usePaneScroll';
 import { canvasView } from '../utils/sketchTabs';
@@ -96,6 +97,7 @@ interface PagePaneProps {
   slotStyle: React.CSSProperties;
   isActive: boolean;
   canClose: boolean;
+  sources: Map<string, DrillParentSource[]>;
   parentSources: DrillParentSource[];
   activeDrillLink?: DrillLink;
   openDrillLinkMap: Record<string, DrillLink>;
@@ -107,6 +109,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
   slotStyle,
   isActive,
   canClose,
+  sources,
   parentSources,
   activeDrillLink,
   openDrillLinkMap,
@@ -293,7 +296,9 @@ export const PagePane: React.FC<PagePaneProps> = ({
           : slotStyle
       }
       onMouseDown={() => setActivePane(pane.id)}
+      {...linkHoverProps}
     >
+      <ConnectionCue key={"cue-" + scroll.visit} pane={pane} sources={sources} links={openDrillLinkMap} />
       {/* This outline uses the same ink as the source badge. */}
       {activeDrillLink && (
         <div className={`pane-link-outline${isLinkHovered ? ' is-hot' : ''}`} aria-hidden="true">
@@ -302,7 +307,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
           </svg>
         </div>
       )}
-      <header className={`pane-header${focusedBlock ? ' has-block' : ''}`} {...linkHoverProps}>
+      <header className={`pane-header${focusedBlock ? ' has-block' : ''}`}>
         {toolbarToggle}
         <div className="pane-breadcrumbs">
           {focusedBlock ? (
