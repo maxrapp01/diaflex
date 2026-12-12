@@ -18,3 +18,7 @@
 
 - [ ] Archive a page or an entire folder with its subpages. Hide it from active navigation and keep it in the Archive until restored. Preserve the hierarchy and links.
 - [ ] Move deleted pages and folders to Trash for a recovery period. Show how long each item has left and let the user restore it with its subpages to the original location before permanent deletion.
+
+## Fix overlapping controls in columns
+
+- [ ] In Edit mode, hover over the add drawing or add diagram tab buttons on a canvas inside a column. The block's move and delete controls appear over them and intercept clicks. Keep both sets of controls accessible without overlap, even in narrow columns. Verify that clicking either plus adds the intended tab without moving or deleting the block.
