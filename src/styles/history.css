@@ -125,3 +125,54 @@
 .history-meta .icon-btn {
   margin-left: auto;
 }
+
+.history-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 10px 12px 0;
+}
+
+.history-filters button {
+  padding: 4px 7px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+}
+
+.history-filters button:hover { background: var(--bg-hover); }
+
+.history-filters button[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.history-page {
+  position: relative;
+  padding-left: 9px;
+}
+
+.history-page .history-meta {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+
+.history-page > span { min-width: 0; }
+
+.unopened-mark {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 12px;
+  border-radius: 3px;
+  background: light-dark(#0d9488, #5eead4);
+}

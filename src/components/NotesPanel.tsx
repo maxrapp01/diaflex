@@ -114,6 +114,38 @@ function dayLabel(day: string) {
   return historyDate.format(new Date(day));
 }
 
+function PageHistory({ onlyUnopened, query, onReveal }: {
+  onlyUnopened: boolean;
+  query: string;
+  onReveal: NotesPanelProps['onReveal'];
+}) {
+  const { state, unopenedPages, getPagePath } = useWorkspace();
+  const search = query.trim().toLowerCase();
+  const rows = Object.values(state.pages)
+    .filter(page => !onlyUnopened || unopenedPages.has(page.id))
+    .sort((a, b) => b.createdAt - a.createdAt)
+    .map(page => ({ page, path: getPagePath(page.id).slice(0, -1).map(p => p.title).join(' › ') }))
+    .filter(({ page, path }) => (page.title + ' ' + path).toLowerCase().includes(search));
+
+  if (!rows.length) {
+    return <div className="notes-empty">{search ? 'No matching pages.' : onlyUnopened ? 'No unopened pages.' : 'No pages yet.'}</div>;
+  }
+  return (
+    <ul className="notes-list">
+      {rows.map(({ page, path }) => (
+        <li key={page.id} className="history-row">
+          <button type="button" className="history-toggle history-page" data-page-link={page.id}
+            onClick={() => onReveal({ pageId: page.id })}>
+            {unopenedPages.has(page.id) && <i className="unopened-mark" title="Unopened page" />}
+            <span>{page.title}{path && <small className="history-meta" title={path}>{path}</small>}</span>
+            <time title={new Date(page.createdAt).toLocaleString()}>{timeAgo(page.createdAt)}</time>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function HistoryRow({ note, onReveal }: { note: DiaflexNote; onReveal: NotesPanelProps['onReveal'] }) {
   const { state } = useWorkspace();
   const [expanded, setExpanded] = useState(false);
@@ -306,7 +338,9 @@ const NoteRow: React.FC<{
 export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal, onToast, route }) => {
   const snap = useNotesSnapshot();
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const { unopenedPages } = useWorkspace();
   const [history, setHistory] = useState(false);
+  const [filter, setFilter] = useState<'Answers' | 'Unopened' | 'All pages'>('Answers');
   const [query, setQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -431,16 +465,26 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
           <Inbox size={14} /> Queue ({openNotes.length})
         </button>
         <button type="button" aria-pressed={history} onClick={() => { setMenuOpen(false); setHistory(true); }}>
-          <History size={14} /> History ({doneNotes.length})
+          <History size={14} /> History
         </button>
       </div>
       {!history && <SendDestination route={route} />}
       {history ? (
-        <label className="notes-history-search">
-          <Search size={14} />
-          <input type="search" aria-label="Search history" placeholder="Search notes, pages and answers"
-            value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
+        <>
+          <div className="history-filters" role="group" aria-label="History filters">
+            {(['Answers', 'Unopened', 'All pages'] as const).map(name => (
+              <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
+                {name}{name === 'Answers' ? ` (${doneNotes.length})` : name === 'Unopened' ? ` (${unopenedPages.size})` : ''}
+              </button>
+            ))}
+          </div>
+          <label className="notes-history-search">
+            <Search size={14} />
+            <input type="search" aria-label="Search history"
+              placeholder={filter === 'Answers' ? 'Search notes, pages and answers' : 'Search by page or parent'}
+              value={query} onChange={(e) => setQuery(e.target.value)} />
+          </label>
+        </>
       ) : (
         <div className="notes-bulk">
           <label className="notes-selectall">
@@ -487,8 +531,11 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
           )}
         </div>
       )}
-      <div className="notes-scroll" key={history ? 'history' : 'queue'}>
-        {history && filtered.length === 0 ? (
+      <div className="notes-scroll" key={history ? filter : 'queue'}>
+        {history && filter !== 'Answers' ? (
+          <PageHistory onlyUnopened={filter === 'Unopened'} query={query}
+            onReveal={target => { onClose(); onReveal(target); }} />
+        ) : history && filtered.length === 0 ? (
           <div className="notes-empty">{query ? 'No matching notes.' : 'Answered and cleared notes will appear here.'}</div>
         ) : !history && openNotes.length === 0 ? (
           <div className="notes-empty">

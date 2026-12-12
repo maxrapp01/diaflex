@@ -47,6 +47,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const {
     state,
+    unopenedPages,
     toggleExpand,
     setSidebarWidth,
     toggleSidebar,
@@ -272,6 +273,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <FileText size={14} style={{ flexShrink: 0, color: 'var(--text-muted)' }} />
           )}
 
+          {unopenedPages.has(page.id) && <span className="unopened-mark" title="Unopened page" />}
           {renamingId === page.id ? (
             <input
               className="tree-rename-input"
@@ -445,6 +447,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 onClick={(e) => openPage(p.id, { newPane: e.metaKey || e.ctrlKey })}
               >
                 <FileText size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                {unopenedPages.has(p.id) && <span className="unopened-mark" title="Unopened page" />}
                 <span className="tree-title" title={p.title}>{p.title}</span>
               </div>
             ))

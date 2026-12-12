@@ -1,3 +1,4 @@
+import { useUnopenedPages } from './pageVisits';
 import { migrateMappings } from './migrateMappings';
 import { expireTrash, restoreBranch, shelve } from './pageShelf';
 import { flipPanes, type FlipAxis } from '../utils/paneFlip';
@@ -465,6 +466,7 @@ export interface WorkspaceContextValue {
   archivePage: (pageId: string) => void;
   restorePage: (pageId: string) => void;
   recentPages: string[];
+  unopenedPages: ReadonlySet<string>;
   duplicatePage: (pageId: string) => void;
   movePage: (pageId: string, newParentId: string | null) => void;
   // Block CRUD
@@ -1018,6 +1020,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const [recentPages, setRecentPages] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('diaflex.recent') ?? '[]'); } catch { return []; }
   });
+  const unopenedPages = useUnopenedPages(workspaceReady, state.panes, recentPages, state.pages);
   const currentPageId = state.panes.find(p => p.id === state.activePaneId)?.pageId;
   useEffect(() => {
     if (!workspaceReady || !currentPageId || recentPages[0] === currentPageId) return;
@@ -2111,6 +2114,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       archivePage,
       restorePage,
       recentPages,
+      unopenedPages,
       duplicatePage,
       movePage,
       addBlock,
@@ -2191,6 +2195,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       archivePage,
       restorePage,
       recentPages,
+      unopenedPages,
       duplicatePage,
       movePage,
       addBlock,
