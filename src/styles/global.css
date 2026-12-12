@@ -3559,8 +3559,9 @@ kbd {
 
 .notes-switch {
   display: flex;
+  flex-wrap: wrap;
   padding: 6px 12px 0;
-  gap: 16px;
+  gap: 0 12px;
   border-bottom: 1px solid var(--border-subtle);
 }
 

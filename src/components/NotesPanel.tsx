@@ -6,7 +6,7 @@ import { resolvePageRef } from '../utils/pageLinks';
 import { findBlockById } from '../utils/pageBlocks';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowUpRight, Check, ChevronDown, History, Inbox, Pencil, Search, Send, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronDown, FilePlus2, History, Inbox, Pencil, Search, Send, Trash2, X } from 'lucide-react';
 import { deleteNote, noteImageUrl, sendNotes, updateNote } from '../notes/notesApi';
 import {
   BATCH_MODE_LABELS,
@@ -339,8 +339,9 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
   const snap = useNotesSnapshot();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const { unopenedPages } = useWorkspace();
-  const [history, setHistory] = useState(false);
-  const [filter, setFilter] = useState<'Answers' | 'Unopened' | 'All pages'>('Answers');
+  const [view, setView] = useState<'queue' | 'history' | 'unopened'>('queue');
+  const [allPages, setAllPages] = useState(false);
+  const [pageQuery, setPageQuery] = useState('');
   const [query, setQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -444,7 +445,7 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
           <strong>Notes</strong>
           <span className="notes-count">{openNotes.length} open</span>
         </div>
-        {!history && queuedIds.length > 0 && (
+        {view === 'queue' && queuedIds.length > 0 && (
           <button
             type="button"
             className="btn btn-sm btn-primary"
@@ -461,30 +462,33 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
       </header>
 
       <div className="notes-switch" role="group" aria-label="Note views">
-        <button type="button" aria-pressed={!history} onClick={() => setHistory(false)}>
+        <button type="button" aria-pressed={view === 'queue'} onClick={() => setView('queue')}>
           <Inbox size={14} /> Queue ({openNotes.length})
         </button>
-        <button type="button" aria-pressed={history} onClick={() => { setMenuOpen(false); setHistory(true); }}>
-          <History size={14} /> History
+        <button type="button" aria-pressed={view === 'history'} onClick={() => { setMenuOpen(false); setView('history'); }}>
+          <History size={14} /> History ({doneNotes.length})
+        </button>
+        <button type="button" aria-pressed={view === 'unopened'}
+          onClick={() => { setMenuOpen(false); setView('unopened'); setAllPages(false); }}>
+          <FilePlus2 size={14} /> Unopened ({unopenedPages.size})
         </button>
       </div>
-      {!history && <SendDestination route={route} />}
-      {history ? (
-        <>
-          <div className="history-filters" role="group" aria-label="History filters">
-            {(['Answers', 'Unopened', 'All pages'] as const).map(name => (
-              <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>
-                {name}{name === 'Answers' ? ` (${doneNotes.length})` : name === 'Unopened' ? ` (${unopenedPages.size})` : ''}
-              </button>
-            ))}
-          </div>
+      {view === 'queue' && <SendDestination route={route} />}
+      {view === 'unopened' ? (
+        <div className="page-history-controls">
           <label className="notes-history-search">
             <Search size={14} />
-            <input type="search" aria-label="Search history"
-              placeholder={filter === 'Answers' ? 'Search notes, pages and answers' : 'Search by page or parent'}
-              value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input type="search" aria-label="Search pages" placeholder="Search by page or parent"
+              value={pageQuery} onChange={(e) => setPageQuery(e.target.value)} />
           </label>
-        </>
+          <label><input type="checkbox" checked={allPages} onChange={e => setAllPages(e.target.checked)} /> All pages</label>
+        </div>
+      ) : view === 'history' ? (
+        <label className="notes-history-search">
+          <Search size={14} />
+          <input type="search" aria-label="Search history" placeholder="Search notes, pages and answers"
+            value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
       ) : (
         <div className="notes-bulk">
           <label className="notes-selectall">
@@ -531,18 +535,18 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
           )}
         </div>
       )}
-      <div className="notes-scroll" key={history ? filter : 'queue'}>
-        {history && filter !== 'Answers' ? (
-          <PageHistory onlyUnopened={filter === 'Unopened'} query={query}
+      <div className="notes-scroll" key={view}>
+        {view === 'unopened' ? (
+          <PageHistory onlyUnopened={!allPages} query={pageQuery}
             onReveal={target => { onClose(); onReveal(target); }} />
-        ) : history && filtered.length === 0 ? (
+        ) : view === 'history' && filtered.length === 0 ? (
           <div className="notes-empty">{query ? 'No matching notes.' : 'Answered and cleared notes will appear here.'}</div>
-        ) : !history && openNotes.length === 0 ? (
+        ) : view === 'queue' && openNotes.length === 0 ? (
           <div className="notes-empty">
             <p>No open notes.</p>
             <p>Highlight text or mark an area with <kbd>Space</kbd>. Press <kbd>↵</kbd> to send or <kbd>⌘↵</kbd> to queue.</p>
           </div>
-        ) : history ? (
+        ) : view === 'history' ? (
           Array.from(days, ([day, notes]) => (
             <section key={day} className="history-day">
               <h3>{dayLabel(day)}</h3>

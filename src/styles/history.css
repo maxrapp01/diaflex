@@ -126,30 +126,22 @@
   margin-left: auto;
 }
 
-.history-filters {
+.page-history-controls {
   display: flex;
-  flex-wrap: wrap;
-  gap: 3px;
-  margin: 10px 12px 0;
-}
-
-.history-filters button {
-  padding: 4px 7px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
+  align-items: center;
+  margin: 10px 12px 2px;
   color: var(--text-secondary);
-  cursor: pointer;
-  font: inherit;
-  font-size: 12px;
 }
 
-.history-filters button:hover { background: var(--bg-hover); }
+.page-history-controls .notes-history-search {
+  flex: 1;
+  min-width: 0;
+  margin: 0 8px 0 0;
+}
 
-.history-filters button[aria-pressed="true"] {
-  color: var(--accent);
-  background: var(--accent-soft);
-  font-weight: 600;
+.page-history-controls input[type="checkbox"] {
+  vertical-align: middle;
+  accent-color: var(--accent);
 }
 
 .history-page {
