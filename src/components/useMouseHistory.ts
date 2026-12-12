@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { useWorkspace } from '../store/workspaceStore';
 import type { PaneItem } from '../types/model';
 
@@ -19,7 +19,8 @@ export function useMouseHistory() {
   const expected = useRef<number | null>(null);
   const fromBrowser = useRef(false);
 
-  useLayoutEffect(() => {
+  // Let the workspace consume incoming canvas links before rebuilding browser history.
+  useEffect(() => {
     if (!workspaceReady) return;
     const pane = state.panes.find(p => p.id === state.activePaneId);
     if (!pane) return;

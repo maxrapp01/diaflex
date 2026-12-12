@@ -2,7 +2,7 @@ import { expireTrash, restoreBranch, shelve } from './pageShelf';
 import { flipPanes, type FlipAxis } from '../utils/paneFlip';
 import { linkCanvasPick, linkHighlight, type NestSource } from '../notes/nest';
 import { planPaneDrop } from '../utils/paneDrop';
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createSeedWorkspace } from '../data/seedWorkspace';
 import { normalizeColorKey, normalizePages, stripInheritedLegend } from '../grammar/visualGrammar';
 import { hydrateParsedSketchBlocks, splitMarkdownIntoBlocks } from '../mermaid/markdown';
@@ -883,8 +883,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     setState((prev) => navigateTo(prev, pageId, opts));
   }, []);
 
-  // Wait for disk hydration so a link works even in a fresh browser profile.
-  useEffect(() => {
+  // Resolve after hydration, before pane history copies the current URL.
+  useLayoutEffect(() => {
     if (!workspaceReady) return;
     const followCanvasLink = () => {
       const params = new URLSearchParams(location.hash.slice(1));
@@ -896,6 +896,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       if (!isCanvas(block)) return;
       const tab = findCanvasTab(block, params.get('tab') ?? MAIN_SKETCH_TAB_ID);
       if (!tab) return;
+      // A canvas link is a one-time request. Reloads should restore the saved panes.
+      history.replaceState(history.state, '', location.pathname + location.search);
       closeLightbox();
       setActiveSketchTab(blockId, tab.id);
       openPage(pageId, { focusedBlockId: blockId });
