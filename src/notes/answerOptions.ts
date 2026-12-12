@@ -18,7 +18,6 @@ export function answerOptions(anchor: NoteAnchor | null, mode: NoteIntentMode): 
     if (block) options.push({ variant: 'below', label: 'Below' });
     if (anchor) options.push({ variant: 'new-page', label: 'New page' });
     options.push({ variant: 'concise', label: 'Short answer' });
-    options.push({ variant: 'map', label: 'Map concept', hint: 'Save the selection in Concepts and link it to related ideas' });
   }
   if (block && (mode === 'draw' || mode === 'diagram')) {
     const sourceMode = anchor.blockType === 'diagram' ? 'diagram' : 'draw';
@@ -31,6 +30,7 @@ export function answerOptions(anchor: NoteAnchor | null, mode: NoteIntentMode): 
     options.push({ variant: 'new-tab', label: canvas ? 'New tab' : 'Below', canRework: canvas });
     options.push({ variant: 'nest', label: 'Nest' });
   }
+  if (mode === 'diagram') options.push({ variant: 'map', label: 'Mappings', hint: 'Connect the selection to an existing or nested diagram in Mappings' });
   return options;
 }
 

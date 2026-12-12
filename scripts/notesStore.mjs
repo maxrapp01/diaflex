@@ -394,8 +394,8 @@ export function describeNote(root, n) {
     id: n.id,
     question: n.question,
     intent: n.intent?.variant ? `${n.intent.mode}/${n.intent.variant}` : n.intent?.mode ?? 'auto',
-    ...(n.intent?.mode === 'write' && n.intent.variant === 'map' && {
-      mapping: 'Map the selected term in Concepts, even with no question. Check pnpm diaflex concepts for matches. Pipe one JSON object or an array to pnpm diaflex map with title, category, summary, optional aliases, links [{relation,target}], sourcePageId from where.pageId and sources [{title,url}]. Target existing or same-batch concept titles. Use the returned pageId for pnpm diaflex done.',
+    ...(n.intent?.variant === 'map' && {
+      mapping: 'Run pnpm diaflex mappings to locate the closest existing diagram. Extend it with cmd upsertDiagram, or create a nested diagram and link its page ID via %% @drill. Keep existing nodes and links. Render and inspect. Use pnpm diaflex done with the mapping page and block IDs.',
     }),
     ...(n.intent?.depth ? { depth: n.intent.depth } : {}),
     capture: n.capture?.kind,

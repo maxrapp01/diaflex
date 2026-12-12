@@ -13,7 +13,7 @@ export type NoteStatus = 'queued' | 'sent' | 'working' | 'done';
 /** How the user wants the answer. `auto` lets the AI pick the best form and place. */
 export type NoteIntentMode = 'auto' | 'draw' | 'diagram' | 'write';
 
-export type DrawVariant = 'overlay' | 'extend' | 'redraw' | 'reframe' | 'new-tab' | 'nest';
+export type DrawVariant = 'overlay' | 'extend' | 'redraw' | 'reframe' | 'new-tab' | 'nest' | 'map';
 export type WriteVariant = 'beside' | 'below' | 'concise' | 'new-page' | 'map';
 
 export const DEPTH_LABELS = { deeper: 'Deeper', simpler: 'Simpler' } as const;
@@ -172,6 +172,7 @@ export const DRAW_VARIANT_LABELS: Record<DrawVariant, string> = {
   reframe: 'Different angle',
   'new-tab': 'New tab',
   nest: 'Nest',
+  map: 'Mappings',
 };
 
 export const WRITE_VARIANT_LABELS: Record<WriteVariant, string> = {
@@ -179,7 +180,7 @@ export const WRITE_VARIANT_LABELS: Record<WriteVariant, string> = {
   below: 'Section below',
   concise: 'Short answer',
   'new-page': 'New page',
-  map: 'Map concept',
+  map: 'Mappings',
 };
 
 export const BATCH_MODE_LABELS: Record<BatchMode, string> = {

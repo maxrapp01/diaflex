@@ -1,5 +1,3 @@
-import { conceptList, type ConceptInput } from '../store/concepts';
-import { flushSync } from 'react-dom';
 import { inlineSketches } from '../utils/inlineSketches';
 import { readLibrary, copyItem, searchLibrary } from '../store/library';
 import { readOverlay, replaceOverlay } from '../utils/diagramOverlays';
@@ -412,9 +410,6 @@ export function useDiaflexLiveBridge(): void {
         const activePane = c.state.panes.find((p) => p.id === c.state.activePaneId) ?? c.state.panes[0];
         const activePage = activePane?.pageId ? c.state.pages[activePane.pageId] : undefined;
         const primary = resolvePrimaryTarget(c);
-        const conceptId = activePage?.conceptIndex
-          ? document.querySelector<HTMLElement>(`[data-pane-id="${CSS.escape(activePane.id)}"] [data-concept-id]`)?.dataset.conceptId
-          : activePage?.concept && activePage.id;
 
         const openPanes = c.state.panes.map((pane) => {
           if (pane.pageId === null) {
@@ -476,9 +471,6 @@ export function useDiaflexLiveBridge(): void {
           autoZoom: c.autoZoom,
           activePaneId: c.state.activePaneId,
           activePage: activePage ? { id: activePage.id, title: activePage.title } : null,
-          ...(conceptId && c.state.pages[conceptId]?.concept ? { activeConcept: {
-            id: conceptId, title: c.state.pages[conceptId].title, ...c.state.pages[conceptId].concept,
-          } } : {}),
           lightbox: c.lightboxTarget,
           armedBlockId: c.armedCanvasId,
           lastInteractedBlockId: getLastInteractedBlockId(),
@@ -547,8 +539,6 @@ export function useDiaflexLiveBridge(): void {
           title: page.title,
           parentId: page.parentId,
           kind: 'page',
-          concept: page.concept,
-          conceptIndex: page.conceptIndex,
           blocks: page.blocks.map((b) => serializeBlockFull(c, b)),
         };
       },
@@ -1139,17 +1129,6 @@ export function useDiaflexLiveBridge(): void {
           switch (msg.action) {
             case 'getContext':
               result = api.getContext(Boolean(args.brief));
-              break;
-            case 'concepts': {
-              const state = ctxRef.current.state;
-              const index = Object.values(state.pages).find(p => p.conceptIndex);
-              result = { indexId: index?.id, pinned: !!index && state.pinnedPageIds?.includes(index.id),
-                concepts: conceptList(state.pages, String(args.query ?? '')) };
-              break;
-            }
-            case 'mapConcepts':
-              if (!ctxRef.current.workspaceReady) throw new Error('Workspace loading, retry shortly.');
-              flushSync(() => { result = ctxRef.current.mapConcepts((args.entries ?? args) as ConceptInput | ConceptInput[]); });
               break;
             case 'listPages':
               result = api.listPages();

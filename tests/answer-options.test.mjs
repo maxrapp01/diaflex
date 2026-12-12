@@ -13,9 +13,9 @@ test('only show choices for the selected format and the captured tab', () => {
   assert.deepEqual(variants('diagram', 'auto'), []);
   assert.deepEqual(variants('diagram', 'draw'), ['overlay', 'new-tab', 'nest']);
   assert.deepEqual(variants('sketch', 'draw'), ['extend', 'new-tab', 'nest']);
-  assert.deepEqual(variants('diagram', 'diagram'), ['extend', 'new-tab', 'nest']);
-  assert.deepEqual(variants('sketch', 'diagram'), ['new-tab', 'nest']);
-  assert.deepEqual(variants('sketch', 'write'), ['beside', 'below', 'new-page', 'concise', 'map']);
+  assert.deepEqual(variants('diagram', 'diagram'), ['extend', 'new-tab', 'nest', 'map']);
+  assert.deepEqual(variants('sketch', 'diagram'), ['new-tab', 'nest', 'map']);
+  assert.deepEqual(variants('sketch', 'write'), ['beside', 'below', 'new-page', 'concise']);
 });
 
 test('changing formats keeps compatible placements and depth, never an incompatible edit', () => {
@@ -47,22 +47,23 @@ test('repeating a setup cannot turn a new tab into a block below text or edit a 
 
 test('text, PDFs and unanchored captures avoid unsupported answers', () => {
   for (const mode of ['draw', 'diagram']) {
-    assert.deepEqual(answerOptions(null, mode), []);
-    assert.deepEqual(variants('pdf', mode), []);
-    assert.deepEqual(variants('markdown', mode), ['new-tab', 'nest']);
+    const mapping = mode === 'diagram' ? ['map'] : [];
+    assert.deepEqual(answerOptions(null, mode).map(item => item.variant), mapping);
+    assert.deepEqual(variants('pdf', mode), mapping);
+    assert.deepEqual(variants('markdown', mode), ['new-tab', 'nest', ...mapping]);
     assert.equal(answerOptions(anchor('markdown'), mode)[0].label, 'Below');
   }
-  assert.deepEqual(variants('pdf', 'write'), ['new-page', 'concise', 'map']);
-  assert.deepEqual(variants('markdown', 'write'), ['below', 'new-page', 'concise', 'map']);
-  assert.deepEqual(answerOptions(null, 'write').map(item => item.variant), ['concise', 'map']);
+  assert.deepEqual(variants('pdf', 'write'), ['new-page', 'concise']);
+  assert.deepEqual(variants('markdown', 'write'), ['below', 'new-page', 'concise']);
+  assert.deepEqual(answerOptions(null, 'write').map(item => item.variant), ['concise']);
 });
 
-test('Map concept supports repeat, direct Send and Queue with only a selected term', t => {
+test('Mappings supports repeat, direct Send and Queue with only a selected term', t => {
   const root = mkdtempSync(join(tmpdir(), 'diaflex-map-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const intent = { mode: 'write', variant: 'map' };
+  const intent = { mode: 'diagram', variant: 'map' };
   const target = { ...anchor('markdown'), pageId: 'pg-storage', inColumn: true };
-  assert.equal(choiceLabel(target, intent), 'Write · Map concept');
+  assert.equal(choiceLabel(target, intent), 'Diagram · Mappings');
   assert.equal(choiceLabel(anchor('sketch'), intent), choiceLabel(target, intent));
   assert.equal(changeFormat(target, intent, 'draw').variant, undefined);
   for (const status of ['sent', 'queued']) {
@@ -70,11 +71,11 @@ test('Map concept supports repeat, direct Send and Queue with only a selected te
     if (status === 'queued') sendNotes(root, [note.id]);
     const [batch] = claimPending(root, 'test');
     const description = describeNote(root, batch.notes[0]);
-    assert.equal(description.intent, 'write/map');
+    assert.equal(description.intent, 'diagram/map');
     assert.equal(description.question, '');
     assert.equal(description.text, '3FS');
     assert.equal(description.where.pageId, 'pg-storage');
-    assert.match(description.mapping, /pnpm diaflex map/);
+    assert.match(description.mapping, /pnpm diaflex mappings/);
     assert.match(description.mapping, /pnpm diaflex done/);
   }
 });
