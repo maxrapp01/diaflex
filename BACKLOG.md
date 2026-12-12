@@ -4,3 +4,7 @@
 
 - [ ] Try the existing two-column layout during study. Put a small Excalidraw sketch beside a worked example and check whether both fit comfortably in a split pane.
 - [ ] If the canvas still takes up too much room, explore an inline sketch that fits inside a paragraph. A reader could click it to zoom or edit, then return to the same line. Keep regular Excalidraw fences working as full drawing blocks.
+
+## Find a page to link
+
+- [ ] Replace the long alphabetical “Link a page…” menu in the Markdown editor with a searchable picker. Show a few nearby pages first (parent, children, siblings), then recently opened pages. Typing should search all pages by title and folder path. Show the path under each result so similar titles are easy to tell apart. Support arrow keys and Enter to insert a link.
