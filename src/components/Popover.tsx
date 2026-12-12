@@ -2,12 +2,11 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 // Native top layer keeps a menu inside its editor (blur, dialog, keyboard)
 // while escaping the pane and canvas overflow clips.
-export function Popover({ label, button, children, className = '', onClose }: {
+export function Popover({ label, button, children, className = '' }: {
   label: string;
   button: ReactNode;
   children: ReactNode;
   className?: string;
-  onClose?: () => void;
 }) {
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -41,10 +40,7 @@ export function Popover({ label, button, children, className = '', onClose }: {
     <button ref={trigger} type="button" className="icon-btn" title={label} aria-label={label}
       popoverTarget={id} aria-expanded={open}>{button}</button>
     <div id={id} ref={panel} popover="auto" className={'study-popover scroller ' + className}
-      onToggle={e => {
-        setOpen(e.newState === 'open');
-        if (e.newState === 'closed') onClose?.();
-      }}
+      onToggle={e => setOpen(e.newState === 'open')}
       onClick={e => {
         if ((e.target as HTMLElement).closest('button') && panel.current?.isConnected) panel.current.hidePopover();
       }}

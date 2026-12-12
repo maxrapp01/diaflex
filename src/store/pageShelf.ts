@@ -1,3 +1,5 @@
+import { mapLeafBlocks } from '../utils/pageBlocks.ts';
+import { mapDiagrams, unlinkDeletedChildren } from '../utils/sketchTabs.ts';
 import type { PageItem, WorkspaceState } from '../types/model';
 
 export const DAY = 86_400_000;
@@ -51,6 +53,22 @@ export function restoreBranch(state: WorkspaceState, id: string, now = Date.now(
 }
 
 export function expireTrash(state: WorkspaceState, now = Date.now()): WorkspaceState {
-  const shelf = state.shelf?.filter(b => b.expires === undefined || b.expires > now);
-  return shelf?.length === state.shelf?.length ? state : { ...state, shelf };
+  const expired = state.shelf?.filter(b => b.expires !== undefined && b.expires <= now);
+  if (!expired?.length) return state;
+  const ids = new Set(expired.flatMap(b => Object.keys(b.pages)));
+
+  // Keep the link through the recovery period. Only free a drill-down slot
+  // once its child can no longer be restored.
+  const unlink = <T extends { drillDownPageId?: string }>(item: T) =>
+    item.drillDownPageId && ids.has(item.drillDownPageId) ? { ...item, drillDownPageId: undefined } : item;
+  const clean = (pages: WorkspaceState['pages']) => Object.fromEntries(Object.values(pages).map(page => {
+    const blocks = mapLeafBlocks(page.blocks, block => mapDiagrams(unlinkDeletedChildren(block, ids), diagram => ({
+      ...diagram, nodes: diagram.nodes.map(unlink), subgraphs: diagram.subgraphs.map(unlink),
+    })));
+    return [page.id, { ...page, blocks }];
+  }));
+  return {
+    ...state, pages: clean(state.pages),
+    shelf: state.shelf?.filter(b => !expired.includes(b)).map(b => ({ ...b, pages: clean(b.pages) })),
+  };
 }

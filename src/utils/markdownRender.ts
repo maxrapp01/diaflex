@@ -18,7 +18,7 @@ function unescapeHtml(text: string): string {
 }
 
 export interface MarkdownRenderOptions {
-  isShelved?: (ref: string) => boolean;
+  shelvedTitle?: (ref: string) => string | undefined;
   /** Resolves a `[[Page Title]]` link target; undefined means "no such page yet" */
   resolvePage?: (ref: string) => { id: string; title: string } | undefined;
 }
@@ -50,7 +50,8 @@ function renderInline(raw: string, options: MarkdownRenderOptions): string {
         `<a class="md-page-link" href="#page:${encodeURIComponent(page.id)}">${labelHtml?.trim() || escapeHtml(page.title)}</a>`
       );
     }
-    if (options.isShelved?.(ref)) return park(`<span title="Restore from Archive or Trash">${labelHtml?.trim() || refHtml.trim()}</span>`);
+    const hidden = options.shelvedTitle?.(ref);
+    if (hidden) return park(`<span class="md-shelved">${labelHtml?.trim() || escapeHtml(hidden)}</span>`);
     return park(
       `<a class="md-page-link is-missing" href="#new:${encodeURIComponent(ref)}">${labelHtml?.trim() || refHtml.trim()}</a>`
     );

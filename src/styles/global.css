@@ -1152,6 +1152,9 @@ dialog.diagram-lightbox::backdrop {
   transition: opacity 120ms ease;
 }
 
+.block-wrapper:has(> .block-controls):has(> .diagram-card) { padding-top: 16px; }
+.block-wrapper:has(> .diagram-card) > .block-controls { top: -12px; }
+
 .block-wrapper:hover > .block-controls,
 .block-wrapper:focus-within > .block-controls {
   opacity: 1;
@@ -1212,7 +1215,6 @@ dialog.diagram-lightbox::backdrop {
   gap: 6px;
 }
 
-.link-picker, .page-shelf { width: min(320px, 95vw); }
 .link-picker input {
   width: 100%;
   padding: 7px;
@@ -1222,7 +1224,6 @@ dialog.diagram-lightbox::backdrop {
   border-radius: 6px;
 }
 .link-picker [role="listbox"] { max-height: min(35vh, 300px); overflow: auto; }
-.link-picker [role="option"] { display: block; text-align: left; }
 .link-picker span, .link-picker small { display: block; padding: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .page-shelf span { text-align: left; flex: 1; overflow-wrap: anywhere; }
 .page-shelf small { padding: 2px 0; }
@@ -1381,6 +1382,7 @@ dialog.diagram-lightbox::backdrop {
 
 .md-editor-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: 4px 8px;
@@ -1616,9 +1618,14 @@ dialog.diagram-lightbox::backdrop {
   cursor: pointer;
 }
 
+.study-popover.link-picker, .study-popover.page-shelf { width: min(320px, 95vw); }
+.study-popover.link-picker [role="option"] { display: block; text-align: left; }
+.study-popover.link-picker small { padding: 1px 0; }
 .study-popover button:hover, .study-popover button[aria-selected="true"] { background: var(--bg-hover); }
 .study-popover button:disabled { opacity: 0.4; }
 .study-popover button[aria-pressed="true"] { color: var(--accent); }
+.study-popover > .sketch-tabs { flex-wrap: wrap; }
+.study-popover > .sketch-tabs button.sketch-tab-close { width: 16px; padding: 0; }
 
 .toolbar-sep {
   width: 1px;
@@ -2346,8 +2353,6 @@ kbd {
   box-shadow: 0 0 0 1px light-dark(rgba(148, 163, 184, 0.28), rgba(148, 163, 184, 0.18));
 }
 
-
-
 /* Multi-Column Page Block */
 .columns-block {
   position: relative;
@@ -2473,16 +2478,15 @@ kbd {
 
 /* Collapse multi-column blocks to a single stack when a split pane gets narrow */
 .column-item-wrapper .small-preview {
-  min-height: 140px;
-  height: clamp(140px, 25cqh, 240px);
+  min-height: 112px;
+  height: clamp(112px, 18cqh, 176px);
 }
 
 .column-item-wrapper .small-preview :is(.canvas-hud, .sketch-preview-hint) { display: none; }
 
 @container (max-width: 580px) {
-  .columns-grid:has(.column-cell:nth-child(5)),
-  .columns-grid:has(.column-cell:nth-child(5)) .columns-divider { display: block; }
-  .columns-grid:has(.column-cell:nth-child(5)) .columns-divider { height: 10px; visibility: hidden; }
+  .columns-grid:has(.column-cell:nth-child(5)) { grid-template-columns: minmax(0, 1fr) !important; gap: 10px; }
+  .columns-grid:has(.column-cell:nth-child(5)) .columns-divider { display: none; }
 }
 
 @container (max-width: 440px) {
@@ -2769,7 +2773,6 @@ kbd {
 }
 
 /* Sketch tabs: follow-up drawings kept inside one sketch block, shown in the toolbar row */
-
 
 .sketch-tabs {
   display: flex;
@@ -3737,10 +3740,6 @@ kbd {
   min-height: 0;
 }
 
-
-
-
-
 /* Focused block: the back arrow returns to the page, so only the page crumb stays */
 .pane-header.has-block .pane-breadcrumbs > .crumb-btn:not(.current),
 .pane-header.has-block .pane-breadcrumbs > svg {
@@ -4017,9 +4016,6 @@ kbd {
   .pane-header.has-block .pane-breadcrumbs > :not(.icon-btn) { display: none; }
 }
 
-.study-popover.link-picker, .study-popover.page-shelf { width: min(320px, 95vw); }
-.study-popover.link-picker [role="option"] { display: block; text-align: left; }
-.study-popover.link-picker small { padding: 1px 0; }
 .workspace-main { container-type: inline-size; }
 @container (max-width: 820px) {
   .workspace-topbar { padding: 0 4px; gap: 2px; }
@@ -4050,4 +4046,3 @@ kbd {
 .inline-view[open] { display: flex; flex-direction: column; padding: 0; background: var(--bg-pane); }
 .inline-view .lightbox-body img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 .inline-view .sketch-excalidraw-host { flex: 1; min-height: 0; }
-.md-editor-bar { flex-wrap: wrap; }

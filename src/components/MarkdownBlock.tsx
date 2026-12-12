@@ -198,7 +198,12 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
         ? '<p class="md-block-placeholder">Click to write…</p>'
         : markdownToHtml(content, {
             resolvePage: (ref) => resolvePageRef(pages, ref, pageId),
-            isShelved: ref => state.shelf?.some(b => resolvePageRef(b.pages, ref, pageId)) ?? false,
+            shelvedTitle: ref => {
+              for (const item of state.shelf ?? []) {
+                const target = resolvePageRef(item.pages, ref, pageId);
+                if (target) return target.title;
+              }
+            },
           }),
     [content, isEmpty, pages, pageId, state.shelf]
   );
@@ -420,7 +425,8 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
     const start = ta?.selectionStart ?? content.length;
     const end = ta?.selectionEnd ?? content.length;
     const selected = content.slice(start, end);
-    const link = !id ? inlineToken([]) : selected && !/[\[\]\n]/.test(selected) ? `[[${id}|${selected}]]` : `[[${id}]]`;
+    const label = selected && !/[\[\]\n]/.test(selected) ? '|' + selected : '';
+    const link = id ? `[[${id}${label}]]` : inlineToken([]);
     caretRef.current = start + link.length;
     onChange(content.slice(0, start) + link + content.slice(end));
   };

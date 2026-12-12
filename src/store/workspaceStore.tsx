@@ -480,7 +480,7 @@ export interface WorkspaceContextValue {
     colIndex: number,
     type: 'markdown' | 'diagram' | 'sketch'
   ) => string;
-  splitBlockIntoColumns: (pageId: string, blockId: string, opts?: { autoEdit?: boolean; content?: string }) => { columnsBlockId: string; blockId?: string };
+  splitBlockIntoColumns: (pageId: string, blockId: string, opts?: { content?: string }) => { columnsBlockId: string; blockId?: string };
   unwrapColumnsBlock: (pageId: string, columnsBlockId: string) => void;
   addColumnToColumnsBlock: (pageId: string, columnsBlockId: string) => void;
   removeColumnFromColumnsBlock: (pageId: string, columnsBlockId: string, colIndex: number) => void;
@@ -1000,12 +1000,12 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const kept = [next.pages, ...next.shelf?.map(b => b.pages) ?? []];
       const files = new Set(kept.flatMap(pages => Object.values(pages).map(p => p.pdf?.fileId)));
       for (const entry of current.shelf ?? []) {
-        if (next.shelf?.includes(entry)) continue;
+        if (next.shelf?.some(item => item.id === entry.id)) continue;
         for (const page of Object.values(entry.pages)) {
           if (page.pdf && !files.has(page.pdf.fileId)) void deletePdfFile(page.pdf.fileId);
         }
       }
-      setState(prev => expireTrash(prev));
+      setState(prev => prev === current ? next : expireTrash(prev));
     };
     check();
     const timer = window.setInterval(check, 60_000);
@@ -1174,9 +1174,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const splitBlockIntoColumns = useCallback(
-    (pageId: string, blockId: string, opts?: { autoEdit?: boolean; content?: string }) => {
+    (pageId: string, blockId: string, opts?: { content?: string }) => {
       const colsId = newBlockId();
-      const rightBlockId = opts?.content?.trim() ? newBlockId() : undefined;
+      const content = opts?.content ?? '';
+      const rightBlockId = content.trim() ? newBlockId() : undefined;
       setState((prev) => {
         const page = prev.pages[pageId];
         if (!page) return prev;
@@ -1189,8 +1190,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const wrapped: PageBlock = {
           id: colsId,
           type: 'columns',
-          columns: [[target], rightBlockId ? [{ id: rightBlockId, type: 'markdown', content: opts!.content! }] : []],
-          ratios: opts?.content ? [0.62, 0.38] : [0.5, 0.5],
+          columns: [[target], rightBlockId ? [{ id: rightBlockId, type: 'markdown', content }] : []],
+          ratios: rightBlockId ? [0.62, 0.38] : [0.5, 0.5],
         };
         const blocks = [...page.blocks];
         blocks[idx] = wrapped;

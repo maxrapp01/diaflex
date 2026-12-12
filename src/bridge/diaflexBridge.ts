@@ -659,7 +659,7 @@ export function useDiaflexLiveBridge(): void {
         const page = findPage(c, pageRef);
         if (!page.blocks.some(b => b.id === blockId && b.type !== 'columns'))
           throw new Error('Choose a top-level block outside a column.');
-        return { pageId: page.id, ...c.splitBlockIntoColumns(page.id, blockId, { autoEdit: false, content }) };
+        return { pageId: page.id, ...c.splitBlockIntoColumns(page.id, blockId, { content }) };
       },
 
       unwrapColumns(pageRef, columnsBlockId) {

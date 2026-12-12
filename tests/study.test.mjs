@@ -9,7 +9,7 @@ import { inlineSketches, inlineToken } from '../src/utils/inlineSketches.ts';
 const pages = Object.fromEntries([
   ['a', null, 'Root'], ['b', 'a', 'Notes'], ['c', 'b', 'Item'], ['d', 'a', 'Sibling'],
   ['e', null, 'Elsewhere'], ['f', 'e', 'Notes'], ['g', 'f', 'Recent'],
-].map(([id, parentId, title], order) => [id, { id, parentId, title, order }]));
+].map(([id, parentId, title], order) => [id, { id, parentId, title, order, blocks: [] }]));
 const state = { pages, pinnedPageIds: ['a'], panes: [{pageId:'c'}, {pageId:'e'}] };
 
 test('Archive preserves a whole pinned tree and clears only its panes', () => {
@@ -71,4 +71,15 @@ test('inline tokens keep backticks and edit one occurrence without touching fenc
   assert.equal(items.length,2);
   assert.equal(items[1].start, md.lastIndexOf(token));
   assert.deepEqual(JSON.parse(items[0].json),scene);
+});
+
+test('drill links survive recovery and are released only at expiry', () => {
+  const block = { type: 'diagram', diagram: { nodes: [{ drillDownPageId: 'b' }], subgraphs: [] },
+    tabs: [{ id:'detail', sketch:{ elements: [{ link:'diaflex://c' }] } }] };
+  const root = { ...pages.a, blocks: [block] };
+  const deleted = shelve({ ...state, pages: { ...pages, a:root } }, 'b', true, 0);
+  assert.equal(restoreBranch(deleted, 'b', DAY).pages.a.blocks[0], block);
+  const expired = expireTrash(deleted,30*DAY).pages.a.blocks[0];
+  assert.equal(expired.diagram.nodes[0].drillDownPageId, undefined);
+  assert.equal(expired.tabs[0].sketch.elements[0].link, null);
 });

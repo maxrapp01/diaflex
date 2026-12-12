@@ -20,7 +20,7 @@ function Search({ pageId, insert }: { pageId: string; insert: (id: string) => vo
       onKeyDown={e => {
         if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
           e.preventDefault();
-          (list.current?.children[index] as HTMLButtonElement)?.click();
+          if (items[index]) (list.current?.children[index] as HTMLButtonElement)?.click();
         } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
           e.preventDefault();
           if (items.length) setIndex((index + (e.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length);
