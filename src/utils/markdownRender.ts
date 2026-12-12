@@ -33,7 +33,8 @@ function renderInline(raw: string, options: MarkdownRenderOptions): string {
   };
 
   // Inline code first so we don't format inside backticks
-  s = s.replace(/`([^`]+)`/g, (_m, code) => park(`<code>${code}</code>`));
+  s = s.replace(/!`sketch (\[[^`\n]*\])`|`([^`]+)`/g, (_m, drawing, code) =>
+    park(drawing ? '<span class="inline-slot"></span>' : `<code>${code}</code>`));
 
   // Visual grammar lookup tokens: [[shape:rect]], [[arrow:dashed]], [[color:blue]], [[subgraph:red-dashed]]
   s = s.replace(/\[\[(shape|arrow|color|subgraph):([a-z-]+)\]\]/g, (_m, kind, id) =>

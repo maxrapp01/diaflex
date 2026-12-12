@@ -1,7 +1,9 @@
+import { inlineSketches, inlineToken } from '../utils/inlineSketches';
+import { InlineSketch } from './InlineSketch';
 import { LinkPicker } from './LinkPicker';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Columns3, Rows3, Trash2 } from 'lucide-react';
+import { Check, Columns3, PenTool, Rows3, Trash2 } from 'lucide-react';
 import { useWorkspace } from '../store/workspaceStore';
 import type { DrillLink } from '../types/model';
 import { markdownToHtml } from '../utils/markdownRender';
@@ -173,7 +175,8 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
   const [editing, setEditing] = useState(() => autoEditBlockId === blockId);
   const [cell, setCell] = useState<CellRef | null>(null);
   /** Table containers currently in the DOM, tagged with the HTML they were rendered from */
-  const [rendered, setRendered] = useState<{ html: string; tables: HTMLElement[] }>({ html: '', tables: [] });
+  const [rendered, setRendered] = useState<{ html: string; tables: HTMLElement[]; slots?: HTMLElement[] }>({ html: '', tables: [] });
+  const sketches = useMemo(() => content.includes('!`sketch ') ? inlineSketches(content) : [], [content]);
   const viewRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -220,7 +223,7 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
     void safeSetHTML(el, html).then(() => {
       if (cancelled) return;
       hydrateVisualTokens(el);
-      setRendered({ html, tables: Array.from(el.querySelectorAll<HTMLElement>('.md-table-block')) });
+      setRendered({ html, slots: Array.from(el.querySelectorAll<HTMLElement>('.inline-slot')), tables: Array.from(el.querySelectorAll<HTMLElement>('.md-table-block')) });
     });
     return () => {
       cancelled = true;
@@ -412,12 +415,12 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
     setEditing(true);
   };
 
-  const insertPageLink = (id: string) => {
+  const insert = (id?: string) => {
     const ta = textareaRef.current;
     const start = ta?.selectionStart ?? content.length;
     const end = ta?.selectionEnd ?? content.length;
     const selected = content.slice(start, end);
-    const link = selected && !/[\[\]\n]/.test(selected) ? `[[${id}|${selected}]]` : `[[${id}]]`;
+    const link = !id ? inlineToken([]) : selected && !/[\[\]\n]/.test(selected) ? `[[${id}|${selected}]]` : `[[${id}]]`;
     caretRef.current = start + link.length;
     onChange(content.slice(0, start) + link + content.slice(end));
   };
@@ -436,7 +439,10 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
         <div className="md-editor-bar">
           <span>Markdown · Esc or click away when done</span>
           <div className="md-editor-actions">
-            <LinkPicker pageId={pageId} insert={insertPageLink} />
+            <LinkPicker pageId={pageId} insert={insert} />
+            <button type="button" className="icon-btn" title="Insert inline sketch" onClick={() => insert()}>
+              <PenTool size={12} /> Sketch
+            </button>
             <button type="button" className="btn btn-sm btn-ghost" onClick={closeEditor}>
               <Check size={13} /> Done
             </button>
@@ -480,6 +486,13 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
         }}
       />
 
+      {domFresh && sketches.map(({ json, start, end }, i) => {
+        const slot = rendered.slots?.[i];
+        return slot && createPortal(
+          <InlineSketch id={blockId + '-' + i} json={json}
+            save={token => onChange(content.slice(0, start) + token + content.slice(end))} />,
+          slot, i + json);
+      })}
       {tableEls.map((blockEl, t) => {
         const active = cell?.t === t ? cell : null;
         const cols = tables[t]?.header.length ?? 0;

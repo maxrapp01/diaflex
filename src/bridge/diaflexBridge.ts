@@ -1,3 +1,5 @@
+import { inlineSketches } from '../utils/inlineSketches';
+import { readLibrary, copyItem, searchLibrary } from '../store/library';
 import { readOverlay, replaceOverlay } from '../utils/diagramOverlays';
 import { overlayImages } from '../utils/overlayImages';
 import type { NestSource } from '../notes/nest';
@@ -126,7 +128,7 @@ export interface DiaflexLiveApi {
   renderBlock: (
     pageRef?: string,
     blockId?: string,
-    opts?: { theme?: 'light' | 'dark'; pdfPage?: number; tab?: string; clean?: boolean }
+    opts?: { theme?: 'light' | 'dark'; pdfPage?: number; tab?: string; clean?: boolean; inline?: number }
   ) => Promise<{
     pageId: string;
     blockId: string;
@@ -888,6 +890,14 @@ export function useDiaflexLiveBridge(): void {
             : flattenLeafBlocks(targetPage.blocks).find(
                 (b) => b.type === 'sketch' || b.type === 'diagram'
               );
+          if (opts?.inline !== undefined) {
+            const scene = found?.type === 'markdown' && inlineSketches(found.content)[opts.inline - 1];
+            if (!scene || !found) throw new Error('Choose a Markdown block and inline sketch number, starting at 1.');
+            const { sketch } = await hydrateSketchInput(scene.json);
+            const rendered = await renderSketchToPngDataUrl(sketch, theme);
+            if (!rendered) throw new Error('Inline sketch is empty.');
+            return { pageId: targetPage.id, blockId: found.id, blockType: 'sketch', title: 'Inline sketch', ...rendered };
+          }
           targetBlock =
             found && (found.type === 'diagram' || found.type === 'sketch') ? found : undefined;
         }
@@ -1211,6 +1221,38 @@ export function useDiaflexLiveBridge(): void {
               }
               break;
             }
+            case 'searchLibrary':
+              result = searchLibrary(await readLibrary(), String(args.query ?? ''));
+              break;
+            case 'previewLibrary':
+            case 'insertLibrary': {
+              const item = (await readLibrary()).find(i => i.id === args.id);
+              if (!item) throw new Error('Choose a saved item by ID from searchLibrary.');
+              const { getCommonBounds, restoreElements } = await import('@excalidraw/excalidraw');
+              const [left, top, right, bottom] = getCommonBounds(item.elements);
+              const size = { width: right - left, height: bottom - top };
+              if (msg.action === 'previewLibrary') {
+                const image = await renderSketchToPngDataUrl({ elements: [...item.elements] });
+                if (!image) throw new Error('The saved item is empty.');
+                result = { id: item.id, title: item.name ?? item.id, blockType: 'library', ...image, size };
+                break;
+              }
+              const c = ctxRef.current;
+              const page = findPage(c, String(args.pageRef ?? ''));
+              const block = findBlockById(page.blocks, String(args.blockId ?? ''));
+              if (!isCanvas(block)) throw new Error('Supply an existing canvas blockId.');
+              const tab = requireCanvasTab(block, String(args.tab ?? MAIN_SKETCH_TAB_ID));
+              if (!('sketch' in tab)) throw new Error('Choose a sketch tab.');
+              const x = Number(args.x ?? 0), y = Number(args.y ?? 0);
+              if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Expected finite x and y.');
+              const copies = copyItem(item, x - left, y - top);
+              const scene = [...tab.sketch.elements, ...copies];
+              const elements = restoreElements(scene as unknown as Parameters<typeof restoreElements>[0], null);
+              c.updateSketchData(page.id, block.id, { ...tab.sketch, elements }, true, tab.id);
+              result = { pageId: page.id, blockId: block.id, tabId: tab.id, x, y, ...size,
+                elements: copies.map(({ id, type, text }) => ({ id, type, text })) };
+              break;
+            }
             case 'setOverlay': {
               const c = ctxRef.current;
               const page = findPage(c, String(args.pageRef ?? ''));
@@ -1311,6 +1353,7 @@ export function useDiaflexLiveBridge(): void {
                 {
                   ...(args.theme ? { theme: args.theme === 'dark' ? 'dark' : 'light' } : {}),
                   clean: Boolean(args.clean),
+                  inline: args.inline === undefined ? undefined : Number(args.inline),
                   ...(typeof args.pdfPage === 'number' ? { pdfPage: args.pdfPage } : {}),
                   ...(typeof args.tab === 'string' && args.tab ? { tab: args.tab } : {}),
                 }

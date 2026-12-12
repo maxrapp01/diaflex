@@ -156,8 +156,31 @@ pnpm diaflex render /tmp/diaflex-check.png --page "Topic" --block blk-... --tab 
 - `context` includes the active tab's source. `page` returns all tab sources, with `type` on each. On a multi-tab block the outer `type` in `page` is the main type. Prefer stable tab IDs for edits. An unqualified write targets `main`, while an unqualified render uses the visible tab.
 - To edit, pass `pageRef`, `blockId` and `tab` to `patchSketch`, `upsertSketch` or `upsertDiagram`. An unknown tab title creates a tab. An existing tab of the other type is protected. `addImageToSketch` needs an existing sketch tab. Writes preserve the visible tab. Render and inspect each changed tab by ID.
 - `deleteTab` takes the same arguments as `setTab`. Deleting main promotes the next tab. The older `setSketchTab`, `renameSketchTab` and `deleteSketchTab` commands remain aliases. To jump to a specific canvas, use `openPage` with `ref`, `focusedBlockId` and `tab`.
-- In the UI use the pen-plus or flowchart-plus button. Double-click a tab to rename, press `[` or `]` in View mode to switch, or use × to remove a follow-up. Drag a sidebar page into the pane grid to open it alongside the current page. The preview shows the drop location. Empty panes are used first, up to four panes.
+- In the UI use Add (More in narrow panes). Columns also offer pen-plus and flowchart-plus while editing. Double-click a tab to rename, press `[` or `]` in View mode to switch, or use × to remove a follow-up. Drag a sidebar page into the pane grid to open it alongside the current page. The preview shows the drop location. Empty panes are used first, up to four panes.
 - In portable Markdown put the fences together. Prefix extra Mermaid fences with `<!-- diagram-tab: Flow -->` and extra Excalidraw fences with `<!-- sketch-tab: Detail -->`. Use `<!-- diagram-main-tab: Overview -->` or `<!-- sketch-main-tab: Overview -->` before the first fence to name the first tab separately.
+
+#### Reuse library drawings
+
+Personal items saved from the canvas and imported `.excalidrawlib` packs live in IndexedDB for the current browser profile and origin. They survive page and tab switches and reloads. They are separate from workspace JSON. Search by name, ID, text inside shapes or element type. For unlabeled items, list the library and inspect likely previews.
+
+```bash
+pnpm diaflex library GPU
+pnpm diaflex library server
+pnpm diaflex preview <itemId> /tmp/item.png
+pnpm diaflex cmd insertLibrary '{"id":"<itemId>","pageRef":"pg-...","blockId":"blk-...","tab":"main","x":40,"y":50}'
+```
+
+Open the preview PNG and check the returned scene size. Use an existing sketch tab, creating a blank one with `addTab` if needed. Each insert places the top left of an editable copy at x,y and returns fresh element IDs and dimensions. Reuse these IDs in `patchSketch` to connect two inserted shapes. Render and inspect the resulting tab. The saved library items stay unchanged.
+
+#### Inline drawings
+
+For a tiny picture that belongs in a sentence, put a single compact array in a Markdown block as shown here. Keep normal Excalidraw fences for full canvases, tabs and complex scenes.
+
+```text
+The last dot !`sketch [{"type":"ellipse","x":0,"y":0,"width":32,"height":32,"backgroundColor":"#a5d8ff"},{"type":"ellipse","x":44,"y":0,"width":32,"height":32,"backgroundColor":"#ffec99"}]` is yellow.
+```
+
+Use `pnpm diaflex render /tmp/inline.png --page pg-... --block blk-... --inline 1` for the first inline drawing in a Markdown block. Count from one. The Markdown editor's Sketch button inserts an empty slot. Click the rendered sketch to enlarge or edit it. Save returns to the paragraph. Use the regular canvas for images or detailed styling.
 
 #### Compose the explanation
 
@@ -181,13 +204,13 @@ pnpm diaflex cmd setOverlay '{"pageRef":"pg-...","blockId":"blk-...","tab":"main
 - `renderBlock`: `{ "pageRef?": "...", "blockId?": "...", "tab?": "Matmul", "pdfPage?": 3, "theme?": "light" | "dark" }` (renders a diagram, sketch, OR PDF page to a PNG dataURL; `pnpm diaflex render /tmp/out.png --page "Paper Title" --pdf-page 3` saves it directly so you can visually inspect paper figures and equations)
 - `openPdf`: `{ "path": "/abs/path/to/paper.pdf", "title?": "Paper Title", "parent?": "Folder", "newPane?": true }` (opens a local PDF file in a Diaflex PDF reader pane)
 - `getPdfText`: `{ "pageRef": "Paper Title", "startPage?": 1, "endPage?": 5 }` (returns extracted text per page from an imported PDF; `pnpm diaflex context` also includes `currentPage`, `visiblePages`, `selectedText`, and `currentPageText` for any open PDF pane)
-- `splitBlockIntoColumns`: `{ "pageRef": "...", "blockId": "blk-..." }` (wraps a top-level block in two columns, optionally filling the second with Markdown via `content`)
+- `splitBlockIntoColumns`: `{ "pageRef": "...", "blockId": "blk-..." }` (wraps a top-level block in two columns, leaving the right side empty unless `content` supplies Markdown, in which case the new text block ID is returned)
 - `unwrapColumns`: `{ "pageRef": "...", "blockId": "blk-..." }` (flattens a columns row back into stacked vertical blocks)
 - `openPage`: `{ "ref": "Page Title", "newPane": true, "focusedBlockId": "blk-..." }`
 - `closePane`: `{ "paneId?": "pane-..." }` (omit `paneId` to close the active pane)
 - `renamePage`: `{ "ref": "Old Title", "title": "New Title" }`
 - `movePage`: `{ "ref": "Page Title", "parent": "New Parent Title" }` (re-nests a page with its sub-pages; `"parent": null` makes it top-level)
-- `deletePage`: `{ "ref": "Page Title" }`
+- `deletePage`: `{ "ref": "Page Title" }` moves the page and its active descendants to Trash for 30 days. Restore via the sidebar. Archive keeps a branch indefinitely. Restore separately archived parents first.
 - `deleteBlock`: `{ "pageRef": "Page Title", "blockId": "blk-..." }`
 - `addImageToSketch`: `{ "pageRef": "...", "blockId": "...", "dataURL": "data:image/png;base64,...", "x": 80, "y": 80, "width": 360, "height": 240 }`
 - `setEditMode`: `{ "editing": true }`

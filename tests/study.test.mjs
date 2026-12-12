@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { DAY, expireTrash, restoreBranch, shelve } from '../src/store/pageShelf.ts';
 import { linkChoices } from '../src/utils/pageLinks.ts';
 
+import { copyItem, searchLibrary } from '../src/store/library.ts';
+import { inlineSketches, inlineToken } from '../src/utils/inlineSketches.ts';
+
 const pages = Object.fromEntries([
   ['a', null, 'Root'], ['b', 'a', 'Notes'], ['c', 'b', 'Item'], ['d', 'a', 'Sibling'],
   ['e', null, 'Elsewhere'], ['f', 'e', 'Notes'], ['g', 'f', 'Recent'],
@@ -35,4 +38,37 @@ test('picker prioritizes relatives, then recents and distinguishes duplicate tit
   assert.deepEqual(linkChoices(pages,'b',['g','a'],'').slice(0,4).map(i=>i.page.id), ['a','c','d','g']);
   assert.deepEqual(linkChoices(pages,'d',[],'notes').map(i=>i.page.id), ['b','c','f','g']);
   assert.equal(linkChoices(pages,'b',[],'ELSE notes')[0].page.id, 'f');
+});
+
+test('copies keep geometry, group and internal bindings without sharing IDs or mutable data', () => {
+  const shape = { x: 10, y: 20, groupIds: ['group'], index: 'a1' };
+  const item = { id: 'item', name: 'GPU', elements: [
+    { ...shape, id: 'box', type: 'rectangle', boundElements: [{id:'label',type:'text'}] },
+    { ...shape, id: 'label', type: 'text', text: 'Compute', containerId:'box' },
+    { ...shape, id: 'wire', type: 'arrow', startBinding:{elementId:'box'}, endBinding:{elementId:'outside'} },
+  ] };
+  assert.equal(searchLibrary([item], 'gpu COMPUTE')[0].id, 'item');
+  const before = structuredClone(item);
+  const [box,label,arrow] = copyItem(item, 20, -40);
+  assert.deepEqual([box.x,box.y],[30,-20]);
+  assert.equal(box.index,undefined);
+  assert.equal(box.boundElements[0].id,label.id);
+  assert.equal(label.containerId,box.id);
+  assert.equal(arrow.startBinding.elementId,box.id);
+  assert.equal(arrow.endBinding,null);
+  assert.equal(box.groupIds[0],arrow.groupIds[0]);
+  assert.notEqual(box.groupIds[0],'group');
+  assert.notEqual(box.id,copyItem(item, 0, 0)[0].id);
+  box.boundElements[0].id = 'changed';
+  assert.deepEqual(item,before);
+});
+
+test('inline tokens keep backticks and edit one occurrence without touching fenced examples', () => {
+  const scene = [{type:'text',text:'a`b'}];
+  const token = inlineToken(scene);
+  const md = '```md\n'+token+'\n```\n'+token+' and '+token;
+  const items = inlineSketches(md);
+  assert.equal(items.length,2);
+  assert.equal(items[1].start, md.lastIndexOf(token));
+  assert.deepEqual(JSON.parse(items[0].json),scene);
 });

@@ -11,7 +11,9 @@
  *   pnpm diaflex pages
  *   pnpm diaflex page [pageIdOrTitle]
  *   pnpm diaflex markdown [pageIdOrTitle]
- *   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--theme light|dark] [--clean]
+ *   pnpm diaflex library [query]
+ *   pnpm diaflex preview <itemId> [out.png]
+ *   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--inline <N>] [--theme light|dark] [--clean]
  *   pnpm diaflex cmd <action> [jsonArgs]
  *
  * Capture notes (what the user grabbed with Space in the app; works without the dev server):
@@ -443,13 +445,16 @@ Commands:
   pnpm diaflex pages
   pnpm diaflex page [pageIdOrTitle]
   pnpm diaflex markdown [pageIdOrTitle]
-  pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--theme light|dark] [--clean]
+  pnpm diaflex library [query]
+  pnpm diaflex preview <itemId> [out.png]
+  pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--inline <N>] [--theme light|dark] [--clean]
   pnpm diaflex screenshot [outPath] [--pane active|<paneId|pageTitle>] [--no-sidebar]
   pnpm diaflex cmd <action> [jsonArgs]   (or pipe JSON args on stdin)
 
 Both diagrams and sketches accept mixed tabs. Get blockId from context --brief.
   pnpm diaflex cmd addTab '{"blockId":"blk-...","type":"sketch","title":"Detail","elements":[]}'
   pnpm diaflex cmd addTab '{"blockId":"blk-...","type":"diagram","title":"Flow","mermaid":"flowchart LR\\n A --> B"}'
+  pnpm diaflex cmd insertLibrary '{"id":"...","pageRef":"pg-...","blockId":"blk-...","tab":"main","x":0,"y":0}'
   pnpm diaflex cmd setOverlay '{"pageRef":"pg-...","blockId":"blk-...","tab":"main","anchor":"A","elements":[]}'
   pnpm diaflex cmd setTab '{"blockId":"blk-...","tab":"main"}'
   renameTab and deleteTab also take blockId and tab. Pass title to renameTab.
@@ -498,8 +503,12 @@ Capture notes (Space in the app grabs text or a screen region; works without the
       process.stdout.write(out.result);
       return;
     }
-  } else if (sub === 'render') {
+  } else if (sub === 'library') {
+    out = await dispatch('searchLibrary', { query: rest.join(' ') });
+  } else if (sub === 'render' || sub === 'preview') {
     const { positional, flags } = parseFlags(rest);
+    const item = sub === 'preview' ? positional.shift() : undefined;
+    if (sub === 'preview' && !item) throw new Error('Supply an item ID from diaflex library.');
     const outPath = positional[0] || path.join('/tmp', `diaflex-render-${Date.now()}.png`);
     const pdfPageNum = flags['pdf-page'] ? parseInt(String(flags['pdf-page']), 10) : NaN;
     const args = {
@@ -507,10 +516,11 @@ Capture notes (Space in the app grabs text or a screen region; works without the
       ...(flags.block ? { blockId: flags.block } : {}),
       ...(flags.tab ? { tab: String(flags.tab) } : {}),
       ...(flags.clean ? { clean: true } : {}),
+      ...(flags.inline ? { inline: Number(flags.inline) } : {}),
       ...(Number.isFinite(pdfPageNum) ? { pdfPage: pdfPageNum } : {}),
       ...(flags.theme === 'light' || flags.theme === 'dark' ? { theme: flags.theme } : {}),
     };
-    out = await dispatch('renderBlock', args);
+    out = item ? await dispatch('previewLibrary', { id: item }) : await dispatch('renderBlock', args);
     if (out.ok && out.result?.dataURL?.startsWith('data:image/png;base64,')) {
       const b64 = out.result.dataURL.slice('data:image/png;base64,'.length);
       const absOut = path.resolve(outPath);
@@ -525,6 +535,7 @@ Capture notes (Space in the app grabs text or a screen region; works without the
             blockId: out.result.blockId,
             ...(out.result.tabId ? { tabId: out.result.tabId } : {}),
             blockType: out.result.blockType,
+            size: out.result.size,
             title: out.result.title,
             width: out.result.width,
             height: out.result.height,
