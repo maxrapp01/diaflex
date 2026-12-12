@@ -43,13 +43,13 @@ export function CanvasToolbar({ block, pageId, paneId, focused, onToggleFocus, o
     ] },
     { name: 'Layout', items: layout },
     { name: 'View', items: [
+      ...fit && !onCloseLightbox ? [{ label: 'Fit view (0)', icon: Scan, run: fit }] : [],
       ...zoom ? [
         { label: 'Zoom in', icon: ZoomIn, run: () => zoom('in') },
         { label: 'Zoom out', icon: ZoomOut, run: () => zoom('out') },
       ] : [],
       ...view,
       ...onCloseLightbox ? [] : [
-        { label: 'Full screen (E)', icon: Expand, run: () => openLightbox({ pageId, blockId: block.id, paneId }) },
         ...focused ? [] : [{ label: 'Focus in pane', icon: Maximize2, run: onToggleFocus }],
         ...onOpenInNewPane ? [{ label: 'Open in new pane', icon: Columns2, run: onOpenInNewPane }] : [],
       ],
@@ -70,7 +70,10 @@ export function CanvasToolbar({ block, pageId, paneId, focused, onToggleFocus, o
         {tabsInMenu && tabs}
         {groups.map(g => <div key={g.name}><small>{g.name}</small>{actions(g.items)}</div>)}
       </Popover>}
-    {fit && <button className="icon-btn" title="Fit view (0)" aria-label="Fit view" onClick={fit}>
+    {!onCloseLightbox ? <button type="button" className="icon-btn" title="Full screen (E)" aria-label="Full screen"
+      onClick={() => openLightbox({ pageId, blockId: block.id, paneId })}>
+      <Expand size={14} />{!compact && 'Full'}
+    </button> : fit && <button type="button" className="icon-btn" title="Fit view (0)" aria-label="Fit view" onClick={fit}>
       <Scan size={14} />{!compact && 'Fit'}
     </button>}
     {layers}
