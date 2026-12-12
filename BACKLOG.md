@@ -35,3 +35,4 @@
 
 - [ ] Review the combined page and diagram controls for duplicate actions. Even at full width, keep only frequent actions visible. Try keeping Fit, Layers (when available) and Edit or Done one click away. Group secondary tools under expandable menus such as Add (Node, Subgraph, new tab), Layout and View.
 - [ ] Adapt to the pane width. Move lower-priority groups into More before labels collide or controls get clipped. Check wide and narrow panes in View and Edit, especially the overlapping Node and Subgraph buttons in a focused diagram. Keep the toolbar on one row and every action reachable.
+- [ ] Remove the persistent “Scroll zooms” reminder from the canvas. Keep scroll-to-zoom behavior unchanged.
