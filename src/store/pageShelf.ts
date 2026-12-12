@@ -65,7 +65,11 @@ export function expireTrash(state: WorkspaceState, now = Date.now()): WorkspaceS
     const blocks = mapLeafBlocks(page.blocks, block => mapDiagrams(unlinkDeletedChildren(block, ids), diagram => ({
       ...diagram, nodes: diagram.nodes.map(unlink), subgraphs: diagram.subgraphs.map(unlink),
     })));
-    return [page.id, { ...page, blocks }];
+    const concept = page.concept && { ...page.concept,
+      links: page.concept.links.filter(edge => !ids.has(edge.target)),
+      sourcePageIds: page.concept.sourcePageIds.filter(id => !ids.has(id)),
+    };
+    return [page.id, { ...page, blocks, concept }];
   }));
   return {
     ...state, pages: clean(state.pages),

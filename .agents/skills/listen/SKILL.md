@@ -19,6 +19,8 @@ Only run this when the user invoked `/listen` or asked you in words to listen fo
 
 Verify the name and current session with `pnpm diaflex listeners`. Tell the user the name shown beside Send. When multiple chats listen, the user can choose the destination in Ask or Queue. Only the chosen chat can claim a directed request. The app's **Focus** pill (top right) turns light green while a session listens, in the tab agents follow (the one the user last clicked in).
 
+**Write → Map concept (`write/map`).** Map the selected term even when the question is blank. Run `pnpm diaflex concepts` to reuse existing titles, aliases and categories. Pipe a JSON object or array to `pnpm diaflex map` with `title`, `category`, a one-sentence `summary` and optional `aliases`, `links` (`{relation,target}` pairs), `sourcePageId` (the captured `where.pageId`) and `sources` (`{title,url}` pairs). Link to existing titles or titles in the same array. Keep the reader in place and use the matching returned page ID for `pnpm diaflex done <noteId> --page-id <pageId>`.
+
 To stop listening later: `pnpm diaflex unlisten`.
 
 No em-dashes anywhere.

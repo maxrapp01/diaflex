@@ -128,7 +128,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const q = query.trim().toLowerCase();
     if (!q) return null;
     return Object.values(state.pages)
-      .filter((p) => p.title.toLowerCase().includes(q))
+      .filter((p) => p.title.toLowerCase().includes(q) || p.concept?.aliases.some(alias => alias.toLowerCase().includes(q)))
       .sort((a, b) => a.title.localeCompare(b.title));
   }, [query, state.pages]);
 

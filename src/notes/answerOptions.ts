@@ -3,7 +3,7 @@ import type { NoteAnchor, NoteIntent, NoteIntentMode } from './notesTypes';
 export const formats = { auto: 'Auto', draw: 'Draw', diagram: 'Diagram', write: 'Write' } as const;
 
 type Variant = NonNullable<NoteIntent['variant']>;
-type Option = { variant: Variant; label: string; canRework?: boolean };
+type Option = { variant: Variant; label: string; canRework?: boolean; hint?: string };
 export const reworks: Option[] = [
   { variant: 'redraw', label: 'Clearer' },
   { variant: 'reframe', label: 'New angle' },
@@ -18,13 +18,14 @@ export function answerOptions(anchor: NoteAnchor | null, mode: NoteIntentMode): 
     if (block) options.push({ variant: 'below', label: 'Below' });
     if (anchor) options.push({ variant: 'new-page', label: 'New page' });
     options.push({ variant: 'concise', label: 'Short answer' });
+    options.push({ variant: 'map', label: 'Map concept', hint: 'Save the selection in Concepts and link it to related ideas' });
   }
   if (block && (mode === 'draw' || mode === 'diagram')) {
     const sourceMode = anchor.blockType === 'diagram' ? 'diagram' : 'draw';
     if (canvas && mode === sourceMode) {
       options.push({ variant: 'extend', label: 'Extend' });
     } else if (canvas && mode === 'draw') {
-      options.push({ variant: 'overlay', label: 'On diagram' });
+      options.push({ variant: 'overlay', label: 'On diagram', hint: 'Add a drawing you can hide' });
     }
     // The existing note protocol uses new-tab for a new visual below prose too.
     options.push({ variant: 'new-tab', label: canvas ? 'New tab' : 'Below', canRework: canvas });

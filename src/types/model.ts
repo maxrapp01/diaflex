@@ -179,6 +179,8 @@ export interface PdfMetadata {
 }
 
 export interface PageItem {
+  conceptIndex?: boolean;
+  concept?: import('../store/concepts').Concept;
   id: string;
   title: string;
   parentId: string | null;

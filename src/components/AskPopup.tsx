@@ -259,7 +259,7 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, route, onSubmit, onCl
             aria-label="Question"
             disabled={busy}
             rows={2}
-            placeholder={parts.length > 1 ? 'Ask about picks by number' : 'Ask a question…'}
+            placeholder={variant === 'map' ? 'Map the selection or name a term…' : parts.length > 1 ? 'Ask about picks by number' : 'Ask a question…'}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
           />
@@ -289,7 +289,7 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, route, onSubmit, onCl
               const selected = placement(variant) === item.variant;
               return (
                 <button key={item.variant} type="button" disabled={busy} aria-pressed={selected}
-                  title={item.variant === 'nest' ? nestHelp : item.variant === 'overlay' ? 'Add a drawing you can hide' : undefined}
+                  title={item.variant === 'nest' ? nestHelp : item.hint}
                   onClick={() => choose({ mode, depth, variant: selected ? undefined : item.variant })}>
                   {item.label}
                 </button>

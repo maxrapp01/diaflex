@@ -14,7 +14,7 @@ export type NoteStatus = 'queued' | 'sent' | 'working' | 'done';
 export type NoteIntentMode = 'auto' | 'draw' | 'diagram' | 'write';
 
 export type DrawVariant = 'overlay' | 'extend' | 'redraw' | 'reframe' | 'new-tab' | 'nest';
-export type WriteVariant = 'beside' | 'below' | 'concise' | 'new-page';
+export type WriteVariant = 'beside' | 'below' | 'concise' | 'new-page' | 'map';
 
 export const DEPTH_LABELS = { deeper: 'Deeper', simpler: 'Simpler' } as const;
 
@@ -179,6 +179,7 @@ export const WRITE_VARIANT_LABELS: Record<WriteVariant, string> = {
   below: 'Section below',
   concise: 'Short answer',
   'new-page': 'New page',
+  map: 'Map concept',
 };
 
 export const BATCH_MODE_LABELS: Record<BatchMode, string> = {

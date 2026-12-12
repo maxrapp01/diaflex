@@ -115,6 +115,11 @@
   flex: auto;
 }
 
+/* Leave room for all five choices when writing about a canvas. */
+.ask-options:has(> :nth-child(5)) button {
+  padding-inline: 2px;
+}
+
 .ask-formats button:hover,
 .ask-options button:hover,
 .ask-repeat:hover {

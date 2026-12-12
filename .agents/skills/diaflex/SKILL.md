@@ -53,6 +53,21 @@ pnpm diaflex context
 With several Diaflex tabs open, commands go to the tab the user last clicked or typed in.
 If `connectedTabs` is `0` or `pnpm dev` is not running, fall back to Section 4 (portable Markdown / `</>` drawer paste).
 
+### Map a concept
+
+For “map this” or a `write/map` capture, use the captured term and source page, even when the question is blank. Run `pnpm diaflex concepts` (or add a search phrase) first. Reuse an existing title, alias or category when appropriate. Keep the selected term first, with one short explanation grounded in its lesson, and connect only useful neighbors. Use fresh sources. Keep personal notes and unrelated pages intact.
+
+```bash
+pnpm diaflex map <<'JSON'
+[
+  {"title":"3FS","category":"Distributed file system","summary":"A shared drive for training workers.","aliases":["Fire-Flyer File System"],"sourcePageId":"pg-REPLACE","links":[{"relation":"stores metadata in","target":"FoundationDB"}],"sources":[{"title":"3FS design","url":"https://github.com/deepseek-ai/3FS/blob/main/docs/design_notes.md"}]},
+  {"title":"FoundationDB","category":"Database","summary":"Stores key-value pairs in transactions."}
+]
+JSON
+```
+
+One object or a batch works. Targets must already be mapped or in the batch. Links are directional and visible at both ends. The command merges aliases, sources and links, updates the summary and category, and preserves personal blocks. To correct outdated connections, supply the complete desired outgoing list with `replaceLinks: true`. The index is pinned automatically. Verify with `pnpm diaflex concepts "term"` and use the returned `pageId` for History. Leave the user's panes alone.
+
 ### Read pages and export Markdown
 ```bash
 # List all pages, open panes, and block IDs/types
@@ -296,6 +311,7 @@ Each note gives `question` (verbatim, may be empty: then explain what was captur
 | `diagram` | Answer with a Mermaid diagram. `diagram/extend` updates the captured diagram; `redraw`, `reframe` and `new-tab` use `addTab` with type `diagram` on the captured canvas. |
 | `write/beside` | Send a short explanation using `splitBlockIntoColumns` with `content`. |
 | `write/below` | `addMarkdown` with `afterBlockId` set to the captured block. |
+| `write/map` | Follow Map a concept above. Save in Concepts, even with no typed question. |
 | `write/concise` | 2 to 5 sentences of Markdown right below the block. |
 | `write/new-page` | `createPage` as a child of the note's page, then answer there. |
 

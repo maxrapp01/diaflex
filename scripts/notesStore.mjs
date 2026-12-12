@@ -394,6 +394,9 @@ export function describeNote(root, n) {
     id: n.id,
     question: n.question,
     intent: n.intent?.variant ? `${n.intent.mode}/${n.intent.variant}` : n.intent?.mode ?? 'auto',
+    ...(n.intent?.mode === 'write' && n.intent.variant === 'map' && {
+      mapping: 'Map the selected term in Concepts, even with no question. Check pnpm diaflex concepts for matches. Pipe one JSON object or an array to pnpm diaflex map with title, category, summary, optional aliases, links [{relation,target}], sourcePageId from where.pageId and sources [{title,url}]. Target existing or same-batch concept titles. Use the returned pageId for pnpm diaflex done.',
+    }),
     ...(n.intent?.depth ? { depth: n.intent.depth } : {}),
     capture: n.capture?.kind,
     ...(n.capture?.image ? { image: path.join(notesPaths(root).dir, n.capture.image) } : {}),

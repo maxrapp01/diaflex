@@ -1,3 +1,4 @@
+import { planConcepts, type ConceptInput } from './concepts';
 import { expireTrash, restoreBranch, shelve } from './pageShelf';
 import { flipPanes, type FlipAxis } from '../utils/paneFlip';
 import { linkCanvasPick, linkHighlight, type NestSource } from '../notes/nest';
@@ -458,6 +459,7 @@ export interface WorkspaceContextValue {
   setSidebarWidth: (width: number) => void;
   toggleSidebar: () => void;
   // Page CRUD
+  mapConcepts: (data: ConceptInput | ConceptInput[]) => ReturnType<typeof planConcepts>['result'];
   createPage: (parentId: string | null, title?: string, initialBlocks?: PageBlock[], nav?: NavOptions, linkFrom?: NestSource) => string;
   renamePage: (pageId: string, title: string) => void;
   deletePage: (pageId: string) => void;
@@ -907,6 +909,18 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     return () => window.removeEventListener('hashchange', followCanvasLink);
   }, [workspaceReady, closeLightbox, openPage, setActiveSketchTab]);
 
+  const mapConcepts = useCallback((data: ConceptInput | ConceptInput[]) => {
+    const current = latestStateRef.current;
+    const { pages, result } = planConcepts(current, data);
+    const changes = Object.fromEntries([result.indexId, ...result.mapped.map(m => m.pageId)].map(id => [id, pages[id]]));
+    recordUndoSnapshot(current.pages);
+    setState(prev => ({
+      ...prev, pages: { ...prev.pages, ...changes },
+      pinnedPageIds: [...new Set([...(prev.pinnedPageIds ?? []), result.indexId])],
+    }));
+    return result;
+  }, [recordUndoSnapshot]);
+
   const createPage = useCallback(
     (parentId: string | null, title = 'Untitled Page', initialBlocks?: PageBlock[], nav?: NavOptions, linkFrom?: NestSource) => {
       const id = newPageId();
@@ -958,7 +972,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const page = prev.pages[pageId];
       if (!page || page.title === clean) return prev;
       recordUndoSnapshot(prev.pages, `rename:${pageId}`);
-      const pages = { ...prev.pages, [pageId]: { ...page, title: clean, updatedAt: Date.now() } };
+      const concept = page.concept && { ...page.concept, aliases: [...new Set([...page.concept.aliases, page.title])]
+        .filter(a => a.toLowerCase() !== clean.toLowerCase()) };
+      const pages = { ...prev.pages, [pageId]: { ...page, concept, title: clean, updatedAt: Date.now() } };
 
       // Keep [[Old Title]] links pointing at this page, but only when the old title was
       // unambiguous and the new one does not collide with another page.
@@ -1037,6 +1053,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       const maxOrder = siblings.reduce((m, p) => Math.max(m, p.order), -1);
       const created: PageItem = {
         ...src,
+        conceptIndex: undefined,
+        concept: src.concept ? { ...src.concept, aliases: [] } : undefined,
         id,
         title: `${src.title} (Copy)`,
         order: maxOrder + 1,
@@ -2105,6 +2123,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setSidebarWidth,
       toggleSidebar,
       createPage,
+      mapConcepts,
       renamePage,
       deletePage,
       archivePage,
@@ -2185,6 +2204,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       setSidebarWidth,
       toggleSidebar,
       createPage,
+      mapConcepts,
       renamePage,
       deletePage,
       archivePage,

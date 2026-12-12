@@ -222,7 +222,7 @@ const NoteRow: React.FC<{
           />
         ) : (
           <div className={`note-question${note.question ? '' : ' is-empty'}`}>
-            {note.question || 'Explain this'}
+            {note.question || (note.intent.variant === 'map' ? 'Map this selection' : 'Explain this')}
           </div>
         )}
 

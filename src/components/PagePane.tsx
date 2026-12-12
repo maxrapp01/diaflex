@@ -1,3 +1,4 @@
+import { ConceptMap } from './ConceptMap';
 import { ConnectionCue } from './ConnectionCue';
 import { Popover } from './Popover';
 import { usePaneScroll } from './usePaneScroll';
@@ -152,7 +153,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
     () =>
       page
         ? Object.values(state.pages)
-            .filter((p) => p.parentId === page.id)
+            .filter((p) => p.parentId === page.id && !(page.conceptIndex && p.concept))
             .sort((a, b) => a.order - b.order)
         : [],
     [page, state.pages]
@@ -513,6 +514,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
             <PageTitle title={page.title} editable={editMode} onRename={(t) => renamePage(page.id, t)} />
           </div>
 
+          {(page.conceptIndex || page.concept) && <ConceptMap page={page} paneId={pane.id} />}
           <div className={`block-list${editMode ? ' is-editing' : ''}`}>
             {editMode && (
               <div className="block-insert-zone">

@@ -98,6 +98,19 @@ function exportLeafBlockToMarkdown(
   return parts.join('\n');
 }
 
+function conceptText(page: PageItem, pages: Record<string, PageItem>): string[] {
+  const c = page.concept;
+  if (!c) return [];
+  const lines = [
+    ...c.links.flatMap(l => pages[l.target] ? [`- ${page.title} ${l.relation} ${pages[l.target].title}`] : []),
+    ...Object.values(pages).flatMap(p => p.concept?.links.filter(l => l.target === page.id)
+      .map(l => `- ${p.title} ${l.relation} ${page.title}`) ?? []),
+    ...c.sourcePageIds.flatMap(id => pages[id] ? ['- From ' + pages[id].title] : []),
+    ...c.sources.map(s => `- [${s.title}](${s.url})`),
+  ];
+  return [[c.category, ...c.aliases].join(' · '), c.summary, lines.join('\n')].filter(Boolean);
+}
+
 /**
  * Exports a single PageItem to standard GitHub/Obsidian-compatible Markdown.
  * Supports unlimited interleaved text, diagram, sketch, and multi-column blocks.
@@ -107,7 +120,7 @@ export function exportPageToMarkdown(
   allPages: Record<string, PageItem>,
   options: MarkdownExportOptions
 ): string {
-  const sections: string[] = [`# ${page.title}`];
+  const sections: string[] = [`# ${page.title}`, ...conceptText(page, allPages)];
 
   for (const block of page.blocks) {
     if (block.type === 'columns') {
@@ -166,7 +179,7 @@ export async function exportPortablePage(
   options: Pick<MarkdownExportOptions, 'includeStyles' | 'colorKey'>
 ): Promise<Blob> {
   const zip = new JSZip();
-  const sections = [`# ${page.title}`];
+  const sections = [`# ${page.title}`, ...conceptText(page, pages)];
   let assetNumber = 0;
   for (const block of flattenLeafBlocks(page.blocks)) {
     if (block.type === 'markdown') {

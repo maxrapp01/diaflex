@@ -14,7 +14,9 @@
  *   pnpm diaflex library [query]
  *   pnpm diaflex preview <itemId> [out.png]
  *   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--inline <N>] [--theme light|dark] [--clean]
- *   pnpm diaflex cmd <action> [jsonArgs]
+ *   pnpm diaflex concepts [query]          find concepts by title, alias, category or summary
+  pnpm diaflex map                       upsert linked concepts from JSON on stdin
+  pnpm diaflex cmd <action> [jsonArgs]
  *
  * Capture notes (what the user grabbed with Space in the app; works without the dev server):
  *   pnpm diaflex inbox                 claim + print notes the user sent to AI
@@ -155,6 +157,7 @@ const HOW_TO_ANSWER = [
   'A note with `parts` holds several picks (numbered 1..N, each with its own image, text and pickedId); the question may refer to them by number.',
   'Start from the picks and text; open `layers.fullScreen` only when the surroundings matter; run `layers.source` when you will edit or extend that block.',
   'Depth is relative to the selection. For deeper, unpack the mechanism with evidence, worked steps and edge cases. For simpler, explain the same idea in plain words with a familiar example. Keep the requested format and placement.',
+  'write/map = follow the note mapping instructions, even without a typed question. Save to Concepts and record the selected concept page in History.',
   'write/beside = splitBlockIntoColumns with pageRef, blockId and content. Put a short explanation beside the visual. For follow-ups reuse the example and edit the existing explanation.',
   'draw/overlay = read the diagram tab, then cmd setOverlay with pageRef, blockId, tab, anchor node ID and compact elements relative to its top left. Render and inspect. Keep the underlying diagram intact.',
   'draw/nest or diagram/nest = create a linked child page. Pipe the answer Markdown including the requested canvas into pnpm diaflex nest <id> --title "<title>".',
@@ -449,6 +452,8 @@ Commands:
   pnpm diaflex preview <itemId> [out.png]
   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--inline <N>] [--theme light|dark] [--clean]
   pnpm diaflex screenshot [outPath] [--pane active|<paneId|pageTitle>] [--no-sidebar]
+  pnpm diaflex concepts [query]          find concepts by title, alias, category or summary
+  pnpm diaflex map                       upsert linked concepts from JSON on stdin
   pnpm diaflex cmd <action> [jsonArgs]   (or pipe JSON args on stdin)
 
 Both diagrams and sketches accept mixed tabs. Get blockId from context --brief.
@@ -493,6 +498,11 @@ Capture notes (Space in the app grabs text or a screen region; works without the
     out = await dispatch(sub === 'tabs' ? 'listTabs' : 'getTab', {
       pageRef: flags.page, blockId: flags.block, tab: flags.tab || positional.join(' ') || undefined,
     });
+  } else if (sub === 'concepts') {
+    out = await dispatch('concepts', { query: rest.join(' ') });
+  } else if (sub === 'map') {
+    const json = rest.length && rest[0] !== '-' ? rest.join(' ') : await readStdin();
+    out = await dispatch('mapConcepts', { entries: JSON.parse(json) });
   } else if (sub === 'pages') {
     out = await dispatch('listPages');
   } else if (sub === 'page') {
