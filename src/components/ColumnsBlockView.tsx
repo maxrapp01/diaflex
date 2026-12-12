@@ -1,3 +1,4 @@
+import { AddTabButtons } from './CanvasTabs';
 import React, { useMemo, useRef } from 'react';
 import {
   ArrowDown,
@@ -46,7 +47,7 @@ export const ColumnsBlockView: React.FC<ColumnsBlockViewProps> = ({
   const gridTemplateColumns = useMemo(() => {
     const parts: string[] = [];
     for (let i = 0; i < ratios.length; i++) {
-      parts.push(`minmax(0, ${(ratios[i] * 100).toFixed(2)}fr)`);
+      parts.push(`minmax(164px, ${(ratios[i] * 100).toFixed(2)}fr)`);
       if (i < ratios.length - 1) {
         parts.push(editMode ? '12px' : '16px');
       }
@@ -135,6 +136,7 @@ export const ColumnsBlockView: React.FC<ColumnsBlockViewProps> = ({
                 >
                   {editMode && (
                     <div className="column-item-controls">
+                      {leaf.type !== 'markdown' && <div className="column-tabs"><AddTabButtons pageId={pageId} blockId={leaf.id} /></div>}
                       <button
                         type="button"
                         className="icon-btn"

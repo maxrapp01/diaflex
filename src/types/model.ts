@@ -228,7 +228,16 @@ export type PaneLayoutMode =
   | 'top-2-bottom-1'
   | 'grid-2x2';
 
+export interface ShelvedBranch {
+  id: string;
+  pages: Record<string, PageItem>;
+  pin: number;
+  /** Archive items have no expiry. */
+  expires?: number;
+}
+
 export interface WorkspaceState {
+  shelf?: ShelvedBranch[];
   pages: Record<string, PageItem>;
   panes: PaneItem[];
   activePaneId: string;

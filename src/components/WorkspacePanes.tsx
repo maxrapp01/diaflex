@@ -461,6 +461,7 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
               slotStyle={getSlotStyle(idx)}
               isActive={pane.id === state.activePaneId}
               canClose={visiblePanes.length > 1}
+              sources={drillSourcesByTarget}
               parentSources={parentSources}
               activeDrillLink={activeLink}
               openDrillLinkMap={openDrillLinkMap}

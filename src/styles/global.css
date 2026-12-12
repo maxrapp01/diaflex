@@ -813,30 +813,29 @@ button {
   vector-effect: non-scaling-stroke;
 }
 
-.pane-link-outline.is-hot rect,
-.drill-halo.is-hot {
-  stroke-width: 3.5;
-  opacity: 1;
-  animation: drill-march 700ms linear infinite;
-}
+.pane-link-outline.is-hot rect, .drill-halo.is-hot { opacity: 1; }
 
-.pane-link-outline.is-hot {
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--link-color) 7%, transparent);
+.connection-cue {
+  position: absolute;
+  z-index: 26;
+  top: 42px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 90%;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  padding: 5px 12px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font-size: 12px;
+  box-shadow: var(--shadow-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
-
-@keyframes drill-march {
-  to {
-    stroke-dashoffset: -24;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pane-link-outline.is-hot rect,
-  .drill-halo.is-hot {
-    animation: none;
-  }
-}
+.connection-cue.bottom { top: auto; bottom: 10px; }
+.connection-cue:hover { color: var(--accent); }
 
 .pane-shell.is-drill-child .pane-header {
   padding-top: 2px;
@@ -1153,6 +1152,9 @@ dialog.diagram-lightbox::backdrop {
   transition: opacity 120ms ease;
 }
 
+.block-wrapper:has(> .block-controls):has(> .diagram-card) { padding-top: 16px; }
+.block-wrapper:has(> .diagram-card) > .block-controls { top: -12px; }
+
 .block-wrapper:hover > .block-controls,
 .block-wrapper:focus-within > .block-controls {
   opacity: 1;
@@ -1213,28 +1215,21 @@ dialog.diagram-lightbox::backdrop {
   gap: 6px;
 }
 
-.md-link-picker {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 4px 0 7px;
-  border-radius: 5px;
-  border: 1px solid var(--border-strong);
-  background: var(--bg-elevated);
-  color: var(--text-secondary);
-}
-
-.md-link-picker select {
-  border: none;
-  background: transparent;
+.link-picker input {
+  width: 100%;
+  padding: 7px;
+  background: var(--bg-pane);
   color: inherit;
-  font: inherit;
-  font-size: 11.5px;
-  max-width: 132px;
-  outline: none;
-  cursor: pointer;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
 }
+.link-picker [role="listbox"] { max-height: min(35vh, 300px); overflow: auto; }
+.link-picker span, .link-picker small { display: block; padding: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.page-shelf span { text-align: left; flex: 1; overflow-wrap: anywhere; }
+.page-shelf small { padding: 2px 0; }
+.sidebar-footer > .icon-btn { font-size: 12px; }
+.md-editor-actions { flex-wrap: wrap; }
+.md-editor-actions .icon-btn { font-size: 11.5px; white-space: nowrap; }
 
 /* Page links: [[Page Title]] */
 .md-prose a.md-page-link {
@@ -1387,6 +1382,7 @@ dialog.diagram-lightbox::backdrop {
 
 .md-editor-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: 4px 8px;
@@ -1561,25 +1557,75 @@ dialog.diagram-lightbox::backdrop {
   height: 100%;
 }
 
-.diagram-toolbar {
+.diagram-toolbar, .canvas-title {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 5px 8px;
-  background: var(--bg-subtle);
-  border-bottom: 1px solid var(--border-subtle);
-  min-height: 36px;
+  min-width: 0;
+  gap: 2px;
 }
 
-.diagram-toolbar-group {
+.diagram-toolbar {
+  padding: 4px;
+  background: var(--bg-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  min-height: 35px;
+  flex: none;
+}
+
+.canvas-title {
+  flex: 1;
+  overflow: hidden;
+}
+
+.diagram-toolbar > button {
+  flex: none;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.study-popover {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  width: min(216px, 95vw);
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-md);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  overflow: auto;
+}
+
+.study-popover small {
+  display: block;
+  padding: 5px 8px;
+  color: var(--text-muted);
+}
+
+.study-popover > button, .study-popover > div > button {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 3px;
-  min-width: 0;
+  gap: 8px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 6px 8px;
+  width: 100%;
+  border-radius: 5px;
+  cursor: pointer;
 }
+
+.study-popover.link-picker, .study-popover.page-shelf { width: min(320px, 95vw); }
+.study-popover.link-picker [role="option"] { display: block; text-align: left; }
+.study-popover.link-picker small { padding: 1px 0; }
+.study-popover button:hover, .study-popover button[aria-selected="true"] { background: var(--bg-hover); }
+.study-popover button:disabled { opacity: 0.4; }
+.study-popover button[aria-pressed="true"] { color: var(--accent); }
+.study-popover > .sketch-tabs { flex-wrap: wrap; }
+.study-popover > .sketch-tabs button.sketch-tab-close { width: 16px; padding: 0; }
 
 .toolbar-sep {
   width: 1px;
@@ -1596,7 +1642,7 @@ dialog.diagram-lightbox::backdrop {
   font-weight: 600;
   flex: 1 1 180px;
   width: 180px;
-  min-width: 96px;
+  min-width: 0;
   max-width: 320px;
   padding: 2px 5px;
   border-radius: 4px;
@@ -2307,11 +2353,6 @@ kbd {
   box-shadow: 0 0 0 1px light-dark(rgba(148, 163, 184, 0.28), rgba(148, 163, 184, 0.18));
 }
 
-.canvas-hud-armed {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
 /* Multi-Column Page Block */
 .columns-block {
   position: relative;
@@ -2369,21 +2410,21 @@ kbd {
   min-width: 0;
 }
 
+.column-tabs {
+  display: flex;
+  margin-right: auto;
+}
+
 .column-item-controls {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  z-index: 8;
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  margin-bottom: 3px;
   align-items: center;
   gap: 2px;
   padding: 2px;
   border-radius: 6px;
-  background: var(--bg-elevated);
-  border: 1px solid var(--border-subtle);
-  box-shadow: var(--shadow-sm);
-  opacity: 0;
-  transition: opacity 120ms ease;
+  opacity: 0.68;
 }
 
 .column-item-wrapper:hover > .column-item-controls,
@@ -2436,7 +2477,19 @@ kbd {
 }
 
 /* Collapse multi-column blocks to a single stack when a split pane gets narrow */
+.column-item-wrapper .small-preview {
+  min-height: 112px;
+  height: clamp(112px, 18cqh, 176px);
+}
+
+.column-item-wrapper .small-preview :is(.canvas-hud, .sketch-preview-hint) { display: none; }
+
 @container (max-width: 580px) {
+  .columns-grid:has(.column-cell:nth-child(5)) { grid-template-columns: minmax(0, 1fr) !important; gap: 10px; }
+  .columns-grid:has(.column-cell:nth-child(5)) .columns-divider { display: none; }
+}
+
+@container (max-width: 440px) {
   .columns-grid {
     grid-template-columns: minmax(0, 1fr) !important;
     gap: 10px;
@@ -2720,10 +2773,6 @@ kbd {
 }
 
 /* Sketch tabs: follow-up drawings kept inside one sketch block, shown in the toolbar row */
-.diagram-toolbar-group.has-sketch-tabs {
-  flex: 1 1 auto;
-  min-width: 0;
-}
 
 .sketch-tabs {
   display: flex;
@@ -3665,7 +3714,7 @@ kbd {
 /* Focused diagram/sketch: its toolbar lives in the pane header, so the pane has one header row */
 .pane-header.has-block .pane-breadcrumbs {
   flex: 0 1 auto;
-  max-width: 40%;
+  max-width: 25%;
 }
 
 .pane-header.has-block .crumb-btn {
@@ -3689,17 +3738,6 @@ kbd {
   background: transparent;
   border-bottom: none;
   min-height: 0;
-}
-
-.pane-header-block > .diagram-toolbar > .diagram-toolbar-group:first-child {
-  flex-wrap: nowrap;
-  overflow: hidden;
-  flex: 1 1 auto;
-}
-
-.pane-header-block > .diagram-toolbar > .diagram-toolbar-group:last-child {
-  flex-wrap: nowrap;
-  flex-shrink: 0;
 }
 
 /* Focused block: the back arrow returns to the page, so only the page crumb stays */
@@ -3971,3 +4009,40 @@ kbd {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
+
+@container (max-width: 420px) {
+  .pane-header.has-block { padding: 0 3px; gap: 2px; }
+  .pane-header.has-block .pane-breadcrumbs { flex: none; }
+  .pane-header.has-block .pane-breadcrumbs > :not(.icon-btn) { display: none; }
+}
+
+.workspace-main { container-type: inline-size; }
+@container (max-width: 820px) {
+  .workspace-topbar { padding: 0 4px; gap: 2px; }
+  .topbar-left, .topbar-right { gap: 2px; }
+  .topbar-right :is(.auto-zoom-btn span, kbd) { display: none; }
+  .layout-btn { width: 21px; }
+  .mode-btn { padding: 0 4px; }
+}
+
+.inline-sketch {
+  display: inline-flex;
+  vertical-align: middle;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  max-width: min(140px, 100%);
+  min-width: 40px;
+  padding: 1px 3px;
+  margin: 0 3px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  cursor: zoom-in;
+}
+.inline-sketch:hover { border-color: var(--accent); }
+.inline-sketch img { width: auto; height: 100%; max-width: 100%; object-fit: contain; }
+.inline-view[open] { display: flex; flex-direction: column; padding: 0; background: var(--bg-pane); }
+.inline-view .lightbox-body img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.inline-view .sketch-excalidraw-host { flex: 1; min-height: 0; }

@@ -16,6 +16,10 @@ How to draw (commands, compact Excalidraw JSON, layout hygiene) lives in the `di
 
 For **Draw on diagram**, use the Diaflex skill's `setOverlay` command. One circle, path or tiny worked value can answer a question about a specific step. Keep the diagram's labels legible with the drawing visible, and the graph understandable with it hidden. Use a tab for a new scene.
 
+For a familiar icon or reusable component, check `pnpm diaflex library <query>` and inspect a `pnpm diaflex preview <itemId> /tmp/item.png` before drawing from scratch. Use the Diaflex skill's `insertLibrary` example to place independent editable copies, then connect them by their new IDs.
+
+For a tiny picture inside one sentence, use the inline sketch syntax in the Diaflex skill. For a worked example beside a larger canvas, use two columns.
+
 Keep the reasoning outside the picture when it takes more than a label. A small worked example can sit beside a compact drawing or below a wide one. Continue the same example when the reader asks for more depth.
 
 For **Draw → Nest**, use `pnpm diaflex nest <noteId> --title "<concept>" < answer.md` with an Excalidraw fence. This creates a linked child page in the background. Render it by page, block and tab ID, then record those IDs with `pnpm diaflex done` for History.

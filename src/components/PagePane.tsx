@@ -1,3 +1,5 @@
+import { ConnectionCue } from './ConnectionCue';
+import { Popover } from './Popover';
 import { usePaneScroll } from './usePaneScroll';
 import { canvasView } from '../utils/sketchTabs';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -15,6 +17,7 @@ import {
   FileText,
   Folder,
   Network,
+  MoreVertical,
   PenTool,
   Pin,
   PinOff,
@@ -94,6 +97,7 @@ interface PagePaneProps {
   slotStyle: React.CSSProperties;
   isActive: boolean;
   canClose: boolean;
+  sources: Map<string, DrillParentSource[]>;
   parentSources: DrillParentSource[];
   activeDrillLink?: DrillLink;
   openDrillLinkMap: Record<string, DrillLink>;
@@ -105,6 +109,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
   slotStyle,
   isActive,
   canClose,
+  sources,
   parentSources,
   activeDrillLink,
   openDrillLinkMap,
@@ -291,7 +296,9 @@ export const PagePane: React.FC<PagePaneProps> = ({
           : slotStyle
       }
       onMouseDown={() => setActivePane(pane.id)}
+      {...linkHoverProps}
     >
+      <ConnectionCue key={"cue-" + scroll.visit} pane={pane} sources={sources} links={openDrillLinkMap} />
       {/* This outline uses the same ink as the source badge. */}
       {activeDrillLink && (
         <div className={`pane-link-outline${isLinkHovered ? ' is-hot' : ''}`} aria-hidden="true">
@@ -300,7 +307,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
           </svg>
         </div>
       )}
-      <header className={`pane-header${focusedBlock ? ' has-block' : ''}`} {...linkHoverProps}>
+      <header className={`pane-header${focusedBlock ? ' has-block' : ''}`}>
         {toolbarToggle}
         <div className="pane-breadcrumbs">
           {focusedBlock ? (
@@ -412,6 +419,16 @@ export const PagePane: React.FC<PagePaneProps> = ({
         {focusedBlock && <div className="pane-header-block" ref={setToolbarHost} />}
 
         <div className="pane-header-actions">
+          {focusedBlock ? (
+            <Popover label="Pane actions" button={<MoreVertical size={15} />}>
+              <button onClick={() => setTargetPane(isTarget ? null : pane.id)}><Crosshair size={14} />{isTarget ? 'Unset target' : 'Set target pane'}</button>
+              <button onClick={() => togglePaneSticky(pane.id)}><Pin size={14} />{pane.sticky ? 'Unpin pane' : 'Pin pane'}</button>
+              <button onClick={() => openPage(page.id, { newPane: true, focusedBlockId: pane.focusedBlockId, sourcePaneId: pane.id })}>
+                <Columns2 size={14} />Split pane
+              </button>
+              <button onClick={() => onExportPage(page.id)}><Download size={14} />Export page</button>
+            </Popover>
+          ) : <>
           {targetButton}
           <button
             type="button"
@@ -448,6 +465,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
               <Download size={14} />
             </button>
           )}
+          </>}
           {canClose && (
             <button
               type="button"

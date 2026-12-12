@@ -1,3 +1,4 @@
+import { inlineSketches } from '../utils/inlineSketches';
 import JSZip from 'jszip';
 import { COLOR_MAP, EDGE_MAP, SHAPE_MAP, legacySubgraphRole, normalizeColor } from '../grammar/visualGrammar';
 import type {
@@ -169,7 +170,16 @@ export async function exportPortablePage(
   let assetNumber = 0;
   for (const block of flattenLeafBlocks(page.blocks)) {
     if (block.type === 'markdown') {
-      const text = portableText(block.content, pages, page.id);
+      let content = block.content;
+      for (const { json, start, end } of inlineSketches(content).reverse()) {
+        const { sketch } = await hydrateSketchInput(json);
+        const image = await renderSketchToPngDataUrl(sketch);
+        if (!image) continue;
+        const path = `assets/${++assetNumber}-inline.png`;
+        zip.file(path, image.dataURL.split(',')[1], { base64: true });
+        content = content.slice(0, start) + `![Sketch](./${path})` + content.slice(end);
+      }
+      const text = portableText(content, pages, page.id);
       if (text) sections.push(text);
       continue;
     }
@@ -420,10 +430,7 @@ export function splitMarkdownIntoBlocks(body: string): PageBlock[] {
     if (before.trim()) out.push(...splitLeafMarkdownBlocks(before));
 
     const rawParts = match[2].split(/<!--\s*col\s*-->/);
-    const cols: LeafBlock[][] = rawParts.slice(0, 3).map((part) => {
-      const parsed = splitLeafMarkdownBlocks(part);
-      return parsed.length > 0 ? parsed : [{ id: blockId(), type: 'markdown', content: '' }];
-    });
+    const cols: LeafBlock[][] = rawParts.slice(0, 3).map(part => splitLeafMarkdownBlocks(part));
 
     if (cols.length >= 2) {
       const parsedRatios = match[1]

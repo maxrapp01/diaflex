@@ -1,3 +1,4 @@
+import { useRevealShape } from './ConnectionCue';
 import type { OverlayImage } from '../utils/overlayImages';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
@@ -55,7 +56,6 @@ interface DiagramCanvasProps {
   colorKey?: ColorKey;
   focused: boolean;
   wheelZoomEnabled?: boolean;
-  wheelArmed?: boolean;
   onArmWheelZoom?: () => void;
   fitTrigger: number;
   zoomControl?: { dir: 'in' | 'out'; seq: number };
@@ -234,7 +234,6 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
   colorKey,
   focused,
   wheelZoomEnabled = true,
-  wheelArmed = false,
   onArmWheelZoom,
   fitTrigger,
   zoomControl,
@@ -397,6 +396,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
 
   // Auto-fit on mount, diagram switch, and pane/canvas resize until the user manually pans or zooms
   const userMovedRef = useRef(false);
+  useRevealShape(hostRef, view, setView, userMovedRef);
   const lastFittedIdRef = useRef<string | null>(null);
   useEffect(() => {
     if (lastFittedIdRef.current !== diagramId) {
@@ -1753,12 +1753,6 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
         <span>
           {diagram.nodes.length}n {diagram.edges.length}e
         </span>
-        {wheelArmed && (
-          <>
-            <span style={{ opacity: 0.4 }}>·</span>
-            <span className="canvas-hud-armed">Scroll zooms</span>
-          </>
-        )}
       </div>
 
       {/* Minimap */}

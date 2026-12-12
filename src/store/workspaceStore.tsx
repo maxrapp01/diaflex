@@ -1,3 +1,4 @@
+import { expireTrash, restoreBranch, shelve } from './pageShelf';
 import { flipPanes, type FlipAxis } from '../utils/paneFlip';
 import { linkCanvasPick, linkHighlight, type NestSource } from '../notes/nest';
 import { planPaneDrop } from '../utils/paneDrop';
@@ -36,7 +37,7 @@ import type {
   SketchData,
   WorkspaceState,
 } from '../types/model';
-import { MAIN_SKETCH_TAB_ID, newSketchTabId, withTabData, findCanvasTab, isCanvas, mapDiagrams, unlinkDeletedChildren } from '../utils/sketchTabs';
+import { MAIN_SKETCH_TAB_ID, newSketchTabId, withTabData, findCanvasTab, isCanvas, mapDiagrams } from '../utils/sketchTabs';
 
 const STORAGE_KEY = 'diaflex.workspace.v3';
 export const SIDEBAR_WIDTH = { min: 128, default: 232, max: 440 };
@@ -323,7 +324,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
 }
 
 function parseAndMigrateState(parsed: Partial<WorkspaceState>): WorkspaceState | null {
-  if (!parsed || !parsed.pages || Object.keys(parsed.pages).length === 0 || !Array.isArray(parsed.panes)) {
+  if (!parsed || !parsed.pages || (!Object.keys(parsed.pages).length && !parsed.shelf) || !Array.isArray(parsed.panes)) {
     return null;
   }
   const seed = createSeedWorkspace();
@@ -346,7 +347,7 @@ function parseAndMigrateState(parsed: Partial<WorkspaceState>): WorkspaceState |
   // One-time injection of the new Sketches & Whiteboards guide folder into existing workspaces
   const expanded = { ...(parsed.expandedPageIds ?? {}) };
   let injectedSketchesGuide = false;
-  if (!localStorage.getItem(SKETCHES_GUIDE_MIGRATION_KEY)) {
+  if (!parsed.shelf && !localStorage.getItem(SKETCHES_GUIDE_MIGRATION_KEY)) {
     for (const gid of SKETCHES_GUIDE_IDS) {
       if (!migratedPages[gid] && seed.pages[gid]) {
         migratedPages[gid] = seed.pages[gid];
@@ -371,6 +372,7 @@ function parseAndMigrateState(parsed: Partial<WorkspaceState>): WorkspaceState |
   const topLevel = (id: string) => Boolean(migratedPages[id] && !migratedPages[id].parentId);
   return {
     pages: normalizePages(migratedPages),
+    shelf: parsed.shelf,
     panes,
     activePaneId: panes.some((p) => p.id === parsed.activePaneId) ? parsed.activePaneId! : panes[0].id,
     layoutMode: parsed.layoutMode ?? layoutForCount(panes.length, 'cols-2'),
@@ -403,7 +405,7 @@ function mergeUnmigratedLocalPages(
   let changed = false;
 
   for (const [pid, localPg] of Object.entries(localState.pages)) {
-    if (isBlankUntitled(localPg) || isUnmodifiedSeed(localPg)) continue;
+    if (serverState.shelf?.some(b => b.pages[pid]) || isBlankUntitled(localPg) || isUnmodifiedSeed(localPg)) continue;
     const existing = pages[pid];
     if (!existing) {
       pages[pid] = localPg;
@@ -459,6 +461,9 @@ export interface WorkspaceContextValue {
   createPage: (parentId: string | null, title?: string, initialBlocks?: PageBlock[], nav?: NavOptions, linkFrom?: NestSource) => string;
   renamePage: (pageId: string, title: string) => void;
   deletePage: (pageId: string) => void;
+  archivePage: (pageId: string) => void;
+  restorePage: (pageId: string) => void;
+  recentPages: string[];
   duplicatePage: (pageId: string) => void;
   movePage: (pageId: string, newParentId: string | null) => void;
   // Block CRUD
@@ -475,7 +480,7 @@ export interface WorkspaceContextValue {
     colIndex: number,
     type: 'markdown' | 'diagram' | 'sketch'
   ) => string;
-  splitBlockIntoColumns: (pageId: string, blockId: string, opts?: { autoEdit?: boolean; content?: string }) => { columnsBlockId: string; blockId: string };
+  splitBlockIntoColumns: (pageId: string, blockId: string, opts?: { content?: string }) => { columnsBlockId: string; blockId?: string };
   unwrapColumnsBlock: (pageId: string, columnsBlockId: string) => void;
   addColumnToColumnsBlock: (pageId: string, columnsBlockId: string) => void;
   removeColumnFromColumnsBlock: (pageId: string, columnsBlockId: string, colIndex: number) => void;
@@ -800,6 +805,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           return {
             ...prev,
             pages: serverState.pages,
+            shelf: serverState.shelf,
             colorKey: serverState.colorKey,
             pinnedPageIds: serverState.pinnedPageIds,
             targetPaneId: nextPanes.some((p) => p.id === prev.targetPaneId) ? prev.targetPaneId : null,
@@ -973,71 +979,49 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   }, [recordUndoSnapshot]);
 
-  const deletePage = useCallback((pageId: string) => {
-    setState((prev) => {
-      if (!prev.pages[pageId]) return prev;
-      recordUndoSnapshot(prev.pages);
-      // Collect page and all descendants
-      const toRemove = new Set<string>([pageId]);
-      let changed = true;
-      while (changed) {
-        changed = false;
-        for (const p of Object.values(prev.pages)) {
-          if (p.parentId && toRemove.has(p.parentId) && !toRemove.has(p.id)) {
-            toRemove.add(p.id);
-            changed = true;
-          }
+  // Ordinary undo snapshots only hold active pages. Never resurrect a second
+  // copy of a shelved branch by replaying a snapshot across a shelf change.
+  const shelfKey = state.shelf?.map(b => b.id + '/' + b.expires).join(',');
+  useEffect(() => {
+    undoRef.current = { past: [], future: [] };
+    setHistoryTick(t => t + 1);
+  }, [shelfKey]);
+
+  const archivePage = useCallback((id: string) => setState(prev => shelve(prev, id, false)), []);
+  const deletePage = useCallback((id: string) => setState(prev => shelve(prev, id, true)), []);
+  const restorePage = useCallback((id: string) => setState(prev => restoreBranch(prev, id)), []);
+
+  useEffect(() => {
+    if (!workspaceReady || !state.shelf?.some(b => b.expires)) return;
+    const check = () => {
+      const current = latestStateRef.current;
+      const next = expireTrash(current);
+      if (next === current) return;
+      const kept = [next.pages, ...next.shelf?.map(b => b.pages) ?? []];
+      const files = new Set(kept.flatMap(pages => Object.values(pages).map(p => p.pdf?.fileId)));
+      for (const entry of current.shelf ?? []) {
+        if (next.shelf?.some(item => item.id === entry.id)) continue;
+        for (const page of Object.values(entry.pages)) {
+          if (page.pdf && !files.has(page.pdf.fileId)) void deletePdfFile(page.pdf.fileId);
         }
       }
+      setState(prev => prev === current ? next : expireTrash(prev));
+    };
+    check();
+    const timer = window.setInterval(check, 60_000);
+    return () => clearInterval(timer);
+  }, [state.shelf, workspaceReady]);
 
-      const remaining: Record<string, PageItem> = {};
-      for (const [k, v] of Object.entries(prev.pages)) {
-        if (toRemove.has(k)) {
-          if (v.pdf?.fileId) void deletePdfFile(v.pdf.fileId);
-          continue;
-        }
-        {
-          // Clean up broken drillDownPageId links
-          const cleanedBlocks = mapLeafBlocks(v.blocks, (blk) => {
-            return mapDiagrams(unlinkDeletedChildren(blk, toRemove), (diagram) => ({
-              ...diagram,
-              nodes: diagram.nodes.map((n) =>
-                n.drillDownPageId && toRemove.has(n.drillDownPageId) ? { ...n, drillDownPageId: undefined } : n
-              ),
-              subgraphs: diagram.subgraphs.map((sg) =>
-                sg.drillDownPageId && toRemove.has(sg.drillDownPageId) ? { ...sg, drillDownPageId: undefined } : sg
-              ),
-            }));
-          });
-          remaining[k] = { ...v, blocks: cleanedBlocks };
-        }
-      }
-
-      const remainingIds = Object.keys(remaining);
-      if (remainingIds.length === 0) {
-        return createSeedWorkspace();
-      }
-
-      // Panes that showed a deleted page become empty (page picker) so the layout stays put
-      const nextPanes = prev.panes.map((p) =>
-        p.pageId !== null && toRemove.has(p.pageId)
-          ? { ...p, pageId: null, focusedBlockId: undefined, history: undefined, historyIndex: undefined, historyKeys: undefined }
-          : p
-      );
-
-      const nextActive = nextPanes.some((p) => p.id === prev.activePaneId)
-        ? prev.activePaneId
-        : nextPanes[0].id;
-
-      return {
-        ...prev,
-        pages: remaining,
-        panes: nextPanes,
-        activePaneId: nextActive,
-        pinnedPageIds: (prev.pinnedPageIds ?? []).filter((id) => !toRemove.has(id)),
-      };
-    });
-  }, [recordUndoSnapshot]);
+  const [recentPages, setRecentPages] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('diaflex.recent') ?? '[]'); } catch { return []; }
+  });
+  const currentPageId = state.panes.find(p => p.id === state.activePaneId)?.pageId;
+  useEffect(() => {
+    if (!workspaceReady || !currentPageId || recentPages[0] === currentPageId) return;
+    const next = [currentPageId, ...recentPages.filter(id => id !== currentPageId)].slice(0, 20);
+    setRecentPages(next);
+    try { localStorage.setItem('diaflex.recent', JSON.stringify(next)); } catch { /* session only */ }
+  }, [currentPageId, recentPages, workspaceReady]);
 
   const duplicatePage = useCallback((pageId: string) => {
     const id = newPageId();
@@ -1108,11 +1092,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       opts?: { autoEdit?: boolean }
     ) => {
       const id = newBlockId();
-      const firstColMdId = type === 'columns' ? newBlockId() : null;
-      const secondColMdId = type === 'columns' ? newBlockId() : null;
       const autoEdit = opts?.autoEdit ?? true;
       if (autoEdit && type === 'markdown') setAutoEditBlockId(id);
-      if (autoEdit && firstColMdId) setAutoEditBlockId(firstColMdId);
 
       setState((prev) => {
         const page = prev.pages[pageId];
@@ -1123,10 +1104,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             ? {
                 id,
                 type: 'columns',
-                columns: [
-                  [{ id: firstColMdId!, type: 'markdown', content: '' }],
-                  [{ id: secondColMdId!, type: 'markdown', content: '' }],
-                ],
+                columns: [[], []],
                 ratios: [0.5, 0.5],
               }
             : makeNewLeafBlock(id, type);
@@ -1196,10 +1174,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   );
 
   const splitBlockIntoColumns = useCallback(
-    (pageId: string, blockId: string, opts?: { autoEdit?: boolean; content?: string }) => {
+    (pageId: string, blockId: string, opts?: { content?: string }) => {
       const colsId = newBlockId();
-      const rightBlockId = newBlockId();
-      if (opts?.autoEdit ?? true) setAutoEditBlockId(rightBlockId);
+      const content = opts?.content ?? '';
+      const rightBlockId = content.trim() ? newBlockId() : undefined;
       setState((prev) => {
         const page = prev.pages[pageId];
         if (!page) return prev;
@@ -1212,8 +1190,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         const wrapped: PageBlock = {
           id: colsId,
           type: 'columns',
-          columns: [[target], [{ id: rightBlockId, type: 'markdown', content: opts?.content ?? '' }]],
-          ratios: opts?.content ? [0.62, 0.38] : [0.5, 0.5],
+          columns: [[target], rightBlockId ? [{ id: rightBlockId, type: 'markdown', content }] : []],
+          ratios: rightBlockId ? [0.62, 0.38] : [0.5, 0.5],
         };
         const blocks = [...page.blocks];
         blocks[idx] = wrapped;
@@ -1254,15 +1232,13 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const addColumnToColumnsBlock = useCallback(
     (pageId: string, columnsBlockId: string) => {
-      const newMdId = newBlockId();
-      setAutoEditBlockId(newMdId);
       setState((prev) => {
         const page = prev.pages[pageId];
         if (!page) return prev;
         const target = page.blocks.find((b) => b.id === columnsBlockId && b.type === 'columns');
         if (!target || target.type !== 'columns' || target.columns.length >= 3) return prev;
         recordUndoSnapshot(prev.pages);
-        const nextCols = [...target.columns, [{ id: newMdId, type: 'markdown' as const, content: '' }]];
+        const nextCols = [...target.columns, []];
         const nextRatios = normalizeColumnRatios(nextCols.length);
         return {
           ...prev,
@@ -2129,6 +2105,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       createPage,
       renamePage,
       deletePage,
+      archivePage,
+      restorePage,
+      recentPages,
       duplicatePage,
       movePage,
       addBlock,
@@ -2206,6 +2185,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       createPage,
       renamePage,
       deletePage,
+      archivePage,
+      restorePage,
+      recentPages,
       duplicatePage,
       movePage,
       addBlock,

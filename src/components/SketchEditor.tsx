@@ -1,22 +1,15 @@
+import { useRevealShape } from './ConnectionCue';
 import { parseSketchLink } from '../utils/pageLinkClicks';
-import { CanvasTabs, useTabKeys } from './CanvasTabs';
+import { CanvasToolbar } from './CanvasToolbar';
+import { useTabKeys } from './CanvasTabs';
 import type { CanvasView } from '../utils/sketchTabs';
 import { createPortal } from 'react-dom';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Check,
   Code2,
-  Columns2,
   Download,
-  Expand,
-  Maximize2,
-  Minimize2,
   PenTool,
   Pencil,
-  Scan,
-  X,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { slugifyFilename } from '../mermaid/markdown';
 import { useWorkspace } from '../store/workspaceStore';
@@ -72,7 +65,6 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
     state,
     editMode,
     setEditMode,
-    toggleEditMode,
     autoZoom,
     armedCanvasId,
     setArmedCanvasId,
@@ -128,6 +120,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  useRevealShape(viewportRef, view, setView, userMovedRef);
 
   useEffect(() => subscribeColorScheme(() => setScheme(getEffectiveScheme())), []);
 
@@ -486,127 +479,19 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
       style={{ outline: 'none' }}
     >
       {placeToolbar(
-        <div className="diagram-toolbar">
-          <div className="diagram-toolbar-group has-sketch-tabs">
-            <CanvasTabs block={block} pageId={pageId} />
-          </div>
-
-          <div className="diagram-toolbar-group">
-            {!editMode && elementCount > 0 && (
-              <>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  title="Zoom out"
-                  aria-label="Zoom out"
-                  onClick={() => zoomBy('out')}
-                >
-                  <ZoomOut size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  title="Zoom in"
-                  aria-label="Zoom in"
-                  onClick={() => zoomBy('in')}
-                >
-                  <ZoomIn size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  title="Fit view (0)"
-                  aria-label="Fit view"
-                  onClick={() => {
-                    userMovedRef.current = false;
-                    fitView();
-                  }}
-                >
-                  <Scan size={14} />
-                </button>
-                <div className="toolbar-sep" />
-              </>
-            )}
-            <button
-              type="button"
-              className={`icon-btn${showCode ? ' active' : ''}`}
-              title="Toggle AI-friendly Excalidraw JSON source (supports full JSON and { add, update, remove } patches)"
-              aria-label="Toggle Excalidraw JSON source"
-              onClick={() => setShowCode((c) => !c)}
-            >
-              <Code2 size={14} />
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              disabled={elementCount === 0}
-              title="Download editable .excalidraw.svg"
-              aria-label="Download editable .excalidraw.svg"
-              onClick={handleDownloadSvg}
-            >
-              <Download size={14} />
-            </button>
-            {!inLightbox && (
-              <button
-                type="button"
-                className="icon-btn"
-                title="Popout full-screen sketch editor (E)"
-                aria-label="Popout full-screen sketch editor"
-                onClick={() => openLightbox({ pageId, blockId: block.id, paneId })}
-              >
-                <Expand size={14} />
-              </button>
-            )}
-            {onOpenInNewPane && !inLightbox && (
-              <button
-                type="button"
-                className="icon-btn"
-                title="Open sketch in new pane"
-                aria-label="Open sketch in new pane"
-                onClick={onOpenInNewPane}
-              >
-                <Columns2 size={14} />
-              </button>
-            )}
-            {!inLightbox && (
-              <button
-                type="button"
-                className="icon-btn"
-                title={focused ? 'Exit focus mode' : 'Focus sketch in pane'}
-                aria-label={focused ? 'Exit focus mode' : 'Focus sketch in pane'}
-                onClick={onToggleFocus}
-              >
-                {focused ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-              </button>
-            )}
-            <div className="toolbar-sep" />
-            <button
-              type="button"
-              className={`icon-btn${editMode ? ' active' : ''}`}
-              title={editMode ? 'Exit Edit mode (Cmd+E)' : 'Enable Edit mode (Cmd+E)'}
-              onClick={toggleEditMode}
-            >
-              {editMode ? <Check size={13} /> : <Pencil size={13} />}
-              <span style={{ fontSize: 11.5 }}>{editMode ? 'Done' : 'Edit'}</span>
-            </button>
-            {onCloseLightbox && (
-              <button
-                type="button"
-                className="icon-btn"
-                title="Close (Esc or click outside)"
-                aria-label="Close overlay"
-                onClick={onCloseLightbox}
-              >
-                <X size={15} />
-              </button>
-            )}
-          </div>
-        </div>
+        <CanvasToolbar {...{ block, pageId, paneId, focused, onToggleFocus, onOpenInNewPane, onCloseLightbox }}
+          fit={!editMode && elementCount ? () => { userMovedRef.current = false; fitView(); } : undefined}
+          zoom={!editMode && elementCount ? zoomBy : undefined}
+          view={[
+            { label: 'Excalidraw source', icon: Code2, run: () => setShowCode(v => !v), active: showCode },
+            { label: 'Download editable SVG', icon: Download, run: handleDownloadSvg, disabled: !elementCount },
+          ]}
+        />
       )}
 
       <div
         ref={workspaceRef}
-        className="diagram-workspace sketch-workspace"
+        className={'diagram-workspace sketch-workspace' + (!editMode && preview && preview.height <= 200 && !block.height ? ' small-preview' : '')}
         style={!focused && block.height ? { height: block.height } : undefined}
       >
         {editMode ? (
@@ -683,7 +568,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
                 {links.map(({ id, target, x, y, width, height, angle }) => {
                   const link = openDrillLinkMap?.[target.id];
                   const hot = link && hoveredLinkPageId === target.id;
-                  return <div key={id} className={'sketch-link' + (link ? ' is-open' : '') + (hot ? ' is-hot' : '')}
+                  return <div key={id} data-sketch-id={id} className={'sketch-link' + (link ? ' is-open' : '') + (hot ? ' is-hot' : '')}
                     style={{ left: (x - preview.originX) * view.zoom, top: (y - preview.originY) * view.zoom,
                       width: width * view.zoom, height: height * view.zoom, transform: 'rotate(' + angle + 'rad)',
                       '--link-color': link?.color ?? 'var(--accent)' } as React.CSSProperties}>
@@ -718,12 +603,6 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
               <span>
                 {elementCount} {elementCount === 1 ? 'item' : 'items'}
               </span>
-              {wheelArmed && (
-                <>
-                  <span style={{ opacity: 0.4 }}>·</span>
-                  <span className="canvas-hud-armed">Scroll zooms</span>
-                </>
-              )}
             </div>
 
             <div className="sketch-preview-hint">

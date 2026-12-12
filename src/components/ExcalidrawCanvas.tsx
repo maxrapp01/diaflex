@@ -1,6 +1,7 @@
+import { libraryAdapter, watchLibrary } from '../store/library';
 import { parseSketchLink } from '../utils/pageLinkClicks';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Excalidraw, MainMenu, WelcomeScreen } from '@excalidraw/excalidraw';
+import { Excalidraw, MainMenu, WelcomeScreen, useHandleLibrary, getLibraryItemsHash } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
 import type {
   AppState,
@@ -28,6 +29,8 @@ export interface ExcalidrawCanvasProps {
   title: string;
   initialViewport?: ExcalidrawViewport | null;
   onViewportChange?: (viewport: ExcalidrawViewport) => void;
+  /** A modal keeps a local draft until the reader presses Save. */
+  draftRef?: React.RefObject<SketchData | null>;
   onChange: (next: SketchData) => void;
   onOpenPageLink?: (ref: string, newPane: boolean) => boolean;
 }
@@ -40,10 +43,20 @@ const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
   initialViewport,
   onViewportChange,
   onChange,
+  draftRef,
   onOpenPageLink,
 }) => {
   const [loadedFiles, setLoadedFiles] = useState<BinaryFiles | null>(null);
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
+  const [canvas, setCanvas] = useState<ExcalidrawImperativeAPI | null>(null);
+  useHandleLibrary({ excalidrawAPI: canvas, adapter: libraryAdapter });
+  useEffect(() => {
+    if (!canvas) return;
+    return watchLibrary(items => {
+      void canvas.updateLibrary({ libraryItems: current =>
+        getLibraryItemsHash(current) === getLibraryItemsHash(items) ? current : items });
+    });
+  }, [canvas]);
   const lastEmittedSigRef = useRef<string>(computeSketchSignature(sketch));
   const lastSelectionSigRef = useRef<string>('');
   const pendingRef = useRef<SketchData | null>(null);
@@ -179,6 +192,10 @@ const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
       if (sig === lastEmittedSigRef.current) return;
 
       lastEmittedSigRef.current = sig;
+      if (draftRef) {
+        draftRef.current = next;
+        return;
+      }
       pendingRef.current = next;
 
       if (flushTimerRef.current !== null) {
@@ -193,7 +210,7 @@ const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
         }
       }, 180);
     },
-    [blockId]
+    [blockId, draftRef]
   );
 
   const handleLinkOpen = useCallback(
@@ -250,6 +267,7 @@ const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
       <Excalidraw
         excalidrawAPI={(api) => {
           apiRef.current = api;
+          setCanvas(api);
         }}
         initialData={initialData}
         theme={theme}

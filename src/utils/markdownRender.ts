@@ -18,6 +18,7 @@ function unescapeHtml(text: string): string {
 }
 
 export interface MarkdownRenderOptions {
+  shelvedTitle?: (ref: string) => string | undefined;
   /** Resolves a `[[Page Title]]` link target; undefined means "no such page yet" */
   resolvePage?: (ref: string) => { id: string; title: string } | undefined;
 }
@@ -32,7 +33,8 @@ function renderInline(raw: string, options: MarkdownRenderOptions): string {
   };
 
   // Inline code first so we don't format inside backticks
-  s = s.replace(/`([^`]+)`/g, (_m, code) => park(`<code>${code}</code>`));
+  s = s.replace(/!`sketch (\[[^`\n]*\])`|`([^`]+)`/g, (_m, drawing, code) =>
+    park(drawing ? '<span class="inline-slot"></span>' : `<code>${code}</code>`));
 
   // Visual grammar lookup tokens: [[shape:rect]], [[arrow:dashed]], [[color:blue]], [[subgraph:red-dashed]]
   s = s.replace(/\[\[(shape|arrow|color|subgraph):([a-z-]+)\]\]/g, (_m, kind, id) =>
@@ -48,6 +50,8 @@ function renderInline(raw: string, options: MarkdownRenderOptions): string {
         `<a class="md-page-link" href="#page:${encodeURIComponent(page.id)}">${labelHtml?.trim() || escapeHtml(page.title)}</a>`
       );
     }
+    const hidden = options.shelvedTitle?.(ref);
+    if (hidden) return park(`<span class="md-shelved">${labelHtml?.trim() || escapeHtml(hidden)}</span>`);
     return park(
       `<a class="md-page-link is-missing" href="#new:${encodeURIComponent(ref)}">${labelHtml?.trim() || refHtml.trim()}</a>`
     );
