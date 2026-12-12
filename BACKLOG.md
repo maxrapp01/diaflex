@@ -13,3 +13,8 @@
 
 - [ ] Keep items saved from the canvas or imported from [Excalidraw Libraries](https://libraries.excalidraw.com/) available across pages, tabs and reloads.
 - [ ] Let AI search and preview saved items through the Diaflex bridge, then insert editable copies into a sketch. For example, reuse a GPU and a server, then draw the connections needed for the explanation. Keep the originals unchanged.
+
+## Archive and recover pages
+
+- [ ] Archive a page or an entire folder with its subpages. Hide it from active navigation and keep it in the Archive until restored. Preserve the hierarchy and links.
+- [ ] Move deleted pages and folders to Trash for a recovery period. Show how long each item has left and let the user restore it with its subpages to the original location before permanent deletion.
