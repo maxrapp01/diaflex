@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { answerOptions, changeFormat, choiceLabel } from '../src/notes/answerOptions.ts';
+
+const anchor = blockType => ({ blockId: 'target', blockType });
+const variants = (type, mode) => answerOptions(anchor(type), mode).map(item => item.variant);
+
+test('only show choices for the selected format and the captured tab', () => {
+  assert.deepEqual(variants('diagram', 'auto'), []);
+  assert.deepEqual(variants('diagram', 'draw'), ['overlay', 'new-tab', 'nest']);
+  assert.deepEqual(variants('sketch', 'draw'), ['extend', 'new-tab', 'nest']);
+  assert.deepEqual(variants('diagram', 'diagram'), ['extend', 'new-tab', 'nest']);
+  assert.deepEqual(variants('sketch', 'diagram'), ['new-tab', 'nest']);
+  assert.deepEqual(variants('sketch', 'write'), ['beside', 'below', 'new-page', 'concise']);
+});
+
+test('changing formats keeps compatible placements and depth, never an incompatible edit', () => {
+  const page = anchor('diagram');
+  for (const variant of ['nest', 'new-tab', 'redraw', 'reframe']) {
+    const intent = { mode: 'draw', variant, depth: 'deeper' };
+    const next = changeFormat(page, intent, 'diagram');
+    assert.deepEqual(next, { ...intent, mode: 'diagram' });
+    assert.deepEqual(changeFormat(page, next, 'draw'), intent);
+  }
+  assert.deepEqual(changeFormat(page, { mode: 'draw', variant: 'overlay', depth: 'simpler' }, 'diagram'),
+    { mode: 'diagram', variant: undefined, depth: 'simpler' });
+});
+
+test('repeating a setup cannot turn a new tab into a block below text or edit a different canvas type', () => {
+  for (const mode of ['diagram', 'draw']) {
+    const tab = { mode, variant: 'new-tab' };
+    assert.notEqual(choiceLabel(anchor('markdown'), tab), choiceLabel(anchor('diagram'), tab));
+    assert.equal(choiceLabel(anchor('sketch'), tab), choiceLabel(anchor('diagram'), tab));
+    for (const variant of ['redraw', 'reframe']) {
+      assert.match(choiceLabel(anchor('sketch'), { mode, variant }), /New tab/);
+      assert.equal(choiceLabel(anchor('markdown'), { mode, variant }), undefined);
+    }
+  }
+  assert.equal(choiceLabel(anchor('sketch'), { mode: 'draw', variant: 'overlay' }), undefined);
+  assert.equal(choiceLabel(anchor('diagram'), { mode: 'draw', variant: 'extend' }), undefined);
+  assert.equal(choiceLabel({ ...anchor('diagram'), inColumn: true }, { mode: 'write', variant: 'beside' }), undefined);
+});
+
+test('text, PDFs and unanchored captures avoid unsupported answers', () => {
+  for (const mode of ['draw', 'diagram']) {
+    assert.deepEqual(answerOptions(null, mode), []);
+    assert.deepEqual(variants('pdf', mode), []);
+    assert.deepEqual(variants('markdown', mode), ['new-tab', 'nest']);
+    assert.equal(answerOptions(anchor('markdown'), mode)[0].label, 'Below');
+  }
+  assert.deepEqual(variants('pdf', 'write'), ['new-page', 'concise']);
+  assert.deepEqual(variants('markdown', 'write'), ['below', 'new-page', 'concise']);
+  assert.deepEqual(answerOptions(null, 'write').map(item => item.variant), ['concise']);
+});

@@ -1,9 +1,16 @@
+import '../styles/history.css';
+import { SendDestination } from './SendDestination';
+import { chatName, type ChatRoute } from '../notes/recipient';
+import { useWorkspace } from '../store/workspaceStore';
+import { resolvePageRef } from '../utils/pageLinks';
+import { findBlockById } from '../utils/pageBlocks';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, ChevronRight, Pencil, Send, Trash2, X } from 'lucide-react';
+import { ArrowUpRight, Check, ChevronDown, History, Inbox, Pencil, Search, Send, Trash2, X } from 'lucide-react';
 import { deleteNote, noteImageUrl, sendNotes, updateNote } from '../notes/notesApi';
 import {
   BATCH_MODE_LABELS,
+  DEPTH_LABELS,
   DRAW_VARIANT_LABELS,
   WRITE_VARIANT_LABELS,
   type BatchMode,
@@ -16,6 +23,7 @@ import { refreshNotes, useNotesSnapshot } from '../notes/useNotes';
 import { anchorLabel } from './AskPopup';
 
 interface NotesPanelProps {
+  route: ChatRoute;
   open: boolean;
   onClose: () => void;
   onReveal: (target: { pageId: string; blockId?: string; sketchTabId?: string }) => void;
@@ -23,6 +31,11 @@ interface NotesPanelProps {
 }
 
 function intentLabel(intent: NoteIntent): string {
+  const format = formatLabel(intent);
+  return intent.depth ? format + ' · ' + DEPTH_LABELS[intent.depth] : format;
+}
+
+function formatLabel(intent: NoteIntent): string {
   if (intent.mode === 'auto') return 'Auto';
   const base = intent.mode === 'draw' ? 'Draw' : intent.mode === 'diagram' ? 'Diagram' : 'Write';
   if (!intent.variant) return base;
@@ -50,19 +63,124 @@ function timeAgo(ts: number): string {
   return `${Math.round(h / 24)}d ago`;
 }
 
+function NoteMedia({ note }: { note: DiaflexNote }) {
+  const img = noteImageUrl(note);
+  return (
+    <div className="note-media">
+      {note.capture.parts && note.capture.parts.length > 1 ? (
+        <div className="note-parts">
+          {note.capture.parts.map((p) => (
+            <figure key={p.n} className="ask-shot" title={p.text ?? p.label}>
+              {p.image ? <img src={noteImageUrl(note, p.n) ?? ''} alt={`Pick ${p.n}`} loading="lazy" /> : null}
+              <span className="ask-shot-n">{p.n}</span>
+            </figure>
+          ))}
+        </div>
+      ) : img ? (
+        <img src={img} alt="" loading="lazy" />
+      ) : note.capture.text ? (
+        <blockquote>{note.capture.text}</blockquote>
+      ) : null}
+    </div>
+  );
+}
+
+function DeleteNote({ id }: { id: string }) {
+  return (
+    <button
+      type="button"
+      className="icon-btn"
+      title="Delete"
+      aria-label="Delete note"
+      onClick={async () => {
+        await deleteNote(id);
+        void refreshNotes();
+      }}
+    >
+      <Trash2 size={13} />
+    </button>
+  );
+}
+
+const completedAt = (note: DiaflexNote) => note.answer?.answeredAt ?? note.updatedAt;
+const historyTime = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' });
+const historyDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
+
+function dayLabel(day: string) {
+  const today = new Date();
+  if (day === today.toDateString()) return 'Today';
+  today.setDate(today.getDate() - 1);
+  if (day === today.toDateString()) return 'Yesterday';
+  return historyDate.format(new Date(day));
+}
+
+function HistoryRow({ note, onReveal }: { note: DiaflexNote; onReveal: NotesPanelProps['onReveal'] }) {
+  const { state } = useWorkspace();
+  const [expanded, setExpanded] = useState(false);
+  const { answer, anchor, capture } = note;
+  const destination = answer?.pageId ? state.pages[answer.pageId]
+    : answer?.blockId ? Object.values(state.pages).find((p) => findBlockById(p.blocks, answer.blockId!))
+    : answer?.pageTitle ? resolvePageRef(state.pages, answer.pageTitle, anchor?.pageId) : undefined;
+  const time = new Date(completedAt(note));
+  const recipient = note.claimedBy ?? note.request?.targetSessionId;
+  const { listeners } = useNotesSnapshot();
+  const recipientName = note.request?.targetName ?? listeners.find(l => l.sessionId === recipient)?.name;
+  const question = note.question || capture.text || capture.parts?.find(p => p.text)?.text
+    || anchor?.blockTitle || anchor?.pageTitle || 'Explain this';
+
+  return (
+    <li className="history-row">
+      <button type="button" className="history-toggle" aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}>
+        <ChevronDown size={14} />
+        <span title={question}>{question}</span>
+        <time dateTime={time.toISOString()} title={time.toLocaleString()}>{historyTime.format(time)}</time>
+      </button>
+      {destination ? (
+        <button type="button" className="note-open-answer" data-page-link={destination.id}
+          aria-label={`Open answer · ${destination.title}`} title={destination.title}
+          onClick={() => onReveal({ pageId: destination.id, blockId: answer?.blockId, sketchTabId: answer?.sketchTabId })}>
+          <ArrowUpRight size={13} /><span>{destination.title}</span>
+        </button>
+      ) : (
+        <span className="history-unlinked">
+          {answer?.pageId || answer?.pageTitle || answer?.blockId ? 'Answer page unavailable'
+            : answer?.summary ? 'Answer in details' : 'Cleared'}
+        </span>
+      )}
+      {expanded && (
+        <div className="history-details">
+          {answer?.summary && <p>{answer.summary}</p>}
+          {anchor && (
+            <button type="button" className="history-source" title="Open where this was captured"
+              onClick={() => onReveal(anchor)}>
+              From {anchor.pageTitle}
+            </button>
+          )}
+          {(note.question || capture.image || capture.parts) && <NoteMedia note={note} />}
+          <div className="history-meta">
+            <span>{intentLabel(note.intent)}</span>
+            {note.request && note.request.noteIds.length > 1 && <span>{BATCH_MODE_LABELS[note.request.mode]}</span>}
+            {recipient && <span title={recipient}>{chatName(recipient, recipientName)}</span>}
+            <DeleteNote id={note.id} />
+          </div>
+        </div>
+      )}
+    </li>
+  );
+}
+
 const NoteRow: React.FC<{
   note: DiaflexNote;
   selected: boolean;
   onToggle: () => void;
   onReveal: NotesPanelProps['onReveal'];
-  onToast: (t: string) => void;
-}> = ({ note, selected, onToggle, onReveal, onToast }) => {
+  onSend: () => void;
+  route: ChatRoute;
+}> = ({ note, selected, onToggle, onReveal, onSend, route }) => {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(note.question);
-  const img = noteImageUrl(note);
   const label = anchorLabel(note.anchor);
-  const isDone = note.status === 'done';
-
   const saveEdit = async () => {
     setEditing(false);
     if (draft.trim() !== note.question) {
@@ -73,33 +191,15 @@ const NoteRow: React.FC<{
 
   return (
     <li className={`note-row status-${note.status}${selected ? ' is-selected' : ''}`}>
-      {!isDone && (
-        <input
-          type="checkbox"
-          className="note-check"
-          checked={selected}
-          onChange={onToggle}
-          aria-label="Select note"
-        />
-      )}
+      <input
+        type="checkbox"
+        className="note-check"
+        checked={selected}
+        onChange={onToggle}
+        aria-label="Select note"
+      />
       <div className="note-body">
-        <div className="note-media">
-          {note.capture.parts && note.capture.parts.length > 1 ? (
-            <div className="note-parts">
-              {note.capture.parts.map((p) => (
-                <figure key={p.n} className="ask-shot" title={p.text ?? p.label}>
-                  {p.image ? <img src={noteImageUrl(note, p.n) ?? ''} alt={`Pick ${p.n}`} loading="lazy" /> : null}
-                  <span className="ask-shot-n">{p.n}</span>
-                </figure>
-              ))}
-            </div>
-          ) : img ? (
-            <img src={img} alt="" loading="lazy" />
-          ) : note.capture.text ? (
-            <blockquote>{note.capture.text}</blockquote>
-          ) : null}
-        </div>
-
+        <NoteMedia note={note} />
         {editing ? (
           <textarea
             className="note-edit"
@@ -146,34 +246,18 @@ const NoteRow: React.FC<{
           )}
           <span className="note-chip">{intentLabel(note.intent)}</span>
           <span className={`note-chip status-chip status-${note.status}`}>{STATUS_LABEL[note.status]}</span>
+          {note.request?.targetSessionId && (
+            <span className="note-time" title={note.request.targetSessionId}>
+              {chatName(note.request.targetSessionId, note.request.targetName)}
+            </span>
+          )}
           {note.request && note.request.noteIds.length > 1 && (
             <span className="note-chip" title="Sent together with other notes">
               {BATCH_MODE_LABELS[note.request.mode]}
             </span>
           )}
-          <span className="note-time">{timeAgo(note.createdAt)}</span>
+          <span className="note-time" title={new Date(note.createdAt).toLocaleString()}>{timeAgo(note.createdAt)}</span>
         </div>
-
-        {isDone && note.answer && (
-          <div className="note-answer">
-            {note.answer.summary && <p>{note.answer.summary}</p>}
-            {note.answer.pageId && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() =>
-                  onReveal({
-                    pageId: note.answer!.pageId!,
-                    blockId: note.answer!.blockId,
-                    sketchTabId: note.answer!.sketchTabId,
-                  })
-                }
-              >
-                Open answer
-              </button>
-            )}
-          </div>
-        )}
       </div>
 
       <div className="note-actions">
@@ -181,71 +265,73 @@ const NoteRow: React.FC<{
           <button
             type="button"
             className="icon-btn"
-            title="Send to AI"
-            aria-label="Send to AI"
-            onClick={async () => {
-              const id = await sendNotes([note.id], 'each');
-              onToast(id ? 'Sent to AI' : 'Could not send');
-              void refreshNotes();
-            }}
+            title={'Send to ' + route.label}
+            aria-label={'Send to ' + route.label}
+            disabled={route.needsChoice}
+            onClick={onSend}
           >
             <Send size={13} />
-          </button>
-        )}
-        {!isDone && (
-          <button
-            type="button"
-            className="icon-btn"
-            title="Edit question"
-            aria-label="Edit question"
-            onClick={() => {
-              setDraft(note.question);
-              setEditing(true);
-            }}
-          >
-            <Pencil size={13} />
-          </button>
-        )}
-        {!isDone && (
-          <button
-            type="button"
-            className="icon-btn"
-            title="Mark done"
-            aria-label="Mark done"
-            onClick={async () => {
-              await updateNote(note.id, { status: 'done' });
-              void refreshNotes();
-            }}
-          >
-            <Check size={13} />
           </button>
         )}
         <button
           type="button"
           className="icon-btn"
-          title="Delete"
-          aria-label="Delete note"
+          title="Edit question"
+          aria-label="Edit question"
+          onClick={() => {
+            setDraft(note.question);
+            setEditing(true);
+          }}
+        >
+          <Pencil size={13} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          title="Mark done"
+          aria-label="Mark done"
           onClick={async () => {
-            await deleteNote(note.id);
+            await updateNote(note.id, { status: 'done' });
             void refreshNotes();
           }}
         >
-          <Trash2 size={13} />
+          <Check size={13} />
         </button>
+        <DeleteNote id={note.id} />
       </div>
     </li>
   );
 };
 
-export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal, onToast }) => {
+export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal, onToast, route }) => {
   const snap = useNotesSnapshot();
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [showDone, setShowDone] = useState(false);
+  const [history, setHistory] = useState(false);
+  const [query, setQuery] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const openNotes = useMemo(() => snap.notes.filter((n) => n.status !== 'done'), [snap.notes]);
-  const doneNotes = useMemo(() => snap.notes.filter((n) => n.status === 'done'), [snap.notes]);
+  const doneNotes = useMemo(() => snap.notes.filter((n) => n.status === 'done')
+    .sort((a, b) => completedAt(b) - completedAt(a)), [snap.notes]);
+  const filtered = useMemo(() => {
+    const search = query.trim().toLowerCase();
+    if (!search) return doneNotes;
+    return doneNotes.filter((n) => [
+      n.question, n.capture.text, n.anchor?.pageTitle, n.anchor?.blockTitle, n.anchor?.sketchTabTitle,
+      n.answer?.summary, n.answer?.pageTitle, intentLabel(n.intent), ...n.capture.parts?.map((p) => p.text) ?? [],
+    ].join(' ').toLowerCase().includes(search));
+  }, [doneNotes, query]);
+
+  const days = useMemo(() => {
+    const groups = new Map<string, DiaflexNote[]>();
+    for (const note of filtered) {
+      const date = new Date(completedAt(note)).toDateString();
+      if (!groups.has(date)) groups.set(date, []);
+      groups.get(date)!.push(note);
+    }
+    return groups;
+  }, [filtered]);
 
   useEffect(() => {
     if (open) void refreshNotes();
@@ -284,20 +370,16 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
 
   const queuedIds = openNotes.filter((n) => n.status === 'queued').map((n) => n.id);
 
-  const sendAll = async () => {
-    if (queuedIds.length === 0) return;
-    const batch = await sendNotes(queuedIds, 'each');
-    onToast(batch ? `Sent ${queuedIds.length} note${queuedIds.length > 1 ? 's' : ''} to AI` : 'Could not send');
-    setSelected(new Set());
-    void refreshNotes();
-  };
-
-  const sendSelected = async (mode: BatchMode) => {
+  const send = async (noteIds: string[], mode: BatchMode = 'each') => {
     setMenuOpen(false);
-    if (ids.length === 0) return;
-    const batch = await sendNotes(ids, mode);
-    onToast(batch ? `Sent ${ids.length} note${ids.length > 1 ? 's' : ''} to AI` : 'Could not send');
-    setSelected(new Set());
+    if (!noteIds.length || route.needsChoice) return;
+    const batch = await sendNotes(noteIds, mode, route.target?.id);
+    if (batch) {
+      onToast(route.target ? 'Sent to ' + route.label : 'Waiting for a listener');
+      setSelected(new Set());
+    } else {
+      onToast('Could not send. Check the chat and connection.');
+    }
     void refreshNotes();
   };
 
@@ -328,12 +410,13 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
           <strong>Notes</strong>
           <span className="notes-count">{openNotes.length} open</span>
         </div>
-        {queuedIds.length > 0 && (
+        {!history && queuedIds.length > 0 && (
           <button
             type="button"
             className="btn btn-sm btn-primary"
             title="Send every queued note to AI, each answered in place"
-            onClick={() => void sendAll()}
+            disabled={route.needsChoice}
+            onClick={() => void send(queuedIds)}
           >
             <Send size={12} /> Send all ({queuedIds.length})
           </button>
@@ -343,96 +426,93 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
         </button>
       </header>
 
-      <div className="notes-bulk">
-        <label className="notes-selectall">
-          <input
-            type="checkbox"
-            checked={allSelected}
-            disabled={openNotes.length === 0}
-            onChange={() => setSelected(allSelected ? new Set() : new Set(openNotes.map((n) => n.id)))}
-          />
-          {ids.length > 0 ? `${ids.length} selected` : 'Select all open'}
-        </label>
-        {ids.length > 0 && (
-          <div className="notes-bulk-actions">
-            <div className="split-btn" ref={menuRef}>
-              <button type="button" className="btn btn-sm btn-primary" onClick={() => void sendSelected('each')}>
-                <Send size={12} /> Ask AI
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-primary split-caret"
-                aria-label="More ways to ask"
-                aria-expanded={menuOpen}
-                onClick={() => setMenuOpen((v) => !v)}
-              >
-                <ChevronDown size={12} />
-              </button>
-              {menuOpen && (
-                <div className="split-menu" role="menu">
-                  {(Object.entries(BATCH_MODE_LABELS) as Array<[BatchMode, string]>).map(([mode, text]) => (
-                    <button key={mode} type="button" role="menuitem" onClick={() => void sendSelected(mode)}>
-                      {text}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-            <button type="button" className="btn btn-sm" onClick={() => void markSelectedDone()}>
-              <Check size={12} /> Done
-            </button>
-            <button type="button" className="btn btn-sm" onClick={() => void deleteSelected()}>
-              <Trash2 size={12} />
-            </button>
-          </div>
-        )}
+      <div className="notes-switch" role="group" aria-label="Note views">
+        <button type="button" aria-pressed={!history} onClick={() => setHistory(false)}>
+          <Inbox size={14} /> Queue ({openNotes.length})
+        </button>
+        <button type="button" aria-pressed={history} onClick={() => { setMenuOpen(false); setHistory(true); }}>
+          <History size={14} /> History ({doneNotes.length})
+        </button>
       </div>
-
-      <div className="notes-scroll">
-        {openNotes.length === 0 ? (
+      {!history && <SendDestination route={route} />}
+      {history ? (
+        <label className="notes-history-search">
+          <Search size={14} />
+          <input type="search" aria-label="Search history" placeholder="Search notes, pages and answers"
+            value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+      ) : (
+        <div className="notes-bulk">
+          <label className="notes-selectall">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              disabled={openNotes.length === 0}
+              onChange={() => setSelected(allSelected ? new Set() : new Set(openNotes.map((n) => n.id)))}
+            />
+            {ids.length > 0 ? `${ids.length} selected` : 'Select all open'}
+          </label>
+          {ids.length > 0 && (
+            <div className="notes-bulk-actions">
+              <div className="split-btn" ref={menuRef}>
+                <button type="button" className="btn btn-sm btn-primary" disabled={route.needsChoice} onClick={() => void send(ids)}>
+                  <Send size={12} /> Ask AI
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-primary split-caret"
+                  aria-label="More ways to ask"
+                  aria-expanded={menuOpen}
+                  onClick={() => setMenuOpen((v) => !v)}
+                >
+                  <ChevronDown size={12} />
+                </button>
+                {menuOpen && (
+                  <div className="split-menu" role="menu">
+                    {(Object.entries(BATCH_MODE_LABELS) as Array<[BatchMode, string]>).map(([mode, text]) => (
+                      <button key={mode} type="button" role="menuitem" disabled={route.needsChoice} onClick={() => void send(ids, mode)}>
+                        {text}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <button type="button" className="btn btn-sm" onClick={() => void markSelectedDone()}>
+                <Check size={12} /> Done
+              </button>
+              <button type="button" className="btn btn-sm" onClick={() => void deleteSelected()}>
+                <Trash2 size={12} />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="notes-scroll" key={history ? 'history' : 'queue'}>
+        {history && filtered.length === 0 ? (
+          <div className="notes-empty">{query ? 'No matching notes.' : 'Answered and cleared notes will appear here.'}</div>
+        ) : !history && openNotes.length === 0 ? (
           <div className="notes-empty">
             <p>No open notes.</p>
-            <p>
-              Press <kbd>Space</kbd> to grab an area (or highlight text first), ask something, then
-              <kbd>↵</kbd> to queue it or <kbd>⌘↵</kbd> to send it to AI.
-            </p>
+            <p>Highlight text or mark an area with <kbd>Space</kbd>. Press <kbd>↵</kbd> to send or <kbd>⌘↵</kbd> to queue.</p>
           </div>
+        ) : history ? (
+          Array.from(days, ([day, notes]) => (
+            <section key={day} className="history-day">
+              <h3>{dayLabel(day)}</h3>
+              <ul className="notes-list">
+                {notes.map(note => (
+                  <HistoryRow key={note.id} note={note} onReveal={target => { onClose(); onReveal(target); }} />
+                ))}
+              </ul>
+            </section>
+          ))
         ) : (
           <ul className="notes-list">
             {openNotes.map((n) => (
-              <NoteRow
-                key={n.id}
-                note={n}
-                selected={selected.has(n.id)}
-                onToggle={() => toggle(n.id)}
-                onReveal={onReveal}
-                onToast={onToast}
-              />
+              <NoteRow key={n.id} note={n} selected={selected.has(n.id)} onToggle={() => toggle(n.id)}
+                onReveal={(target) => { onClose(); onReveal(target); }} route={route} onSend={() => void send([n.id])} />
             ))}
           </ul>
-        )}
-
-        {doneNotes.length > 0 && (
-          <div className="notes-done">
-            <button type="button" className="notes-done-toggle" onClick={() => setShowDone((v) => !v)}>
-              {showDone ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-              Done ({doneNotes.length})
-            </button>
-            {showDone && (
-              <ul className="notes-list">
-                {doneNotes.map((n) => (
-                  <NoteRow
-                    key={n.id}
-                    note={n}
-                    selected={false}
-                    onToggle={() => undefined}
-                    onReveal={onReveal}
-                    onToast={onToast}
-                  />
-                ))}
-              </ul>
-            )}
-          </div>
         )}
       </div>
     </aside>,

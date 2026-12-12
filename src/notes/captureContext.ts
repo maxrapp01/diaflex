@@ -7,7 +7,7 @@
 import { getBlockSelection, getPdfViewState } from '../bridge/liveContext';
 import type { PageBlock, PageItem, WorkspaceState } from '../types/model';
 import { findBlockById } from '../utils/pageBlocks';
-import { findSketchTab, MAIN_SKETCH_TAB_ID } from '../utils/sketchTabs';
+import { canvasView, isCanvas } from '../utils/sketchTabs';
 import type { NoteAnchor, NoteBlockHit } from './notesTypes';
 
 export interface Rect {
@@ -67,20 +67,20 @@ function describeBlock(
   input: ContextInput,
   page: PageItem,
   blockId: string
-): Pick<NoteAnchor, 'blockId' | 'blockType' | 'blockTitle' | 'sketchTabId' | 'sketchTabTitle' | 'selectedIds'> {
+): Pick<NoteAnchor, 'blockId' | 'blockType' | 'blockTitle' | 'sketchTabId' | 'sketchTabTitle' | 'selectedIds' | 'inColumn'> {
   const block = findBlockById(page.blocks, blockId);
   if (!block) return { blockId };
   const out: ReturnType<typeof describeBlock> = {
     blockId,
     blockType: block.type,
+    inColumn: !page.blocks.includes(block),
     blockTitle: blockTitle(block),
   };
-  if (block.type === 'sketch') {
-    const tab = findSketchTab(block, input.activeSketchTabs[block.id] ?? MAIN_SKETCH_TAB_ID);
-    if (tab) {
-      out.sketchTabId = tab.id;
-      out.sketchTabTitle = tab.title;
-    }
+  if (isCanvas(block)) {
+    const view = canvasView(block, input.activeSketchTabs[block.id]);
+    out.blockType = view.type;
+    out.sketchTabId = view.activeTab.id;
+    out.sketchTabTitle = view.activeTab.title;
   }
   const sel = getBlockSelection(block.id);
   if (sel && sel.ids.length > 0) out.selectedIds = sel.ids.slice(0, 40);
@@ -128,6 +128,17 @@ export function readTextSelection(input: ContextInput): { text: string; rect: Re
       const blockEl = el.closest<HTMLElement>('[data-block-id]');
       if (blockEl?.dataset.blockId) {
         Object.assign(anchor, describeBlock(input, owner.page, blockEl.dataset.blockId));
+        const source = findBlockById(owner.page.blocks, blockEl.dataset.blockId);
+        if (source?.type === 'markdown' && text.length <= 4000) {
+          const prefix = range.cloneRange();
+          prefix.selectNodeContents(blockEl);
+          prefix.setEnd(range.startContainer, range.startOffset);
+          const parts = source.content.split(text);
+          if (parts.length === (blockEl.textContent ?? '').split(text).length && parts.length > 1) {
+            const occurrence = prefix.toString().split(text).length;
+            anchor.textOffset = parts.slice(0, occurrence).join(text).length;
+          }
+        }
       }
     }
   }
@@ -161,33 +172,48 @@ export function anchorForRegion(input: ContextInput, region: Rect): NoteAnchor |
   }
 
   const hits: NoteBlockHit[] = [];
+  let hitPane: HTMLElement | null = null;
+  let bestCoverage = 0;
   for (const el of Array.from(document.querySelectorAll<HTMLElement>('.app-shell [data-block-id]'))) {
     const blockId = el.dataset.blockId;
     if (!blockId) continue;
-    const cov = intersect(region, el.getBoundingClientRect()) / area;
+    // A long block can extend behind another pane. Only visible pixels are selectable.
+    const pane = el.closest<HTMLElement>('[data-pane-id]');
+    const clip = (el.closest('.pane-body') ?? pane)?.getBoundingClientRect();
+    if (!clip) continue;
+    const visible = {
+      x: Math.max(region.x, clip.left),
+      y: Math.max(region.y, clip.top),
+      width: Math.min(region.x + region.width, clip.right) - Math.max(region.x, clip.left),
+      height: Math.min(region.y + region.height, clip.bottom) - Math.max(region.y, clip.top),
+    };
+    const cov = intersect(visible, el.getBoundingClientRect()) / area;
     if (cov <= 0.01) continue;
     const owner = pageOfElement(input, el);
     if (!owner) continue;
     const block = findBlockById(owner.page.blocks, blockId);
     if (!block || block.type === 'columns') continue;
-    if (hits.some((h) => h.blockId === blockId && h.pageId === owner.page.id)) continue;
+    if (cov > bestCoverage) {
+      bestCoverage = cov;
+      hitPane = pane;
+    }
+    const duplicate = hits.find(h => h.blockId === blockId && h.pageId === owner.page.id);
+    if (duplicate) {
+      duplicate.coverage = Math.max(duplicate.coverage, cov);
+      continue;
+    }
     hits.push({
       pageId: owner.page.id,
       blockId,
       blockType: block.type,
       title: blockTitle(block),
-      coverage: Math.round(Math.min(1, cov) * 100) / 100,
+      coverage: cov,
     });
   }
   hits.sort((a, b) => b.coverage - a.coverage);
 
   const primaryHit = hits[0];
-  const paneEl =
-    (primaryHit &&
-      document.querySelector<HTMLElement>(
-        `.app-shell [data-pane-id][data-page-id="${CSS.escape(primaryHit.pageId)}"]`
-      )) ||
-    bestPane?.el;
+  const paneEl = hitPane ?? bestPane?.el;
   const owner = paneEl ? pageOfElement(input, paneEl) : null;
   if (!owner) return null;
 
@@ -211,7 +237,13 @@ export function anchorForRegion(input: ContextInput, region: Rect): NoteAnchor |
     Object.assign(anchor, describeBlock(input, owner.page, primaryHit.blockId));
   }
 
-  if (hits.length > 0) anchor.hits = hits.slice(0, 8);
+  if (hits.length > 0) {
+    // Round only after ranking so the primary block and its pane agree on close calls.
+    anchor.hits = hits.slice(0, 8).map(hit => ({
+      ...hit,
+      coverage: Math.round(Math.min(1, hit.coverage) * 100) / 100,
+    }));
+  }
   return anchor;
 }
 
@@ -294,6 +326,19 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+// Let the browser encode large picks off the input event path.
+function encodeCapture(canvas: HTMLCanvasElement, type: string, quality?: number): Promise<string> {
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => {
+      if (!blob) return reject(new Error('Could not encode capture'));
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result as string);
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(blob);
+    }, type, quality);
+  });
+}
+
 /**
  * Crops a full-window screenshot (of `.app-shell`, whose top-left is `shellRect`) to the
  * region and burns the marks in at the screenshot's resolution. Output is capped at
@@ -327,19 +372,19 @@ export async function cropAndBurn(
     ([x, y]) => [(x - region.x) * outScale, (y - region.y) * outScale],
     outScale
   );
-  return canvas.toDataURL('image/png');
+  return encodeCapture(canvas, 'image/png');
 }
 
 /**
  * The whole window as a small JPEG (long side at most 1600px) with every pick outlined and
  * numbered and the marks burned in, so the AI can see where each pick sits when it needs to.
  */
-export function renderFullImage(
+export async function renderFullImage(
   shot: HTMLCanvasElement,
   shellRect: DOMRect,
   picks: Array<{ n: number; rect: Rect }>,
   marks: CaptureMark[]
-): string {
+): Promise<string> {
   const srcScale = shot.width / Math.max(1, shellRect.width);
   const cap = Math.min(1, 1600 / Math.max(shot.width, shot.height));
   const k = srcScale * cap;
@@ -371,5 +416,5 @@ export function renderFullImage(
     ctx.fillStyle = '#ffffff';
     ctx.fillText(String(p.n), bx, by + 0.5);
   }
-  return canvas.toDataURL('image/jpeg', 0.8);
+  return encodeCapture(canvas, 'image/jpeg', 0.8);
 }

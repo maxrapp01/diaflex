@@ -9,6 +9,7 @@ import type {
   FlowDirection,
   NodeShape,
 } from '../types/model';
+import { readOverlay, replaceOverlay } from '../utils/diagramOverlays';
 import { autoLayoutDiagram } from './layout';
 import type { DiagramLayoutMeta } from './serializer';
 
@@ -152,6 +153,7 @@ export function parseMermaidToDiagram(
   // Inline AI-readable directives parsed from `%% @pos`, `%% @sg`, `%% @drill`, `%% @legend` comments
   const inlinePos = new Map<string, { x: number; y: number; w?: number; h?: number }>();
   const inlineSg = new Map<string, { x: number; y: number; w?: number; h?: number; color?: ColorName; dashed?: boolean }>();
+  const drawings: string[] = [];
   const inlineDrill = new Map<string, string>();
   const legend: Partial<Record<ColorName, string>> = {};
   let sawLegend = false;
@@ -164,6 +166,12 @@ export function parseMermaidToDiagram(
   for (const rawLine of rawLines) {
     const trimmed = rawLine.trim();
     if (!trimmed.startsWith('%%')) continue;
+
+    const drawing = trimmed.match(/^%%\s*@overlay\s+(.+)$/i);
+    if (drawing) {
+      drawings.push(drawing[1]);
+      continue;
+    }
 
     // %% @pos nodeId x,y [WxH]
     const posMatch = trimmed.match(
@@ -436,5 +444,18 @@ export function parseMermaidToDiagram(
     }
   }
 
+  // Plain Mermaid updates keep drawings on surviving nodes. Explicit [] clears all.
+  for (const layer of existing?.overlays ?? []) {
+    if ([...nodes, ...subgraphs].some(item => item.id === layer.anchor)) result = replaceOverlay(result, layer);
+  }
+  for (const raw of drawings) {
+    try {
+      const value = JSON.parse(raw);
+      if (Array.isArray(value) && !value.length) result = { ...result, overlays: undefined };
+      else result = replaceOverlay(result, readOverlay(value));
+    } catch (error) {
+      warnings.push('@overlay: ' + String(error));
+    }
+  }
   return { diagram: result, warnings };
 }

@@ -75,12 +75,12 @@ export async function deleteNote(id: string): Promise<boolean> {
   }
 }
 
-export async function sendNotes(noteIds: string[], mode: BatchMode): Promise<string | null> {
+export async function sendNotes(noteIds: string[], mode: BatchMode, targetSessionId?: string): Promise<string | null> {
   try {
     const res = await fetch(`${BASE}/send`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ noteIds, mode }),
+      body: JSON.stringify({ noteIds, mode, targetSessionId }),
     });
     const data = await jsonOrNull<{ batchId: string }>(res);
     return data?.batchId ?? null;

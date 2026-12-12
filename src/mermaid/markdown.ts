@@ -10,11 +10,13 @@ import type {
   SketchData,
 } from '../types/model';
 import { flattenLeafBlocks, normalizeColumnRatios } from '../utils/pageBlocks';
+import { resolvePageRef, wikiLinkRegex } from '../utils/pageLinks';
 import { parseMermaidToDiagram } from './parser';
 import { serializeDiagramToMermaid, type DiagramLayoutMeta } from './serializer';
 import { hydrateSketchInput, serializeSketchCompactJson } from '../utils/sketchCodec';
-import { extractReferencedFileIds, renderSketchToSvgString } from '../utils/sketchExport';
-import { newSketchTabId } from '../utils/sketchTabs';
+import { extractReferencedFileIds, renderSketchToPngDataUrl, renderSketchToSvgString } from '../utils/sketchExport';
+import { renderDiagramToPngDataUrl } from '../utils/diagramExport';
+import { newSketchTabId, isCanvas, listCanvasTabs } from '../utils/sketchTabs';
 
 export interface MarkdownExportOptions {
   /** Emit AI- & human-readable %% @pos / %% @sg / %% @drill directives inside Mermaid blocks */
@@ -70,36 +72,27 @@ function exportLeafBlockToMarkdown(
     const trimmed = expandVisualTokensForMarkdown(block.content.trim());
     return trimmed || null;
   }
-  if (block.type === 'diagram') {
-    const mmd = serializeDiagramToMermaid(block.diagram, {
-      includeStyles: options.includeStyles,
-      includePositions: options.includeLayoutComments,
-      colorKey: options.colorKey,
-    });
-    const parts: string[] = [];
-    if (block.title.trim()) {
-      parts.push(`<!-- diagram: ${block.title.trim()} -->`);
-    }
-    parts.push('```mermaid\n' + mmd + '\n```');
-    return parts.join('\n');
-  }
-  const assetPath = options.sketchAssetPaths?.[block.id];
-  if (assetPath) {
-    const alt = block.title.trim() || 'Sketch';
-    return `![${alt}](${assetPath})`;
-  }
   const parts: string[] = [];
-  if (block.title.trim()) {
-    parts.push(`<!-- sketch: ${block.title.trim()} -->`);
-  }
-  if (block.mainTabTitle?.trim()) {
-    parts.push(`<!-- sketch-main-tab: ${block.mainTabTitle.trim()} -->`);
-  }
-  parts.push('```excalidraw\n' + serializeSketchCompactJson(block.sketch) + '\n```');
-  // Extra tabs follow the main drawing, each tagged so the parser folds it back into this block
-  for (const tab of block.tabs ?? []) {
-    parts.push(`<!-- sketch-tab: ${tab.title.trim() || 'Tab'} -->`);
-    parts.push('```excalidraw\n' + serializeSketchCompactJson(tab.sketch) + '\n```');
+  for (const [i, tab] of listCanvasTabs(block).entries()) {
+    const kind = 'diagram' in tab ? 'diagram' : 'sketch';
+    const title = i ? tab.title.trim() || 'Tab' : block.title.trim();
+    const asset = options.sketchAssetPaths?.[i ? tab.id : block.id];
+    if (asset) {
+      parts.push(`![${title || 'Sketch'}](${asset})`);
+      continue;
+    }
+    if (title) parts.push(`<!-- ${kind}${i ? '-tab' : ''}: ${title} -->`);
+    if (!i && block.mainTabTitle?.trim()) parts.push(`<!-- ${kind}-main-tab: ${block.mainTabTitle.trim()} -->`);
+    if ('diagram' in tab) {
+      const mmd = serializeDiagramToMermaid(tab.diagram, {
+        includeStyles: options.includeStyles,
+        includePositions: options.includeLayoutComments,
+        colorKey: options.colorKey,
+      });
+      parts.push('```mermaid\n' + mmd + '\n```');
+    } else {
+      parts.push('```excalidraw\n' + serializeSketchCompactJson(tab.sketch) + '\n```');
+    }
   }
   return parts.join('\n');
 }
@@ -154,6 +147,60 @@ export function exportPageToMarkdown(
   return sections.join('\n\n') + '\n';
 }
 
+// The single-page bundle has no sibling files to link to. Keep readable labels
+// and leave literal wiki syntax in code examples alone.
+function portableText(markdown: string, pages: Record<string, PageItem>, pageId: string): string {
+  return markdown.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g).map((part, i) => {
+    if (i % 2) return part;
+    return expandVisualTokensForMarkdown(part).replace(wikiLinkRegex(), (_, ref: string, label?: string) =>
+      label?.trim() || resolvePageRef(pages, ref, pageId)?.title || ref.trim()
+    );
+  }).join('').trim();
+}
+
+/** Reading copy for ordinary Markdown viewers. The editable exports stay separate. */
+export async function exportPortablePage(
+  page: PageItem,
+  pages: Record<string, PageItem>,
+  options: Pick<MarkdownExportOptions, 'includeStyles' | 'colorKey'>
+): Promise<Blob> {
+  const zip = new JSZip();
+  const sections = [`# ${page.title}`];
+  let assetNumber = 0;
+  for (const block of flattenLeafBlocks(page.blocks)) {
+    if (block.type === 'markdown') {
+      const text = portableText(block.content, pages, page.id);
+      if (text) sections.push(text);
+      continue;
+    }
+    for (const tab of listCanvasTabs(block)) {
+      const title = (tab.title.trim() || block.title.trim() || 'Figure').replace(/[\r\n]+/g, ' ');
+      const label = title.replace(/([\\[\]*_])/g, '\\$1');
+      if ('diagram' in tab && !tab.diagram.overlays?.length) {
+        if (!tab.diagram.nodes.length && !tab.diagram.subgraphs.length) continue;
+        const source = serializeDiagramToMermaid(tab.diagram, options)
+          .replace(/^\s*%%\s*@.*$/gm, '').trim();
+        sections.push(`**${label}**\n\n\`\`\`mermaid\n${source}\n\`\`\``);
+        continue;
+      }
+
+      // Preserve the drawing's placement when another viewer would reflow the graph.
+      const image = 'sketch' in tab
+        ? await renderSketchToPngDataUrl(tab.sketch, 'light')
+        : await renderDiagramToPngDataUrl(tab.diagram, 'light', options.colorKey);
+      if (!image) continue;
+      if (!image.dataURL.startsWith('data:image/png;base64,')) {
+        throw new Error(`Could not render "${title}" as a PNG.`);
+      }
+      const path = `assets/${++assetNumber}-${slugifyFilename(title).slice(0, 60)}.png`;
+      zip.file(path, image.dataURL.split(',')[1], { base64: true });
+      sections.push(`**${label}**\n\n![${label}](./${path})`);
+    }
+  }
+  zip.file(`${slugifyFilename(page.title)}.md`, sections.join('\n\n') + '\n');
+  return zip.generateAsync({ type: 'blob' });
+}
+
 /**
  * Exports the entire Notion-like Page/Dir tree as a nested ZIP archive of .md files.
  * Pages with children become folders containing `index.md` + their children.
@@ -186,21 +233,24 @@ export async function exportWorkspaceToZip(
       const sketchAssetPaths: Record<string, string> = {};
       const usedAssetNames = new Set<string>();
       for (const blk of flattenLeafBlocks(page.blocks)) {
-        if (blk.type !== 'sketch') continue;
-        const rendered = await renderSketchToSvgString(blk.sketch, 'light', {
-          embedScene: true,
-          padding: 20,
-        });
-        if (!rendered) continue;
-        let assetBase = slugifyFilename(`${hasChildren ? '' : `${base}-`}${blk.title || 'sketch'}`);
-        let assetIdx = 2;
-        while (usedAssetNames.has(assetBase)) {
-          assetBase = `${slugifyFilename(blk.title || 'sketch')}-${assetIdx++}`;
+        if (!isCanvas(blk)) continue;
+        for (const [i, tab] of listCanvasTabs(blk).entries()) {
+          if (!('sketch' in tab)) continue;
+          const rendered = await renderSketchToSvgString(tab.sketch, 'light', {
+            embedScene: true,
+            padding: 20,
+          });
+          if (!rendered) continue;
+          let assetBase = slugifyFilename(`${hasChildren ? '' : `${base}-`}${tab.title || 'sketch'}`);
+          let assetIdx = 2;
+          while (usedAssetNames.has(assetBase)) {
+            assetBase = `${slugifyFilename(tab.title || 'sketch')}-${assetIdx++}`;
+          }
+          usedAssetNames.add(assetBase);
+          const assetFilename = `${assetBase}.excalidraw.svg`;
+          targetFolder.folder('assets')!.file(assetFilename, rendered.svg);
+          sketchAssetPaths[i ? tab.id : blk.id] = `./assets/${assetFilename}`;
         }
-        usedAssetNames.add(assetBase);
-        const assetFilename = `${assetBase}.excalidraw.svg`;
-        targetFolder.folder('assets')!.file(assetFilename, rendered.svg);
-        sketchAssetPaths[blk.id] = `./assets/${assetFilename}`;
       }
 
       const md = exportPageToMarkdown(page, pages, {
@@ -236,7 +286,7 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
   // Optional <!-- diagram|sketch: Title --> before (or <!-- sketch-tab: Title --> for a follow-up tab of the
   // previous sketch), optional <!-- sketch-main-tab: Title -->, optional legacy <!-- diaflex:layout {...} --> after
   const fenceRegex =
-    /(?:<!--\s*(diagram|sketch|sketch-tab):\s*([^\n]+?)\s*-->\s*\r?\n)?(?:<!--\s*sketch-main-tab:\s*([^\n]+?)\s*-->\s*\r?\n)?```(mermaid|excalidraw|sketch)[^\S\n]*\r?\n([\s\S]*?)```(?:\s*\r?\n<!--\s*diaflex:layout\s+(\{[\s\S]*?\})\s*-->)?/g;
+    /(?:<!--\s*(diagram|sketch|sketch-tab|diagram-tab):\s*([^\n]+?)\s*-->\s*\r?\n)?(?:<!--\s*(?:diagram|sketch)-main-tab:\s*([^\n]+?)\s*-->\s*\r?\n)?```(mermaid|excalidraw|sketch)[^\S\n]*\r?\n([\s\S]*?)```(?:\s*\r?\n<!--\s*diaflex:layout\s+(\{[\s\S]*?\})\s*-->)?/g;
 
   let textStart = 0;
   let diagramCount = 0;
@@ -257,8 +307,13 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
     if (lang === 'mermaid') {
       if (!FLOWCHART_HEADER.test(fenceBody)) continue; // not a flowchart: leave it in the text
 
-      pushText(body.slice(textStart, match.index));
-      diagramCount++;
+      const between = body.slice(textStart, match.index);
+      const prev = blocks[blocks.length - 1];
+      const isTab = commentKind === 'diagram-tab' && isCanvas(prev) && !between.trim();
+      if (!isTab) {
+        pushText(between);
+        diagramCount++;
+      }
       let meta: DiagramLayoutMeta | undefined;
       if (match[6]) {
         try {
@@ -268,12 +323,18 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
         }
       }
       const { diagram } = parseMermaidToDiagram(fenceBody, undefined, meta);
-      blocks.push({
-        id: blockId(),
-        type: 'diagram',
-        title: commentTitle || `Diagram ${diagramCount}`,
-        diagram,
-      });
+      if (isTab && isCanvas(prev)) {
+        const title = commentTitle || `Tab ${(prev.tabs?.length ?? 0) + 2}`;
+        prev.tabs = [...(prev.tabs ?? []), { id: newSketchTabId(), title, diagram }];
+      } else {
+        blocks.push({
+          id: blockId(),
+          type: 'diagram',
+          title: commentTitle || `Diagram ${diagramCount}`,
+          ...(mainTabTitle ? { mainTabTitle } : {}),
+          diagram,
+        });
+      }
       textStart = fenceRegex.lastIndex;
     } else if (lang === 'excalidraw' || lang === 'sketch') {
       try {
@@ -293,7 +354,7 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
 
         const between = body.slice(textStart, match.index);
         const prev = blocks[blocks.length - 1];
-        const isTab = commentKind === 'sketch-tab' && prev?.type === 'sketch' && !between.trim();
+        const isTab = commentKind === 'sketch-tab' && isCanvas(prev) && !between.trim();
         if (!isTab) {
           pushText(between);
           sketchCount++;
@@ -318,7 +379,7 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
           ...(appState ? { appState } : {}),
           ...(fileIds && fileIds.length > 0 ? { fileIds } : {}),
         };
-        if (isTab && prev?.type === 'sketch') {
+        if (isTab && isCanvas(prev)) {
           prev.tabs = [
             ...(prev.tabs ?? []),
             { id: newSketchTabId(), title: commentTitle || `Tab ${(prev.tabs?.length ?? 0) + 2}`, sketch },
@@ -394,7 +455,7 @@ export function splitMarkdownIntoBlocks(body: string): PageBlock[] {
  */
 export async function hydrateParsedSketchBlocks(blocks: PageBlock[]): Promise<PageBlock[]> {
   const hydrateLeaf = async (b: LeafBlock): Promise<LeafBlock> => {
-    if (b.type !== 'sketch') return b;
+    if (!isCanvas(b)) return b;
     const hydrate = async (data: SketchData): Promise<SketchData> => {
       if (data.elements.length === 0) return data;
       try {
@@ -403,15 +464,15 @@ export async function hydrateParsedSketchBlocks(blocks: PageBlock[]): Promise<Pa
         return data;
       }
     };
-    const sketch = await hydrate(b.sketch);
+    const main = b.type === 'sketch' ? { ...b, sketch: await hydrate(b.sketch) } : b;
     const tabs = b.tabs
-      ? await Promise.all(b.tabs.map(async (t) => ({ ...t, sketch: await hydrate(t.sketch) })))
+      ? await Promise.all(b.tabs.map(async (t) => 'sketch' in t ? { ...t, sketch: await hydrate(t.sketch) } : t))
       : undefined;
-    return { ...b, sketch, ...(tabs ? { tabs } : {}) };
+    return tabs ? { ...main, tabs } : main;
   };
 
   const hasSketch = flattenLeafBlocks(blocks).some(
-    (b) => b.type === 'sketch' && (b.sketch.elements.length > 0 || (b.tabs?.length ?? 0) > 0)
+    (b) => isCanvas(b) && listCanvasTabs(b).some((t) => 'sketch' in t && t.sketch.elements.length > 0)
   );
   if (!hasSketch) return blocks;
 

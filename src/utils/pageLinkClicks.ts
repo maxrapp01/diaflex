@@ -1,7 +1,7 @@
-import type { PageItem, SketchBlock, WorkspaceState } from '../types/model';
+import type { PageItem, WorkspaceState } from '../types/model';
 import { findBlockById } from './pageBlocks';
 import { resolvePageRef } from './pageLinks';
-import { getSketchTabData } from './sketchTabs';
+import { isCanvas, getSketchTabData } from './sketchTabs';
 
 /**
  * Page links that middle-click understands, anywhere in the app:
@@ -35,9 +35,11 @@ interface LinkedEl {
   isDeleted?: boolean;
 }
 
-function parseSketchLink(raw: string): string | null {
+export function parseSketchLink(raw: string): string | null {
   const s = raw.trim();
-  if (s.startsWith('diaflex://')) return decodeURIComponent(s.slice('diaflex://'.length));
+  if (s.startsWith('diaflex://')) {
+    try { return decodeURIComponent(s.slice('diaflex://'.length)); } catch { return null; }
+  }
   const wiki = s.match(/^\[\[(.+)\]\]$/);
   return wiki ? wiki[1].trim() : null;
 }
@@ -50,7 +52,7 @@ function sketchLinkAt(img: HTMLImageElement, x: number, y: number, state: Worksp
   const page: PageItem | undefined = pageId ? state.pages[pageId] : undefined;
   if (!blockId || !page) return null;
   const block = findBlockById(page.blocks, blockId);
-  if (!block || block.type !== 'sketch') return null;
+  if (!isCanvas(block)) return null;
   const originX = Number(img.dataset.originX);
   const originY = Number(img.dataset.originY);
   const sceneW = Number(img.dataset.sceneWidth);
@@ -59,7 +61,7 @@ function sketchLinkAt(img: HTMLImageElement, x: number, y: number, state: Worksp
   const k = ir.width / sceneW;
   const sx = originX + (x - ir.left) / k;
   const sy = originY + (y - ir.top) / k;
-  const els = (getSketchTabData(block as SketchBlock, img.dataset.sketchTabId).elements ?? []) as unknown as LinkedEl[];
+  const els = (getSketchTabData(block, img.dataset.sketchTabId).elements ?? []) as unknown as LinkedEl[];
   const hits = els.filter(
     (e) =>
       !e.isDeleted &&

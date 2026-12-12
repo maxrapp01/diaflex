@@ -1,3 +1,6 @@
+import { useDiagramDrawing } from './useDiagramDrawing';
+import { CanvasTabs, useTabKeys } from './CanvasTabs';
+import type { CanvasView } from '../utils/sketchTabs';
 import { createPortal } from 'react-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -9,6 +12,7 @@ import {
   Grid,
   Group,
   LayoutGrid,
+  Layers,
   Map as MapIcon,
   Maximize2,
   Minimize2,
@@ -34,7 +38,7 @@ import { MermaidCodeDrawer } from './MermaidCodeDrawer';
 
 interface DiagramEditorProps {
   pageId: string;
-  block: DiagramBlock;
+  block: CanvasView & DiagramBlock;
   paneId: string;
   focused: boolean;
   /** When focused, the toolbar renders into this element (the pane header) instead of its own row */
@@ -81,6 +85,8 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
     openLightbox,
     closeLightbox,
   } = useWorkspace();
+  const onTabKey = useTabKeys(block);
+  const drawing = useDiagramDrawing(block.diagram, block.id + '.' + block.activeTab.id);
 
   const [selection, setSelection] = useState<SelectionState>({ kind: 'none' });
   const legend = useMemo(
@@ -123,9 +129,9 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
 
   const handleChange = useCallback(
     (updater: (prev: DiagramData) => DiagramData, recordHistory = true) => {
-      updateDiagramData(pageId, block.id, updater, recordHistory);
+      updateDiagramData(pageId, block.id, updater, recordHistory, block.activeTab.id);
     },
-    [pageId, block.id, updateDiagramData]
+    [pageId, block.id, block.activeTab.id, updateDiagramData]
   );
 
   const addNode = useCallback(() => {
@@ -395,25 +401,15 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
     <div
       ref={containerRef}
       tabIndex={0}
+      onKeyDown={onTabKey}
       data-zoom-canvas-id={block.id}
       className={`diagram-card${focused ? ' focused' : ''}${wheelArmed ? ' is-wheel-armed' : ''}`}
       style={{ outline: 'none' }}
     >
       {placeToolbar(
         <div className="diagram-toolbar">
-          <div className="diagram-toolbar-group">
-            {editMode ? (
-              <input
-                className="diagram-title-input"
-                value={block.title}
-                aria-label="Diagram title"
-                onChange={(e) => updateDiagramBlockMeta(pageId, block.id, { title: e.target.value })}
-              />
-            ) : (
-              <span className="diagram-title-static" title={block.title}>
-                {block.title}
-              </span>
-            )}
+          <div className="diagram-toolbar-group has-sketch-tabs">
+            <CanvasTabs block={block} pageId={pageId} />
 
             {editMode && (
               <>
@@ -459,6 +455,15 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
           </div>
 
           <div className="diagram-toolbar-group">
+            {!!block.diagram.overlays?.length && (
+              <button type="button" className={'icon-btn' + (drawing.shown ? ' active' : '')}
+                aria-label="Drawing overlay" aria-pressed={drawing.shown}
+                title={drawing.failed ? 'Unable to display drawing. Check @overlay in source.'
+                  : drawing.shown ? 'Hide drawing' : 'Show drawing'}
+                onClick={drawing.toggle}>
+                <Layers size={15} />{drawing.failed && '!'}
+              </button>
+            )}
             {editMode && (
               <>
                 <button
@@ -597,6 +602,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
       >
         <DiagramCanvas
           diagramId={block.id}
+          drawings={drawing.images}
           diagram={block.diagram}
           editable={editMode}
           selection={selection}
@@ -634,7 +640,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
             onDrillDown={handleDrillDown}
             onCreateAndLinkDrillDown={(target, opts) => {
               if (inLightbox) closeLightbox();
-              createAndLinkDrillDown(pageId, block.id, target, { ...opts, sourcePaneId: paneId });
+              createAndLinkDrillDown(pageId, block.id, target, { ...opts, sourcePaneId: paneId, tabId: block.activeTab.id });
               setSelection({ kind: 'none' });
             }}
             onDuplicateSelected={duplicateSelected}

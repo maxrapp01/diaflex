@@ -690,8 +690,8 @@ export function diaflexAiBridgePlugin(): Plugin {
               return;
             }
             if (rest === 'send' && req.method === 'POST') {
-              const body = JSON.parse(await readBody(req)) as { noteIds?: string[]; mode?: string };
-              const request = notesStore.sendNotes(root, Array.isArray(body.noteIds) ? body.noteIds : [], body.mode);
+              const body = JSON.parse(await readBody(req)) as { noteIds?: string[]; mode?: string; targetSessionId?: string };
+              const request = notesStore.sendNotes(root, Array.isArray(body.noteIds) ? body.noteIds : [], body.mode, body.targetSessionId);
               announceNotes();
               sendJson(res, 200, { ok: true, batchId: request.batchId });
               return;

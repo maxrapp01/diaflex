@@ -1,3 +1,7 @@
+import { clearAskDraft, readCapture } from '../notes/askDraft';
+import { resolvePageRef } from '../utils/pageLinks';
+import { findCanvasTab, isCanvas } from '../utils/sketchTabs';
+import { findBlockById } from '../utils/pageBlocks';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { overlayHost } from '../notes/overlayHost';
@@ -11,7 +15,8 @@ import {
 } from '../notes/captureContext';
 import { createNote, OPEN_CAPTURE_EVENT, TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
 import type { NoteIntent } from '../notes/notesTypes';
-import { isAnyListenerAlive, refreshNotes, useNotesSnapshot } from '../notes/useNotes';
+import { recipientFor } from '../notes/recipient';
+import { refreshNotes, useNotesSnapshot } from '../notes/useNotes';
 import { useWorkspace } from '../store/workspaceStore';
 import { captureShellCanvas, prewarmScreenshot } from '../utils/viewportScreenshot';
 import { AskPopup, type CaptureDraft, type DraftImages, type DraftPart } from './AskPopup';
@@ -24,7 +29,7 @@ interface Toast {
   action?: { label: string; run: () => void; pageId?: string };
 }
 
-type Phase = { kind: 'idle' } | { kind: 'region'; busy: boolean } | { kind: 'ask'; draft: CaptureDraft };
+type Phase = { kind: 'idle' } | { kind: 'region' } | { kind: 'ask'; draft: CaptureDraft };
 
 /** True when a key press should be treated as a global shortcut (not typing, no modal open) */
 function isShortcutTarget(e: KeyboardEvent): boolean {
@@ -45,17 +50,19 @@ export const NotesLayer: React.FC = () => {
   const wsRef = useRef(ws);
   wsRef.current = ws;
   const snap = useNotesSnapshot();
-  const listening = isAnyListenerAlive(snap);
+  const [chatId, choose] = useState<string>();
+  const route = { ...recipientFor(snap.listeners, chatId), choose };
+  const targetSessionId = route.target?.id;
 
-  const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
+  const [phase, setPhase] = useState<Phase>(() => {
+    const draft = readCapture();
+    return draft ? { kind: 'ask', draft } : { kind: 'idle' };
+  });
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
   const [panelOpen, setPanelOpen] = useState(false);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastSeq = useRef(0);
-  /** Window screenshot started the moment capture opens, so it is ready by the time a region is chosen */
-  const shotRef = useRef<Promise<{ canvas: HTMLCanvasElement; shellRect: DOMRect }> | null>(null);
-
   useEffect(() => {
     const idle = window.setTimeout(prewarmScreenshot, 1500);
     return () => window.clearTimeout(idle);
@@ -75,9 +82,16 @@ export const NotesLayer: React.FC = () => {
       return;
     }
     const existing = c.state.panes.find((p) => p.pageId === target.pageId);
-    if (existing) c.setActivePane(existing.id);
+    if (existing) {
+      c.setActivePane(existing.id);
+      if (existing.focusedBlockId) c.setPaneFocusedBlock(existing.id, undefined);
+    }
     else c.openPage(target.pageId);
-    if (target.blockId && target.sketchTabId) c.setActiveSketchTab(target.blockId, target.sketchTabId);
+    if (target.blockId) {
+      const block = findBlockById(c.state.pages[target.pageId].blocks, target.blockId);
+      const tab = isCanvas(block) && findCanvasTab(block, target.sketchTabId ?? 'main');
+      if (tab) c.setActiveSketchTab(target.blockId, tab.id);
+    }
     if (!target.blockId) return;
     const started = performance.now();
     const tick = () => {
@@ -108,10 +122,7 @@ export const NotesLayer: React.FC = () => {
       });
       return;
     }
-    const shot = captureShellCanvas();
-    shot.catch(() => undefined);
-    shotRef.current = shot;
-    setPhase({ kind: 'region', busy: false });
+    setPhase({ kind: 'region' });
   }, []);
 
   const confirmPicks = useCallback(
@@ -126,17 +137,13 @@ export const NotesLayer: React.FC = () => {
         label: p.label,
         anchor: anchorForRegion(ctx, p.rect),
       }));
-      const shot = shotRef.current ?? captureShellCanvas();
-      shotRef.current = null;
-      const pending: Promise<DraftImages> = shot
+      // A cancelled selection needs no screenshot. Paint the editor before cloning the page.
+      const pending: Promise<DraftImages> = captureShellCanvas()
         .then(async ({ canvas, shellRect }) => {
-          const images = await Promise.all(parts.map((p) => cropAndBurn(canvas, shellRect, p.rect, marks)));
-          let full: string | undefined;
-          try {
-            full = renderFullImage(canvas, shellRect, parts, marks);
-          } catch {
-            full = undefined;
-          }
+          const [images, full] = await Promise.all([
+            Promise.all(parts.map(p => cropAndBurn(canvas, shellRect, p.rect, marks))),
+            renderFullImage(canvas, shellRect, parts, marks).catch(() => undefined),
+          ]);
           return { images, full };
         })
         .catch((err: unknown) => {
@@ -203,6 +210,7 @@ export const NotesLayer: React.FC = () => {
         question,
         intent,
         status,
+        targetSessionId: status === 'sent' ? targetSessionId : undefined,
         anchor: draft.anchor,
         imageDataURL: single?.imageDataURL,
         ...(parts.length > 1
@@ -228,14 +236,15 @@ export const NotesLayer: React.FC = () => {
           ...(draft.marked ? { marked: true } : {}),
         },
       });
-      if (!note) return false;
+      if (!note) { void refreshNotes(); return false; }
+      clearAskDraft();
       setPhase({ kind: 'idle' });
       window.getSelection()?.removeAllRanges();
-      pushToast(status === 'sent' ? 'Sent to AI' : 'Queued');
+      pushToast(status === 'queued' ? 'Queued' : note.request?.targetSessionId ? 'Sent to ' + route.label : 'Waiting for a listener');
       void refreshNotes();
       return true;
     },
-    [pushToast]
+    [pushToast, route.label, targetSessionId]
   );
 
   // Space opens capture, N toggles the notes panel
@@ -284,15 +293,18 @@ export const NotesLayer: React.FC = () => {
       for (const n of snap.notes) {
         const before = prev.get(n.id);
         if (n.status === 'done' && before && before !== 'done' && n.answer) {
-          const q = n.question || 'Explain this';
+          const q = n.question || n.capture.text || n.answer.pageTitle || 'Explain this';
+          const pageId = n.answer.pageId ?? (n.answer.pageTitle
+            ? resolvePageRef(wsRef.current.state.pages, n.answer.pageTitle, n.anchor?.pageId)?.id : undefined);
+          if (!pageId && !n.answer.summary) continue;
           pushToast(
             `Answer ready: ${q.length > 60 ? `${q.slice(0, 57)}...` : q}`,
-            n.answer.pageId
+            pageId
               ? {
                   label: 'Open',
-                  pageId: n.answer.pageId,
+                  pageId,
                   run: () =>
-                    reveal({ pageId: n.answer!.pageId!, blockId: n.answer!.blockId, sketchTabId: n.answer!.sketchTabId }),
+                    reveal({ pageId, blockId: n.answer!.blockId, sketchTabId: n.answer!.sketchTabId }),
                 }
               : undefined
           );
@@ -306,24 +318,21 @@ export const NotesLayer: React.FC = () => {
     <>
       {phase.kind === 'region' && (
         <CaptureOverlay
-          busy={phase.busy}
           pickInput={{ state: ws.state }}
-          onConfirm={(picks, m) => confirmPicks(picks, m)}
-          onCancel={() => {
-            shotRef.current = null;
-            setPhase({ kind: 'idle' });
-          }}
+          onConfirm={confirmPicks}
+          onCancel={() => setPhase({ kind: 'idle' })}
         />
       )}
       {phase.kind === 'ask' && (
         <AskPopup
           draft={phase.draft}
-          listening={listening}
+          route={route}
           onSubmit={(q, intent, status) => submitNote(phase.draft, q, intent, status)}
-          onClose={() => setPhase({ kind: 'idle' })}
+          onClose={() => { clearAskDraft(); setPhase({ kind: 'idle' }); }}
         />
       )}
       <NotesPanel
+        route={route}
         open={panelOpen}
         onClose={() => setPanelOpen(false)}
         onReveal={reveal}

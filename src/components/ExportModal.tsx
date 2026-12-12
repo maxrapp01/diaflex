@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, FolderArchive, RotateCcw, Upload, X } from 'lucide-react';
 import {
   exportPageToMarkdown,
+  exportPortablePage,
   exportWorkspaceToZip,
   slugifyFilename,
 } from '../mermaid/markdown';
@@ -42,10 +43,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [includeLayoutComments, setIncludeLayoutComments] = useState(true);
   const [includeStyles, setIncludeStyles] = useState(true);
   const [copied, setCopied] = useState(false);
-  const [zipping, setZipping] = useState(false);
+  const [zipping, setZipping] = useState<'page' | 'tree' | null>(null);
+  const [zipError, setZipError] = useState('');
 
   useEffect(() => {
     if (open) {
+      setZipError('');
       setSelectedPageId(initialPageId ?? activePane?.pageId ?? Object.keys(state.pages)[0]);
     }
   }, [open, initialPageId, activePane?.pageId, state.pages]);
@@ -121,17 +124,21 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     downloadBlob(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }), `${slugifyFilename(page.title)}.md`);
   };
 
-  const handleDownloadZip = async () => {
-    setZipping(true);
+  const handleDownloadZip = async (target: 'page' | 'tree') => {
+    if (!page || zipping) return;
+    setZipError('');
+    setZipping(target);
     try {
-      const blob = await exportWorkspaceToZip(state.pages, {
-        includeLayoutComments,
-        includeStyles,
-        colorKey: state.colorKey,
-      });
-      downloadBlob(blob, 'diaflex-workspace.zip');
+      const options = { includeLayoutComments, includeStyles, colorKey: state.colorKey };
+      if (target === 'page') {
+        downloadBlob(await exportPortablePage(page, state.pages, options), `${slugifyFilename(page.title)}.zip`);
+      } else {
+        downloadBlob(await exportWorkspaceToZip(state.pages, options), 'diaflex-workspace.zip');
+      }
+    } catch (error) {
+      setZipError(error instanceof Error ? error.message : 'Could not build the ZIP file.');
     } finally {
-      setZipping(false);
+      setZipping(null);
     }
   };
 
@@ -149,7 +156,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     <dialog
       ref={dialogRef}
       aria-labelledby="export-dialog-title"
-      style={{ width: 620 }}
+      style={{ width: 668 }}
       {...({ closedby: 'any' } as Record<string, string>)}
     >
       <div className="modal-head">
@@ -257,15 +264,22 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       </div>
 
       <div className="modal-foot">
+        {zipError && <span role="alert" style={{ color: 'var(--danger)', width: '100%' }}>{zipError}</span>}
         <button type="button" className="btn" onClick={handleCopy}>
           {copied ? <Check size={14} /> : <Copy size={14} />}
           {copied ? 'Copied' : 'Copy .md'}
         </button>
         <button type="button" className="btn" onClick={handleDownloadMd}>
-          <Download size={14} /> Download Page .md
+          <Download size={14} /> Page .md
         </button>
-        <button type="button" className="btn btn-primary" disabled={zipping} onClick={handleDownloadZip}>
-          <FolderArchive size={14} /> {zipping ? 'Building ZIP…' : 'Export Tree (.zip)'}
+        {!page?.pdf && (
+          <button type="button" className="btn" disabled={!!zipping} onClick={() => handleDownloadZip('page')}
+            title="One Markdown page with Mermaid diagrams and PNG images for sketches and annotated diagrams">
+            <FolderArchive size={14} /> {zipping === 'page' ? 'Building ZIP…' : 'Page + images (.zip)'}
+          </button>
+        )}
+        <button type="button" className="btn btn-primary" disabled={!!zipping} onClick={() => handleDownloadZip('tree')}>
+          <FolderArchive size={14} /> {zipping === 'tree' ? 'Building ZIP…' : 'Export Tree (.zip)'}
         </button>
       </div>
     </dialog>

@@ -1,3 +1,4 @@
+import { canvasView } from '../utils/sketchTabs';
 import React, { useEffect, useRef } from 'react';
 import { useWorkspace } from '../store/workspaceStore';
 import { findBlockById } from '../utils/pageBlocks';
@@ -10,12 +11,12 @@ import { SketchEditor } from './SketchEditor';
  * clicking the blurred backdrop or pressing Esc closes cleanly.
  */
 export const DiagramLightbox: React.FC = () => {
-  const { state, lightboxTarget, closeLightbox } = useWorkspace();
+  const { state, activeSketchTabs, lightboxTarget, closeLightbox } = useWorkspace();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
 
   const page = lightboxTarget ? state.pages[lightboxTarget.pageId] : undefined;
   const rawBlock = page && lightboxTarget ? findBlockById(page.blocks, lightboxTarget.blockId) : undefined;
-  const block = rawBlock && (rawBlock.type === 'diagram' || rawBlock.type === 'sketch') ? rawBlock : undefined;
+  const block = rawBlock && (rawBlock.type === 'diagram' || rawBlock.type === 'sketch') ? canvasView(rawBlock, activeSketchTabs[rawBlock.id]) : undefined;
 
   const isOpen = Boolean(lightboxTarget && page && block);
 
@@ -84,6 +85,7 @@ export const DiagramLightbox: React.FC = () => {
           <div className="lightbox-body">
             {block.type === 'diagram' ? (
               <DiagramEditor
+                key={block.id + block.activeTab.id}
                 pageId={page.id}
                 block={block}
                 paneId={lightboxTarget.paneId}

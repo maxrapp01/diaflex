@@ -192,6 +192,10 @@ export function serializeDiagramToMermaid(
     lines.push(...drillLines);
   }
 
+  for (const layer of diagram.overlays ?? []) {
+    if (![...diagram.nodes, ...diagram.subgraphs].some(item => item.id === layer.anchor)) continue;
+    lines.push('  %% @overlay ' + JSON.stringify({ ...layer, anchor: sanitizeId(layer.anchor) }));
+  }
   return lines.join('\n');
 }
 

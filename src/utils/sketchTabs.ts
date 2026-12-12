@@ -1,44 +1,72 @@
-import type { SketchBlock, SketchData, SketchTab } from '../types/model';
+import type { CanvasBlock, CanvasTab, DiagramData, LeafBlock, PageBlock, SketchData } from '../types/model';
 
-/** Id of the main (first) tab of every sketch block; its drawing lives in `block.sketch` */
 export const MAIN_SKETCH_TAB_ID = 'main';
-export const DEFAULT_MAIN_TAB_TITLE = 'Main';
-
 export const newSketchTabId = () => `tab-${crypto.randomUUID().slice(0, 8)}`;
 
-/** All tabs of a sketch block in display order, the main tab first */
-export function listSketchTabs(block: SketchBlock): SketchTab[] {
+export function isCanvas(block?: PageBlock): block is CanvasBlock {
+  return block?.type === 'diagram' || block?.type === 'sketch';
+}
+
+// The first canvas stays inline for compatibility with existing pages and saved sketch tabs.
+export function listCanvasTabs(block: CanvasBlock): CanvasTab[] {
+  const main = { id: MAIN_SKETCH_TAB_ID, title: block.mainTabTitle?.trim() || block.title || 'Main' };
   return [
-    {
-      id: MAIN_SKETCH_TAB_ID,
-      title: block.mainTabTitle?.trim() || DEFAULT_MAIN_TAB_TITLE,
-      sketch: block.sketch,
-    },
+    block.type === 'diagram' ? { ...main, diagram: block.diagram } : { ...main, sketch: block.sketch },
     ...(block.tabs ?? []),
   ];
 }
 
-/** Finds a tab by id or (case-insensitive) title. Returns undefined when nothing matches. */
-export function findSketchTab(block: SketchBlock, ref: string | undefined | null): SketchTab | undefined {
-  if (!ref) return undefined;
-  const tabs = listSketchTabs(block);
+export function findCanvasTab(block: CanvasBlock, ref = MAIN_SKETCH_TAB_ID): CanvasTab | undefined {
+  const tabs = listCanvasTabs(block);
   const needle = ref.trim().toLowerCase();
-  return (
-    tabs.find((t) => t.id === ref) ??
-    tabs.find((t) => t.title.trim().toLowerCase() === needle)
-  );
+  return tabs.find((t) => t.id === ref) ?? tabs.find((t) => t.title.trim().toLowerCase() === needle);
 }
 
-/** The drawing of a tab (falls back to the main tab for unknown ids) */
-export function getSketchTabData(block: SketchBlock, tabId: string | undefined | null): SketchData {
-  if (!tabId || tabId === MAIN_SKETCH_TAB_ID) return block.sketch;
-  return block.tabs?.find((t) => t.id === tabId)?.sketch ?? block.sketch;
+export function getSketchTabData(block: CanvasBlock, tabId?: string): SketchData {
+  const tab = findCanvasTab(block, tabId);
+  return tab && 'sketch' in tab ? tab.sketch : { elements: [] };
 }
 
-/** Returns a copy of the block with one tab's drawing replaced */
-export function withSketchTabData(block: SketchBlock, tabId: string | undefined | null, sketch: SketchData): SketchBlock {
-  if (!tabId || tabId === MAIN_SKETCH_TAB_ID || !block.tabs?.some((t) => t.id === tabId)) {
-    return { ...block, sketch };
+export function withTabData(block: CanvasBlock, tabId: string, data: { sketch: SketchData } | { diagram: DiagramData }): CanvasBlock {
+  // A stale editor callback must never write into the main tab after its tab is deleted.
+  const tab = listCanvasTabs(block).find((t) => t.id === tabId);
+  if (!tab || ('diagram' in data) !== ('diagram' in tab)) return block;
+  if (tabId === MAIN_SKETCH_TAB_ID) return { ...block, ...data };
+  return { ...block, tabs: block.tabs?.map((t) => t.id === tabId ? { ...t, ...data } : t) };
+}
+
+export function mapDiagrams(block: LeafBlock, fn: (diagram: DiagramData) => DiagramData): LeafBlock {
+  if (!isCanvas(block)) return block;
+  const main = block.type === 'diagram' ? { ...block, diagram: fn(block.diagram) } : block;
+  if (!block.tabs?.some((t) => 'diagram' in t)) return main;
+  return { ...main, tabs: block.tabs.map((t) => 'diagram' in t ? { ...t, diagram: fn(t.diagram) } : t) };
+}
+
+export type CanvasView = CanvasBlock & { activeTab: CanvasTab; allTabs: CanvasTab[] };
+
+export function canvasView(block: CanvasBlock, activeId?: string): CanvasView {
+  const allTabs = listCanvasTabs(block);
+  const activeTab = allTabs.find((t) => t.id === activeId) ?? allTabs[0];
+  const base = { id: block.id, title: block.title, height: block.height, allTabs, activeTab };
+  return 'diagram' in activeTab
+    ? { ...base, type: 'diagram', diagram: activeTab.diagram }
+    : { ...base, type: 'sketch', sketch: activeTab.sketch };
+}
+
+/** Free a nested shape for reuse when its linked child is deleted. */
+export function unlinkDeletedChildren(block: LeafBlock, removed: Set<string>): LeafBlock {
+  if (!isCanvas(block)) return block;
+  let next = block;
+  for (const tab of listCanvasTabs(block)) {
+    if (!('sketch' in tab)) continue;
+    let changed = false;
+    const elements = tab.sketch.elements.map(el => {
+      if (typeof el.link !== 'string' || !el.link.startsWith('diaflex://') ||
+          !removed.has(el.link.slice('diaflex://'.length))) return el;
+      changed = true;
+      return { ...el, link: null, version: Number(el.version ?? 0) + 1 };
+    });
+    if (changed) next = withTabData(next, tab.id, { sketch: { ...tab.sketch, elements } });
   }
-  return { ...block, tabs: block.tabs.map((t) => (t.id === tabId ? { ...t, sketch } : t)) };
+  return next;
 }

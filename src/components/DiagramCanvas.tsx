@@ -1,3 +1,4 @@
+import type { OverlayImage } from '../utils/overlayImages';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import {
   AlignCenterHorizontal,
@@ -38,6 +39,7 @@ export type SelectionState =
   | { kind: 'subgraph'; id: string };
 
 interface DiagramCanvasProps {
+  drawings: OverlayImage[];
   diagramId: string;
   diagram: DiagramData;
   editable: boolean;
@@ -218,6 +220,7 @@ const LegendEntry: React.FC<{
 
 export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
   diagramId,
+  drawings,
   diagram,
   editable,
   selection,
@@ -376,7 +379,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
       maxX = Math.max(maxX, n.x + n.width);
       maxY = Math.max(maxY, n.y + n.height);
     }
-    for (const s of diagram.subgraphs) {
+    for (const s of [...diagram.subgraphs, ...drawings]) {
       minX = Math.min(minX, s.x);
       minY = Math.min(minY, s.y);
       maxX = Math.max(maxX, s.x + s.width);
@@ -390,7 +393,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
     const x = Math.round((rect.width - bw * zoom) / 2 - minX * zoom);
     const y = Math.round((rect.height - bh * zoom) / 2 - minY * zoom);
     setView({ x, y, zoom });
-  }, [diagram.nodes, diagram.subgraphs]);
+  }, [diagram.nodes, diagram.subgraphs, drawings]);
 
   // Auto-fit on mount, diagram switch, and pane/canvas resize until the user manually pans or zooms
   const userMovedRef = useRef(false);
@@ -1008,7 +1011,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
       maxX = Math.max(maxX, n.x + n.width);
       maxY = Math.max(maxY, n.y + n.height);
     }
-    for (const s of diagram.subgraphs) {
+    for (const s of [...diagram.subgraphs, ...drawings]) {
       minX = Math.min(minX, s.x);
       minY = Math.min(minY, s.y);
       maxX = Math.max(maxX, s.x + s.width);
@@ -1020,7 +1023,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
       w: Math.max(200, maxX - minX + 80),
       h: Math.max(140, maxY - minY + 80),
     };
-  }, [showMinimap, diagram.nodes, diagram.subgraphs]);
+  }, [showMinimap, diagram.nodes, diagram.subgraphs, drawings]);
 
   return (
     <div
@@ -1121,6 +1124,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
             return (
               <g
                 key={sg.id}
+                data-subgraph-id={sg.id}
                 data-page-link={sg.drillDownPageId || undefined}
                 transform={`translate(${sg.x}, ${sg.y})`}
                 onPointerEnter={() => {
@@ -1148,7 +1152,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                     width={sg.width + 12}
                     height={sg.height + 12}
                     rx={13}
-                    stroke={openLink.color}
+                    style={{ stroke: openLink.color }}
                   />
                 )}
                 <rect
@@ -1220,47 +1224,6 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                     </div>
                   )}
                 </foreignObject>
-
-                {/* Subgraph Drill-down badge */}
-                {sg.drillDownPageId && (
-                  <g
-                    transform={`translate(${sg.width - (openLink ? 42 : 28)}, 7)`}
-                    style={{ cursor: 'pointer' }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDrillDown(sg.drillDownPageId!, e.metaKey || e.ctrlKey);
-                    }}
-                  >
-                    <title>{`Drill down → ${drillTitle ?? 'Subpage'} (Cmd+Click for new pane)`}</title>
-                    <rect
-                      width={openLink ? 35 : 21}
-                      height={21}
-                      rx={5}
-                      fill={openLink ? openLink.color : 'var(--bg-elevated)'}
-                      stroke={openLink ? openLink.color : 'var(--accent)'}
-                      strokeWidth={1.2}
-                    />
-                    {openLink && (
-                      <text
-                        x={9}
-                        y={14.5}
-                        fill="#ffffff"
-                        fontSize={11}
-                        fontWeight={700}
-                        textAnchor="middle"
-                      >
-                        {openLink.index}
-                      </text>
-                    )}
-                    <g
-                      transform={`translate(${openLink ? 17 : 4}, 4)`}
-                      color={openLink ? '#ffffff' : 'var(--accent)'}
-                    >
-                      <ArrowDownRight size={13} />
-                    </g>
-                  </g>
-                )}
 
                 {/* Subgraph Resize Handle */}
                 {isSelected && (
@@ -1409,7 +1372,6 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
             const isSel = editable && selectedNodeIds.has(node.id);
             const isHovered = hoveredNodeId === node.id;
             const showPorts = editable && (isHovered || isSel || Boolean(connecting));
-            const drillTitle = node.drillDownPageId ? pageNames[node.drillDownPageId] : undefined;
             const openLink = node.drillDownPageId ? openDrillLinkMap?.[node.drillDownPageId] : undefined;
             const isLinkPulsed = Boolean(openLink && hoveredLinkPageId === node.drillDownPageId);
 
@@ -1455,7 +1417,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                     width={node.width + 14}
                     height={node.height + 14}
                     rx={11}
-                    stroke={openLink.color}
+                    style={{ stroke: openLink.color }}
                   />
                 )}
 
@@ -1550,47 +1512,6 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                     )}
                   </div>
                 </foreignObject>
-
-                {/* Drill-Down Indicator Badge */}
-                {node.drillDownPageId && (
-                  <g
-                    transform={`translate(${node.width - (openLink ? 28 : 14)}, -9)`}
-                    style={{ cursor: 'pointer' }}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDrillDown(node.drillDownPageId!, e.metaKey || e.ctrlKey);
-                    }}
-                  >
-                    <title>{`Drill down → ${drillTitle ?? 'Subpage'} (Double-click or Cmd+Click for new pane)`}</title>
-                    <rect
-                      width={openLink ? 34 : 20}
-                      height={20}
-                      rx={5}
-                      fill={openLink ? openLink.color : 'var(--bg-elevated)'}
-                      stroke={openLink ? openLink.color : 'var(--accent)'}
-                      strokeWidth={1.3}
-                    />
-                    {openLink && (
-                      <text
-                        x={9}
-                        y={14}
-                        fill="#ffffff"
-                        fontSize={11}
-                        fontWeight={700}
-                        textAnchor="middle"
-                      >
-                        {openLink.index}
-                      </text>
-                    )}
-                    <g
-                      transform={`translate(${openLink ? 17 : 3.5}, 3.5)`}
-                      color={openLink ? '#ffffff' : 'var(--accent)'}
-                    >
-                      <ArrowDownRight size={13} />
-                    </g>
-                  </g>
-                )}
 
                 {/* 4 Connection Ports (drag to create edge or linked node) */}
                 {showPorts &&
@@ -1741,6 +1662,44 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                   </span>
                 </div>
               </foreignObject>
+            );
+          })}
+
+          {drawings.map(({ anchor, ...image }) => (
+            <image key={anchor} data-drawing-for={anchor} {...image} pointerEvents="none" />
+          ))}
+
+          {/* Keep links above the drawings, even when a circle crosses a corner. */}
+          {[...sortedSubgraphs, ...diagram.nodes].map(item => {
+            const target = item.drillDownPageId;
+            if (!target) return null;
+            const group = 'title' in item;
+            const link = openDrillLinkMap?.[target];
+            const width = link ? 34 : 20;
+            const x = item.x + item.width - width + (group ? -7 : 6);
+            const y = item.y + (group ? 7 : -9);
+            return (
+              <g key={(group ? 'sg-' : 'node-') + item.id}
+                transform={`translate(${x}, ${y})`} data-page-link={target}
+                style={{ cursor: 'pointer' }}
+                onPointerEnter={() => link && onHoverLinkPage?.(target)}
+                onPointerLeave={() => onHoverLinkPage?.(null)}
+                onPointerDown={e => e.stopPropagation()}
+                onDoubleClick={e => e.stopPropagation()}
+                onClick={e => {
+                  e.stopPropagation();
+                  onHoverLinkPage?.(null);
+                  onDrillDown(target, e.metaKey || e.ctrlKey);
+                }}>
+                <title>{`Open ${pageNames[target] ?? 'subpage'} (Cmd+click to open beside)`}</title>
+                <rect width={width} height={20} rx={5} fill={link?.color ?? 'var(--bg-elevated)'}
+                  stroke={link?.color ?? 'var(--accent)'} strokeWidth={1.3} />
+                {link && <text x={9} y={14} fill="#ffffff" fontSize={11} fontWeight={700}
+                  textAnchor="middle">{link.index}</text>}
+                <g transform={`translate(${link ? 17 : 3.5}, 3.5)`} color={link ? '#ffffff' : 'var(--accent)'}>
+                  <ArrowDownRight size={13} />
+                </g>
+              </g>
             );
           })}
 

@@ -239,8 +239,13 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
       const open = Boolean(link && link.parentPageId === pageId);
       a.classList.toggle('is-open', open);
       a.classList.toggle('is-hot', open && hoveredLinkPageId === id);
-      if (open && link) a.style.setProperty('--link-color', link.color);
-      else a.style.removeProperty('--link-color');
+      if (open && link) {
+        a.style.setProperty('--link-color', link.color);
+        a.dataset.connection = String(link.index);
+      } else {
+        a.style.removeProperty('--link-color');
+        delete a.dataset.connection;
+      }
     });
   }, [domFresh, rendered, openDrillLinkMap, hoveredLinkPageId, pageId]);
 

@@ -1,0 +1,127 @@
+.history-day > h3 {
+  position: sticky;
+  top: -8px;
+  z-index: 1;
+  margin: 0;
+  padding: 6px 14px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.history-row {
+  padding: 6px 12px 7px;
+  border-bottom: 1px solid var(--border-subtle);
+  scroll-margin-top: 30px;
+}
+
+.history-row:last-child {
+  border-bottom: 0;
+}
+
+.history-toggle,
+.history-source {
+  display: flex;
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-toggle {
+  align-items: baseline;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 0;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.history-toggle svg {
+  flex: none;
+  align-self: flex-start;
+  margin-top: 2px;
+  color: var(--text-muted);
+}
+
+.history-toggle[aria-expanded="false"] svg {
+  transform: rotate(-90deg);
+}
+
+.history-toggle span {
+  flex: 1;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.history-toggle[aria-expanded="false"] span,
+.history-toggle[aria-expanded="false"] + .note-open-answer span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.history-toggle:hover,
+.history-source:hover {
+  color: var(--accent);
+}
+
+.history-toggle time,
+.history-meta,
+.history-unlinked {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+.history-toggle time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.history-row .note-open-answer,
+.history-unlinked {
+  display: flex;
+  margin-left: 20px;
+  max-width: calc(100% - 20px);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.history-details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 6px 0 0 20px;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.history-details p {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.history-source {
+  justify-self: start;
+  max-width: 100%;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--border-strong);
+}
+
+.history-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+}
+
+.history-meta .icon-btn {
+  margin-left: auto;
+}

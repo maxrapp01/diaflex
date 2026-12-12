@@ -12,6 +12,16 @@ How to draw (commands, compact Excalidraw JSON, layout hygiene) lives in the `di
 
 > Never use em-dashes (U+2014) in labels or text.
 
+## Where the drawing goes
+
+For **Draw on diagram**, use the Diaflex skill's `setOverlay` command. One circle, path or tiny worked value can answer a question about a specific step. Keep the diagram's labels legible with the drawing visible, and the graph understandable with it hidden. Use a tab for a new scene.
+
+Keep the reasoning outside the picture when it takes more than a label. A small worked example can sit beside a compact drawing or below a wide one. Continue the same example when the reader asks for more depth.
+
+For **Draw → Nest**, use `pnpm diaflex nest <noteId> --title "<concept>" < answer.md` with an Excalidraw fence. This creates a linked child page in the background. Render it by page, block and tab ID, then record those IDs with `pnpm diaflex done` for History.
+
+When asked for a drawing tab, use the active canvas even if the visible tab is Mermaid. Run `pnpm diaflex context --brief` and `pnpm diaflex tabs`, then `pnpm diaflex cmd addTab` with the same `pageRef` and `blockId`, `type` set to `sketch`, a unique `title` and the `elements`. Render the returned tab ID and inspect it. Keep the original tab intact.
+
 ## First question: what shape does this idea have?
 
 Pick the picture from the idea, not from habit. Visual first: the drawing carries the meaning and text is a short caption, never a paragraph in a box. A sketch made of rectangles holding sentences is a slide, not a drawing.

@@ -18,7 +18,7 @@ Help the user in Diaflex with the commands below whenever they ask. Do **not** s
 
 **Folders are pages.** Every page can hold sub-pages (Notion style). When the user says "folder", "directory" or "dir", they mean a **top-level page** (`createPage` with `"parent": null`), shown with a folder icon once it has sub-pages. A folder page is the **index** of its topic: a short intro plus `[[links]]` to its sub-pages (and a map diagram or sketch when it helps). New pages about that topic go under it (`"parent": "<folder title>"`), and the index is updated when you add one.
 
-Diaflex organizes learning notes into a tree of **Pages**, where each page is a sequence of three
+Diaflex organizes learning notes into a tree of **Pages**, where each page is a sequence of four
 interleaved block types:
 
 | Block type | Best used for | Source format |
@@ -27,6 +27,8 @@ interleaved block types:
 | `diagram` | Structured architectures, pipelines, state machines, drill-down maps | Mermaid `flowchart` + Diaflex `%% @...` directives |
 | `sketch` | Freeform Excalidraw whiteboards: spatial intuition, memory layouts, timelines, math/geometry sketches, annotated screenshots/images | Compact AI Excalidraw JSON (`elements` / `{ add, update, remove }` patches) |
 | `columns` | Side-by-side 2 or 3 column rows holding any mix of Markdown, Diagrams, and Sketches (auto-stacks in narrow split panes) | `<!-- columns: 50,50 --> ... <!-- col --> ... <!-- /columns -->` |
+
+**Diagrams and sketches can share a tab strip.** For a new tab use `cmd addTab` with the existing block ID. See Mixed canvas tabs below.
 
 **Before drawing a sketch,** read the `diaflex-drawing` skill (`.agents/skills/diaflex-drawing/SKILL.md`): which kind of picture fits, variety rules and the user's learned taste.
 
@@ -88,6 +90,8 @@ pnpm diaflex screenshot /tmp/diaflex-panes.png --no-sidebar
 
 ### Create or update content live in place (`pnpm diaflex cmd <action>`)
 
+Keep the reader where they are. Store the page, block and tab IDs when you start, since the reader can move on while you work. Bridge writes and `createPage` update live in the background. Only when asked to show the result, use `"reveal": true` or `"newPane": true` on creation, or explicitly invoke `openPage` or `setTab`.
+
 Pass JSON args inline or pipe them on stdin (recommended for multi-line Markdown/Mermaid/JSON):
 
 ```bash
@@ -96,7 +100,6 @@ pnpm diaflex cmd createPage <<'JSON'
 {
   "title": "CPU vs RAM",
   "parent": null,
-  "newPane": true,
   "markdown": "How registers talk to main memory.\n\n<!-- sketch: Memory Hierarchy -->\n```excalidraw\n{\"elements\":[{\"id\":\"cpu\",\"type\":\"rectangle\",\"x\":60,\"y\":80,\"width\":170,\"height\":84,\"backgroundColor\":\"#a5d8ff\",\"label\":\"CPU\\nRegisters\"},{\"id\":\"ram\",\"type\":\"rectangle\",\"x\":410,\"y\":80,\"width\":170,\"height\":84,\"backgroundColor\":\"#b2f2bb\",\"label\":\"RAM\\nHeap + Stack\"},{\"type\":\"arrow\",\"start\":\"cpu\",\"end\":\"ram\",\"label\":\"load / store\"}]}\n```"
 }
 JSON
@@ -133,23 +136,52 @@ pnpm diaflex cmd patchSketch <<'JSON'
 JSON
 ```
 
-#### Sketch tabs (follow-up drawings inside one sketch)
-A sketch block can hold several drawings as tabs: the main drawing plus follow-ups (e.g. a "Matmul" side explainer next to an "Overview"). Prefer a new tab over cramming a follow-up into the main canvas or adding another block when the user asks a follow-up about a drawing they are looking at. Pass `"tab": "<title or id>"` to `upsertSketch` / `patchSketch` / `addImageToSketch`: an unknown tab title creates that tab, and drawing into a tab makes it the visible one. The main tab's id is `main`.
+#### Mixed canvas tabs
+
+A diagram and a sketch share one kind of window. Either can be the first tab. When the user says "add a drawing tab", keep the current block ID, including on Mermaid diagrams. Use `addTab` so a duplicate title fails safely. For a follow-up on plain text, add a canvas block after the text.
+
 ```bash
-pnpm diaflex cmd upsertSketch '{"pageRef":"Topic","blockId":"blk-...","tab":"Matmul","elements":[...]}'
-pnpm diaflex cmd setSketchTab '{"pageRef":"Topic","blockId":"blk-...","tab":"Overview"}'
-pnpm diaflex cmd renameSketchTab '{"pageRef":"Topic","blockId":"blk-...","tab":"main","title":"Overview"}'
-pnpm diaflex cmd deleteSketchTab '{"pageRef":"Topic","blockId":"blk-...","tab":"Matmul"}'
-pnpm diaflex render /tmp/tab.png --page "Topic" --block blk-... --tab Matmul
+pnpm diaflex context --brief       # primaryBlock.id, pageId, activeTab, activeTabType, sibling tabs
+pnpm diaflex tabs                  # list the current canvas without reading all drawings
+pnpm diaflex tab main              # read a tab by id or title without switching
+pnpm diaflex tab "Detail" --page "Topic" --block blk-...
+pnpm diaflex cmd addTab '{"pageRef":"Topic","blockId":"blk-...","type":"sketch","title":"Detail","elements":[{"type":"text","x":0,"y":0,"text":"Zoom in"}]}'
+pnpm diaflex cmd addTab '{"pageRef":"Topic","blockId":"blk-...","type":"diagram","title":"Flow","mermaid":"flowchart LR\n A --> B"}'
+pnpm diaflex cmd setTab '{"pageRef":"Topic","blockId":"blk-...","tab":"main"}'
+pnpm diaflex cmd renameTab '{"pageRef":"Topic","blockId":"blk-...","tab":"Detail","title":"Close-up"}'
+pnpm diaflex render /tmp/diaflex-check.png --page "Topic" --block blk-... --tab "Close-up"
 ```
-`render` without `--tab` renders the tab the user is looking at. `pnpm diaflex page` lists every tab with its compact source; `context` reports `activeTab`. In Markdown, tabs are extra ```excalidraw fences right after the main one, each preceded by `<!-- sketch-tab: Title -->` (and `<!-- sketch-main-tab: Title -->` names the main tab). In the UI: `+` in the sketch toolbar adds a tab, double-click a tab to rename, `[` / `]` switch tabs, `×` deletes (Cmd+Z undoes).
+
+- `tabs`, `tab` and `cmd addTab` return a local `url` for opening that exact tab. Link it when handing a drawing back to the user.
+- `context` includes the active tab's source. `page` returns all tab sources, with `type` on each. On a multi-tab block the outer `type` in `page` is the main type. Prefer stable tab IDs for edits. An unqualified write targets `main`, while an unqualified render uses the visible tab.
+- To edit, pass `pageRef`, `blockId` and `tab` to `patchSketch`, `upsertSketch` or `upsertDiagram`. An unknown tab title creates a tab. An existing tab of the other type is protected. `addImageToSketch` needs an existing sketch tab. Writes preserve the visible tab. Render and inspect each changed tab by ID.
+- `deleteTab` takes the same arguments as `setTab`. Deleting main promotes the next tab. The older `setSketchTab`, `renameSketchTab` and `deleteSketchTab` commands remain aliases. To jump to a specific canvas, use `openPage` with `ref`, `focusedBlockId` and `tab`.
+- In the UI use the pen-plus or flowchart-plus button. Double-click a tab to rename, press `[` or `]` in View mode to switch, or use × to remove a follow-up. Drag a sidebar page into the pane grid to open it alongside the current page. The preview shows the drop location. Empty panes are used first, up to four panes.
+- In portable Markdown put the fences together. Prefix extra Mermaid fences with `<!-- diagram-tab: Flow -->` and extra Excalidraw fences with `<!-- sketch-tab: Detail -->`. Use `<!-- diagram-main-tab: Overview -->` or `<!-- sketch-main-tab: Overview -->` before the first fence to name the first tab separately.
+
+#### Compose the explanation
+
+- Start from the question the reader is trying to answer. A good diagram shows structure. A sentence should tell them what would be hard to infer, such as why one branch wins. Avoid narrating every box. If words alone answer the question, use them.
+- Use one worked case across iterations. For example, keep the same order, receipt and score as you drill down. On the child page, briefly identify which parent step you're unpacking, then show what happens inside. For deeper explanations, change one input to show a boundary case. If the reader says they still don't get it, address the gap instead of appending a longer version.
+- When the visual and example need to be read together, use a wide picture and a narrow explanation. For a new page use `<!-- columns: 62,38 -->`, the picture, `<!-- col -->`, the example, then `<!-- /columns -->` on separate lines. For an existing top-level picture, keep its ID and use the command below. It returns the new Markdown `blockId`. Update that block for follow-ups. For wide graphs, use a short caption below. Respect explicit placement.
+- A different perspective goes in a tab. A self-contained deeper topic goes on a nested page. Use an overlay only if drawing directly on this graph clarifies the question, such as marking the path a single order took.
+
+```bash
+pnpm diaflex cmd splitBlockIntoColumns '{"pageRef":"pg-...","blockId":"blk-...","content":"The book earned two points. Express shipping missed the last point."}'
+pnpm diaflex tab main --page pg-... --block blk-...
+pnpm diaflex cmd setOverlay '{"pageRef":"pg-...","blockId":"blk-...","tab":"main","anchor":"Checks","elements":[{"type":"ellipse","x":-14,"y":-12,"width":144,"height":82,"strokeColor":"#e67700"}]}'
+```
+
+**Drawings on diagrams.** Read the captured tab by ID and check its `@pos` or `@sg` dimensions. Each `@overlay` group follows one node or subgraph by stable ID. Coordinates start at that object's top left, even after a move. Use compact Excalidraw shapes, lines, arrows, text and freedraw without links or files. `setOverlay` replaces only that anchor's group. Include the old elements you want to keep. An empty elements array clears that group. Inspect the usual render (drawing included), and use `--clean` for the underlying diagram. Leave labels and links legible. Never switch tabs to verify. Use a separate drawing tab for a full scene.
+
+**Exports.** Page + images (.zip) is a reading copy with one Markdown file, Mermaid for plain diagrams and PNG files for drawings and annotated diagrams. Extract it together with its assets. Use the source Markdown or JSON backup to keep editable data.
 
 #### Other available live actions
 - `upsertSketch`: `{ "pageRef": "...", "blockId?": "...", "title?": "...", "tab?": "...", "elements": [...] }`
 - `renderBlock`: `{ "pageRef?": "...", "blockId?": "...", "tab?": "Matmul", "pdfPage?": 3, "theme?": "light" | "dark" }` (renders a diagram, sketch, OR PDF page to a PNG dataURL; `pnpm diaflex render /tmp/out.png --page "Paper Title" --pdf-page 3` saves it directly so you can visually inspect paper figures and equations)
 - `openPdf`: `{ "path": "/abs/path/to/paper.pdf", "title?": "Paper Title", "parent?": "Folder", "newPane?": true }` (opens a local PDF file in a Diaflex PDF reader pane)
 - `getPdfText`: `{ "pageRef": "Paper Title", "startPage?": 1, "endPage?": 5 }` (returns extracted text per page from an imported PDF; `pnpm diaflex context` also includes `currentPage`, `visiblePages`, `selectedText`, and `currentPageText` for any open PDF pane)
-- `splitBlockIntoColumns`: `{ "pageRef": "...", "blockId": "blk-..." }` (wraps a block into column 1 and adds a new column 2 beside it)
+- `splitBlockIntoColumns`: `{ "pageRef": "...", "blockId": "blk-..." }` (wraps a top-level block in two columns, optionally filling the second with Markdown via `content`)
 - `unwrapColumns`: `{ "pageRef": "...", "blockId": "blk-..." }` (flattens a columns row back into stacked vertical blocks)
 - `openPage`: `{ "ref": "Page Title", "newPane": true, "focusedBlockId": "blk-..." }`
 - `closePane`: `{ "paneId?": "pane-..." }` (omit `paneId` to close the active pane)
@@ -186,7 +218,7 @@ Never write verbose raw Excalidraw boilerplate (`seed`, `versionNonce`, `boundEl
   - Always visually verify the rendered PNG via `pnpm diaflex render` before telling the user it's done.
 - **More shapes than boxes:** a `line` with several `points` and a `backgroundColor` is a filled polygon (bands, areas, blobs); elements also take `opacity` (0 to 100) and `angle` (radians); `freedraw` works for hand strokes. See `src/utils/sketchCodec.ts` for everything the codec accepts.
 - **Font and label gotchas:** the hand-drawn font runs wider than the rule of thumb above, so leave extra room after titles. An arrow `label` is drawn on top of the line and strikes through it: for a caption next to an arrow, use a separate small `text` element beside it. Multi-point arrows with `roundness` come out as S-wiggles, so prefer straight arrows (offset them if they would overlap).
-- **Tabs:** drawing into a tab makes it the visible one; when you draw several tabs, finish with `setSketchTab` on the tab the user should see first.
+- **Tabs:** render the answer with `--page`, `--block` and `--tab`. Return a link to the answer without changing the visible tab.
 
 ---
 
@@ -213,27 +245,33 @@ If the user is not running `pnpm dev` (or asks for snippets in chat):
 In the app the user presses **Space** (outside text fields) to capture: highlighted text goes straight to a small Ask box; with no selection they **click pieces** (a list item, paragraph, diagram node, sketch box, PDF line) or drag areas, as many as they like (numbered 1..N), optionally draw pen/arrow/box marks, and then ask. Each capture is a **note** stored on disk in `.diaflex-data/notes/` (`<id>.json` + `<id>.png` with their marks burned in), so every agent (Claude Code, Codex, Antigravity, plain shells) sees the same queue, with or without the dev server. **N** opens the queue panel, where the user can send several notes at once.
 
 - **Queue** (Cmd+Enter): status `queued`. Do not act on these unless the user asks ("answer my notes").
-- **Send** (Enter, double-clicking an intent chip, or "Send all" / a selection in the queue panel): status `sent`, waiting for an agent.
+- **Send** (Enter in the question, Send, or "Send all" / a selection in the queue panel): status `sent`, waiting for an agent.
 
 ```bash
 pnpm diaflex inbox            # claim everything sent to AI and print it (marks it `working`)
 pnpm diaflex inbox --peek     # look without claiming
 pnpm diaflex notes [--all]    # the whole queue; `pnpm diaflex note <id>` for one note in full
 pnpm diaflex note <id> --source  # full source (Markdown, Mermaid, or the sketch tab's elements) of the block(s) the note touches
-pnpm diaflex done <id...> --page "<page title>" --block <blockId> [--tab <tab>] --summary "<one line>"
+pnpm diaflex nest <id> --title "<child title>" < answer.md
+pnpm diaflex done <id...> --page-id <pageId> --page "<page title>" --block <blockId> [--tab <tab>] --summary "<one line>"
 pnpm diaflex requeue <id...>  # give a note back to the queue for later
 ```
 
-Each note gives `question` (verbatim, may be empty: then explain what was captured), `image` (absolute PNG path: **open it**, it shows exactly what they framed and circled), `text` (highlighted or picked text), `pickedId` (clicked diagram node/edge or sketch element id), `parts` (when they picked 2+ pieces: each with `n`, `image`, `text`, `pickedId`; the question may say "1" or "3"), `where` (page, block id/type/title, sketch tab, PDF page, selected node or element ids, other blocks the region touched) and `intent`:
+Each note gives `question` (verbatim, may be empty: then explain what was captured), `image` (absolute PNG path: **open it**, it shows exactly what they framed and circled), `text` (highlighted or picked text), `pickedId` (clicked diagram node/edge or sketch element id), `parts` (when they picked 2+ pieces: each with `n`, `image`, `text`, `pickedId`; the question may say "1" or "3"), `where` (page, block id/type/title, canvas tab, PDF page, selected node or element ids, other blocks the region touched) and `intent`:
+
+**Deeper** and **Simpler** are optional and relative to the marked material. Read the selected text or image first. For `depth: deeper`, unpack how it works, tracing a concrete case from inputs through decisions to an outcome. Show what changes in a borderline case. For `depth: simpler`, use plainer language, fewer moving parts and a familiar example. Preserve the requested format and placement in either case. An absent depth leaves the choice open.
 
 | intent | where the answer goes |
 | --- | --- |
 | `auto` | Your call: pick the form (sketch, diagram, prose) and place that best fits the question. Prefer in place, right where they looked. |
+| `draw/overlay` | Use `setOverlay` on the captured diagram tab. See Drawings on diagrams above. |
 | `draw/extend` | `patchSketch` the same sketch tab (or extend the same diagram), adding to what is there. |
 | `draw/redraw` | A clearer version of the same picture in a new sketch tab (e.g. "Redraw"). |
 | `draw/reframe` | Same idea from a different perspective or metaphor, in a new sketch tab. |
-| `draw/new-tab` | A follow-up drawing in a new tab of that sketch (or a new sketch block below a diagram/text). |
-| `diagram` | Answer with a Mermaid diagram. `diagram/extend` updates the captured diagram; `redraw`, `reframe` and `new-tab` add a new diagram block right after the captured block. |
+| `draw/nest` or `diagram/nest` | Use `nest` with Markdown containing an Excalidraw or Mermaid fence. It creates a child under the captured page and links the highlighted words. If the selection is ambiguous or overlaps markup, it adds a link below the block. A single picked node, subgraph or sketch shape gets a direct link on its original tab if free. Existing links are preserved. |
+| `draw/new-tab` | Use `addTab` with type `sketch` on the captured diagram or sketch. Only start a new block for text. |
+| `diagram` | Answer with a Mermaid diagram. `diagram/extend` updates the captured diagram; `redraw`, `reframe` and `new-tab` use `addTab` with type `diagram` on the captured canvas. |
+| `write/beside` | Send a short explanation using `splitBlockIntoColumns` with `content`. |
 | `write/below` | `addMarkdown` with `afterBlockId` set to the captured block. |
 | `write/concise` | 2 to 5 sentences of Markdown right below the block. |
 | `write/new-page` | `createPage` as a child of the note's page, then answer there. |
@@ -242,11 +280,15 @@ Context is layered, lean first: start from the picks and text; open `layers.full
 
 Batch `mode` (when the user sends several notes together): `each` = answer every note as its intent says; `overview` = ONE new top-level page that explains them all together (a section per note, `[[links]]` back to the source pages); `concise` = one short page or section with a few sentences per note, so the user can pick which to expand next (they will send those again with a bigger intent).
 
-After answering a note, always run `pnpm diaflex done` with where the answer is, so the app can show "Answer ready" with a jump link. Keep the answer in Diaflex; reply in chat with one line at most.
+After answering a note, always run `pnpm diaflex done` with where the answer is, so both "Answer ready" and **N → History** can reopen the exact result. Include the page ID, block ID and tab ID (including `main` for the first canvas tab). Keep the answer in Diaflex; reply in chat with one line at most.
 
 ### Listening for "Send to AI" without polling
+
+- **Codex.** Once the user opts in, follow the listen skill. Start `pnpm diaflex subscribe` in the background. It uses filesystem events and `codex queue --thread "$CODEX_THREAD_ID" --resume`. Each notification asks this thread to claim sent notes with `pnpm diaflex inbox`. The process stays up across sends. Leave it running until `pnpm diaflex unlisten`. A successful queue operation can still warn that the local daemon could not resume the chat. Check its output before claiming a wake-up worked.
+
+For other hosts that support background completion notifications, use the one-shot listener below.
 
 `pnpm diaflex wait` blocks at zero cost (it only watches local files) until the user sends a note, then claims it, prints it and exits. Only start it when the user ran `/listen` or asked you to listen; then keep it running as a **background** command:
 
 - **Claude Code:** run `pnpm diaflex wait` with `run_in_background: true`. When the user hits Send the command exits and you are woken with the note. Answer it, then start `pnpm diaflex wait` in the background again. The repo's `.claude/settings.json` Stop hook enforces this: once a session has listened, it will not let the turn end while the listener is down, and a UserPromptSubmit hook mentions unclaimed sent notes on every prompt. `pnpm diaflex unlisten` opts the session out.
-- **Agents without background wake-ups** (Codex, Antigravity, others): after `/listen`, run `pnpm diaflex inbox` at the start of each turn, and whenever the user mentions their notes or questions. It is a cheap local file read.
+- **Agents without background wake-ups** (including Codex without `queue --resume`): after `/listen`, run `pnpm diaflex inbox` at the start of each turn, and whenever the user mentions their notes or questions. Also check `pnpm diaflex notes` for working notes already claimed by your background listener.

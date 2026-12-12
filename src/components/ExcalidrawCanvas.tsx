@@ -1,3 +1,4 @@
+import { parseSketchLink } from '../utils/pageLinkClicks';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Excalidraw, MainMenu, WelcomeScreen } from '@excalidraw/excalidraw';
 import '@excalidraw/excalidraw/index.css';
@@ -201,14 +202,7 @@ const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
       event: CustomEvent<{ nativeEvent: MouseEvent | React.PointerEvent<HTMLCanvasElement> }>
     ) => {
       if (!onOpenPageLink || !element.link) return;
-      const raw = element.link.trim();
-      let ref: string | null = null;
-      if (raw.startsWith('diaflex://')) {
-        ref = decodeURIComponent(raw.slice('diaflex://'.length));
-      } else {
-        const wikiMatch = raw.match(/^\[\[(.+)\]\]$/);
-        if (wikiMatch) ref = wikiMatch[1].trim();
-      }
+      const ref = parseSketchLink(element.link);
       if (!ref) return;
 
       const native = event.detail.nativeEvent;

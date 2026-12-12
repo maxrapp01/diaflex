@@ -1,3 +1,4 @@
+import { overlayImages, placeImages, type OverlayImage } from './overlayImages';
 import { COLOR_MAP, EDGE_MAP, effectiveLegend } from '../grammar/visualGrammar';
 import { getShapePortOffset, type PortName } from '../components/ShapeSvg';
 import type { ColorKey, ColorName, DiagramData, DiagramNode, NodeShape } from '../types/model';
@@ -151,7 +152,8 @@ function shapeSvgMarkup(
 export function renderDiagramToSvgString(
   diagram: DiagramData,
   theme: 'light' | 'dark' = 'light',
-  workspaceColorKey?: ColorKey
+  workspaceColorKey?: ColorKey,
+  drawings: OverlayImage[] = []
 ): { svg: string; width: number; height: number } | null {
   if (diagram.nodes.length === 0 && diagram.subgraphs.length === 0) return null;
 
@@ -166,7 +168,7 @@ export function renderDiagramToSvgString(
     maxX = Math.max(maxX, n.x + n.width);
     maxY = Math.max(maxY, n.y + n.height);
   }
-  for (const s of diagram.subgraphs) {
+  for (const s of [...diagram.subgraphs, ...drawings]) {
     minX = Math.min(minX, s.x);
     minY = Math.min(minY, s.y);
     maxX = Math.max(maxX, s.x + s.width);
@@ -332,6 +334,7 @@ export function renderDiagramToSvgString(
     }
   }
 
+  const badges: string[] = [];
   // 3. Nodes
   for (const node of diagram.nodes) {
     const c = COLOR_MAP[node.color] ?? COLOR_MAP.gray;
@@ -348,18 +351,17 @@ export function renderDiagramToSvgString(
       )
       .join('');
 
-    const drillBadge = node.drillDownPageId
-      ? `<g transform="translate(${node.width - 18}, -7)">` +
+    if (node.drillDownPageId) badges.push(
+        `<g transform="translate(${node.x + node.width - 18}, ${node.y - 7})">` +
         `<rect x="0" y="0" width="16" height="16" rx="4" fill="${pillBg}" stroke="${stroke}" stroke-width="1.2" />` +
         `<text x="8" y="11.5" text-anchor="middle" font-family="${escXml(font)}" font-size="10" font-weight="700" fill="${stroke}">↘</text>` +
         `</g>`
-      : '';
+    );
 
     parts.push(
       `<g transform="translate(${node.x}, ${node.y})">` +
         shapeSvgMarkup(node.shape, node.width, node.height, fill, stroke, 1.6) +
         `<text text-anchor="middle" font-family="${escXml(font)}" font-size="12.5" font-weight="550" fill="${textCol}">${tspans}</text>` +
-        drillBadge +
         `</g>`
     );
   }
@@ -367,7 +369,10 @@ export function renderDiagramToSvgString(
   // 4. Edge label pills on top of edges and nodes
   parts.push(...edgeLabelParts);
 
-  parts.push('</g></svg>');
+  for (const image of drawings) {
+    parts.push(`<image x="${image.x}" y="${image.y}" width="${image.width}" height="${image.height}" href="${escXml(image.href)}" />`);
+  }
+  parts.push(...badges, '</g></svg>');
   return { svg: parts.join('\n'), width, height };
 }
 
@@ -379,7 +384,8 @@ export async function renderDiagramToPngDataUrl(
   theme: 'light' | 'dark' = 'light',
   workspaceColorKey?: ColorKey
 ): Promise<{ dataURL: string; width: number; height: number } | null> {
-  const rendered = renderDiagramToSvgString(diagram, theme, workspaceColorKey);
+  const drawings = placeImages(diagram, await overlayImages(diagram.overlays ?? [], theme));
+  const rendered = renderDiagramToSvgString(diagram, theme, workspaceColorKey, drawings);
   if (!rendered) return null;
 
   const scale = 2;

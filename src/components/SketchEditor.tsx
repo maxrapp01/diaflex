@@ -1,3 +1,6 @@
+import { parseSketchLink } from '../utils/pageLinkClicks';
+import { CanvasTabs, useTabKeys } from './CanvasTabs';
+import type { CanvasView } from '../utils/sketchTabs';
 import { createPortal } from 'react-dom';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -10,7 +13,6 @@ import {
   Minimize2,
   PenTool,
   Pencil,
-  Plus,
   Scan,
   X,
   ZoomIn,
@@ -18,12 +20,12 @@ import {
 } from 'lucide-react';
 import { slugifyFilename } from '../mermaid/markdown';
 import { useWorkspace } from '../store/workspaceStore';
-import type { SketchBlock, SketchData } from '../types/model';
+import type { DrillLink, SketchBlock, SketchData } from '../types/model';
 import { resolvePageRef } from '../utils/pageLinks';
 import { computeSketchSignature, renderSketchToSvgString } from '../utils/sketchExport';
 import { getEffectiveScheme, subscribeColorScheme } from '../utils/theme';
 import { SketchCodeDrawer } from './SketchCodeDrawer';
-import { MAIN_SKETCH_TAB_ID, listSketchTabs } from '../utils/sketchTabs';
+import { MAIN_SKETCH_TAB_ID } from '../utils/sketchTabs';
 import type { ExcalidrawViewport } from './ExcalidrawCanvas';
 
 const ExcalidrawCanvas = lazy(() => import('./ExcalidrawCanvas'));
@@ -40,8 +42,9 @@ interface CachedPreview {
 const svgPreviewCache = new Map<string, CachedPreview>();
 
 interface SketchEditorProps {
+  openDrillLinkMap?: Record<string, DrillLink>;
   pageId: string;
-  block: SketchBlock;
+  block: CanvasView & SketchBlock;
   paneId: string;
   focused: boolean;
   /** When focused, the toolbar renders into this element (the pane header) instead of its own row */
@@ -63,6 +66,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
   onToggleFocus,
   onOpenInNewPane,
   onCloseLightbox,
+  openDrillLinkMap,
 }) => {
   const {
     state,
@@ -72,27 +76,25 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
     autoZoom,
     armedCanvasId,
     setArmedCanvasId,
+    hoveredLinkPageId,
+    setHoveredLinkPageId,
     updateSketchBlockMeta,
     updateSketchData,
     openPage,
     openLightbox,
     closeLightbox,
-    activeSketchTabs,
-    setActiveSketchTab,
-    addSketchTab,
-    renameSketchTab,
-    deleteSketchTab,
   } = useWorkspace();
-
-  // Tabs: the main drawing plus any follow-up drawings kept in the same sketch block
-  const tabs = useMemo(() => listSketchTabs(block), [block]);
-  const requestedTabId = activeSketchTabs[block.id];
-  const activeTab = tabs.find((t) => t.id === requestedTabId) ?? tabs[0];
+  const onTabKey = useTabKeys(block);
+  const { activeTab, sketch: activeSketch } = block;
   const activeTabId = activeTab.id;
-  const activeSketch = activeTab.sketch;
-  const hasTabs = tabs.length > 1;
-  const [renamingTabId, setRenamingTabId] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState('');
+  const links = useMemo(() => activeSketch.elements.flatMap(el => {
+    if (el.isDeleted || typeof el.link !== 'string') return [];
+    const ref = parseSketchLink(el.link);
+    const target = ref && resolvePageRef(state.pages, ref, pageId);
+    if (!target || ![el.x, el.y, el.width, el.height].every(Number.isFinite)) return [];
+    return [{ id: String(el.id), target, x: Number(el.x), y: Number(el.y),
+      width: Number(el.width), height: Number(el.height), angle: Number(el.angle ?? 0) }];
+  }), [activeSketch, state.pages, pageId]);
 
   const [scheme, setScheme] = useState<'light' | 'dark'>(getEffectiveScheme);
   const [preview, setPreview] = useState<{
@@ -358,13 +360,6 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
         fitView();
         return;
       }
-      if ((e.key === '[' || e.key === ']') && tabs.length > 1) {
-        e.preventDefault();
-        const idx = tabs.findIndex((t) => t.id === activeTabId);
-        const next = tabs[(idx + (e.key === ']' ? 1 : -1) + tabs.length) % tabs.length];
-        setActiveSketchTab(block.id, next.id);
-        return;
-      }
       if (e.key.toLowerCase() === 'e' && !e.metaKey && !e.ctrlKey && !e.altKey && !inLightbox) {
         e.preventDefault();
         openLightbox({ pageId, blockId: block.id, paneId });
@@ -372,7 +367,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
     };
     el.addEventListener('keydown', onKeyDown);
     return () => el.removeEventListener('keydown', onKeyDown);
-  }, [activeTabId, block.id, editMode, fitView, inLightbox, openLightbox, pageId, paneId, setActiveSketchTab, tabs]);
+  }, [activeTabId, block.id, editMode, fitView, inLightbox, openLightbox, pageId, paneId]);
 
   const onViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!focused && !autoZoom) setArmedCanvasId(block.id);
@@ -485,95 +480,15 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
     <div
       ref={containerRef}
       tabIndex={0}
+      onKeyDown={onTabKey}
       data-zoom-canvas-id={block.id}
       className={`diagram-card sketch-card${focused ? ' focused' : ''}${wheelArmed ? ' is-wheel-armed' : ''}`}
       style={{ outline: 'none' }}
     >
       {placeToolbar(
         <div className="diagram-toolbar">
-          <div className={`diagram-toolbar-group${hasTabs ? ' has-sketch-tabs' : ''}`}>
-            <PenTool size={13} style={{ color: 'var(--accent)', flexShrink: 0, marginLeft: 2 }} />
-            {hasTabs ? (
-              // With tabs, the tabs replace the sketch name so they sit in the toolbar row
-              <div className="sketch-tabs" role="tablist" aria-label="Sketch tabs">
-                {tabs.map((tab, i) => {
-                  const isActive = tab.id === activeTabId;
-                  if (renamingTabId === tab.id) {
-                    const commit = () => {
-                      renameSketchTab(pageId, block.id, tab.id, renameDraft);
-                      setRenamingTabId(null);
-                    };
-                    return (
-                      <input
-                        key={tab.id}
-                        className="sketch-tab-rename"
-                        value={renameDraft}
-                        autoFocus
-                        aria-label="Tab name"
-                        onChange={(e) => setRenameDraft(e.target.value)}
-                        onBlur={commit}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') commit();
-                          if (e.key === 'Escape') setRenamingTabId(null);
-                          e.stopPropagation();
-                        }}
-                      />
-                    );
-                  }
-                  return (
-                    <div
-                      key={tab.id}
-                      role="tab"
-                      aria-selected={isActive}
-                      tabIndex={0}
-                      className={`sketch-tab${isActive ? ' active' : ''}${tab.id === MAIN_SKETCH_TAB_ID ? ' is-main' : ''}`}
-                      title={`${tab.title} · double-click to rename${i < 9 ? ' · [ ] to switch' : ''}`}
-                      onClick={() => setActiveSketchTab(block.id, tab.id)}
-                      onDoubleClick={() => {
-                        setRenameDraft(tab.title);
-                        setRenamingTabId(tab.id);
-                      }}
-                    >
-                      <span className="sketch-tab-label">{tab.title}</span>
-                      {tab.id !== MAIN_SKETCH_TAB_ID && (
-                      <button
-                        type="button"
-                        className="sketch-tab-close"
-                        title={`Delete tab "${tab.title}" (Cmd+Z to undo)`}
-                        aria-label={`Delete tab ${tab.title}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          deleteSketchTab(pageId, block.id, tab.id);
-                        }}
-                      >
-                        <X size={11} />
-                      </button>
-                      )}
-                    </div>
-                  );
-                })}
-                <button
-                  type="button"
-                  className="sketch-tab-add"
-                  title="Add a tab: another drawing inside this sketch"
-                  aria-label="Add a sketch tab"
-                  onClick={() => addSketchTab(pageId, block.id)}
-                >
-                  <Plus size={13} />
-                </button>
-              </div>
-            ) : editMode ? (
-              <input
-                className="diagram-title-input"
-                value={block.title}
-                aria-label="Sketch title"
-                onChange={(e) => updateSketchBlockMeta(pageId, block.id, { title: e.target.value })}
-              />
-            ) : (
-              <span className="diagram-title-static" title={block.title}>
-                {block.title}
-              </span>
-            )}
+          <div className="diagram-toolbar-group has-sketch-tabs">
+            <CanvasTabs block={block} pageId={pageId} />
           </div>
 
           <div className="diagram-toolbar-group">
@@ -611,17 +526,6 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
                 </button>
                 <div className="toolbar-sep" />
               </>
-            )}
-            {!hasTabs && (
-              <button
-                type="button"
-                className="icon-btn"
-                title="Add a tab: another drawing inside this sketch"
-                aria-label="Add a sketch tab"
-                onClick={() => addSketchTab(pageId, block.id)}
-              >
-                <Plus size={14} />
-              </button>
             )}
             <button
               type="button"
@@ -745,11 +649,6 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
               cursor: isPanning ? 'grabbing' : 'grab',
               background: canvasBg,
             }}
-            title={
-              wheelZoomEnabled
-                ? 'Drag to pan · Scroll to zoom · Double-click to edit'
-                : 'Click to enable wheel zoom · Drag to pan · Double-click to edit'
-            }
             onPointerDown={onViewportPointerDown}
             onPointerMove={onViewportPointerMove}
             onPointerUp={onViewportPointerUp}
@@ -781,6 +680,30 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
                   alt={activeTab.title || block.title || 'Sketch preview'}
                   draggable={false}
                 />
+                {links.map(({ id, target, x, y, width, height, angle }) => {
+                  const link = openDrillLinkMap?.[target.id];
+                  const hot = link && hoveredLinkPageId === target.id;
+                  return <div key={id} className={'sketch-link' + (link ? ' is-open' : '') + (hot ? ' is-hot' : '')}
+                    style={{ left: (x - preview.originX) * view.zoom, top: (y - preview.originY) * view.zoom,
+                      width: width * view.zoom, height: height * view.zoom, transform: 'rotate(' + angle + 'rad)',
+                      '--link-color': link?.color ?? 'var(--accent)' } as React.CSSProperties}>
+                    <button type="button" data-page-link={target.id} className="sketch-link-target"
+                      style={{ transform: `translate(50%, -50%) rotate(${-angle}rad)` }}
+                      title={target.title + ' (Cmd+click to open beside)'} aria-label={'Open ' + target.title}
+                      onMouseEnter={() => setHoveredLinkPageId(target.id)}
+                      onMouseLeave={() => setHoveredLinkPageId(null)}
+                      onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
+                      onClick={e => {
+                        e.stopPropagation();
+                        setHoveredLinkPageId(null);
+                        handleOpenPageLink(target.id, e.metaKey || e.ctrlKey);
+                      }}>
+                      <span className="drill-link-badge" style={{ transform: `scale(${Math.min(1, view.zoom)})` }}>
+                        {link?.index} ↘
+                      </span>
+                    </button>
+                  </div>;
+                })}
               </div>
             ) : (
               <div className="sketch-loading">

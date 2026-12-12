@@ -1,3 +1,4 @@
+import { PAGE_DRAG_TYPE } from '../utils/paneDrop';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronDown,
@@ -21,10 +22,12 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useWorkspace } from '../store/workspaceStore';
+import { SIDEBAR_WIDTH, useWorkspace } from '../store/workspaceStore';
 import type { PageItem } from '../types/model';
 import { flattenLeafBlocks } from '../utils/pageBlocks';
 import { getEffectiveScheme, subscribeColorScheme, toggleColorScheme } from '../utils/theme';
+
+const NARROW_WIDTH = 148;
 
 interface SidebarProps {
   onOpenCommandPalette: () => void;
@@ -63,6 +66,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   /** Reordering pinned folders: where the dragged pin would land */
   const [pinDrop, setPinDrop] = useState<{ id: string; after: boolean } | null>(null);
   const [resizing, setResizing] = useState(false);
+  const compact = state.sidebarWidth < 212;
+  const previousWidth = useRef(SIDEBAR_WIDTH.default);
   const [scheme, setScheme] = useState<'light' | 'dark'>(getEffectiveScheme);
   const [ctxMenu, setCtxMenu] = useState<{ pageId: string; x: number; y: number } | null>(null);
   const ctxRef = useRef<HTMLDivElement | null>(null);
@@ -124,7 +129,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
       .sort((a, b) => a.title.localeCompare(b.title));
   }, [query, state.pages]);
 
+  const toggleWidth = () => {
+    if (state.sidebarWidth <= NARROW_WIDTH) {
+      setSidebarWidth(previousWidth.current);
+    } else {
+      previousWidth.current = state.sidebarWidth;
+      setSidebarWidth(NARROW_WIDTH);
+    }
+  };
+
   const startResize = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     setResizing(true);
     const startX = e.clientX;
@@ -136,9 +151,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       setResizing(false);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   const commitRename = () => {
@@ -169,7 +186,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const expanded = Boolean(state.expandedPageIds[page.id]);
     const isActive = activePane?.pageId === page.id;
     const isSticky = stickyPageIds.has(page.id);
-    const diagramCount = flattenLeafBlocks(page.blocks).filter(
+    const diagramCount = compact ? 0 : flattenLeafBlocks(page.blocks).filter(
       (b) => b.type === 'diagram' || b.type === 'sketch'
     ).length;
 
@@ -179,16 +196,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
           className={`tree-row${isActive ? ' open-active' : ''}${dragOverId === page.id ? ' drag-over' : ''}${
             pinRow && pinDrop?.id === page.id ? (pinDrop.after ? ' pin-drop-after' : ' pin-drop-before') : ''
           }`}
-          style={{ paddingLeft: `${8 + depth * 14}px` }}
+          style={{ paddingLeft: `min(${2 + depth * (compact ? 8 : 10)}px, 30%)` }}
+          data-root={depth === 0 || undefined}
           data-page-link={page.id}
           draggable={renamingId !== page.id}
           onDragStart={(e) => {
             setDraggedId(page.id);
-            e.dataTransfer.effectAllowed = 'move';
+            e.dataTransfer.setData(PAGE_DRAG_TYPE, page.id);
+            e.dataTransfer.effectAllowed = 'copyMove';
           }}
           onDragOver={(e) => {
             if (!draggedId || draggedId === page.id) return;
             e.preventDefault();
+            e.dataTransfer.dropEffect = 'move';
             if (pinRow && draggingPin) {
               const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
               setPinDrop({ id: page.id, after: e.clientY > r.top + r.height / 2 });
@@ -312,11 +332,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   }
 
   return (
-    <aside className="sidebar" style={{ width: state.sidebarWidth }}>
+    <aside className={compact ? 'sidebar compact' : 'sidebar'} style={{ width: state.sidebarWidth }}>
       <div className="sidebar-top">
         <div className="brand">
           <span className="brand-mark">D</span>
-          <span>Diaflex</span>
+          {state.sidebarWidth >= 172 && <span>Diaflex</span>}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <button
@@ -346,6 +366,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <input
             type="search"
             className="sidebar-search-input"
+            aria-label="Filter pages"
             placeholder="Filter pages..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -411,12 +432,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <div
                 key={p.id}
                 className={`tree-row${activePane?.pageId === p.id ? ' open-active' : ''}`}
-                style={{ paddingLeft: 10 }}
+                style={{ paddingLeft: 4 }}
                 data-page-link={p.id}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData(PAGE_DRAG_TYPE, p.id);
+                  e.dataTransfer.effectAllowed = 'copy';
+                }}
                 onClick={(e) => openPage(p.id, { newPane: e.metaKey || e.ctrlKey })}
               >
                 <FileText size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                <span className="tree-title">{p.title}</span>
+                <span className="tree-title" title={p.title}>{p.title}</span>
               </div>
             ))
           )
@@ -429,19 +455,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           type="button"
           className="btn btn-ghost btn-sm"
+          title="Export .md"
+          aria-label="Export .md"
           onClick={() => onOpenExportModal()}
         >
           <Download size={13} />
-          Export .md
+          {state.sidebarWidth >= 232 && 'Export .md'}
         </button>
         <button
           type="button"
           className="btn btn-ghost btn-sm"
+          aria-label="Color key"
           title="Workspace color key: what each color means in every diagram"
           onClick={onOpenColorKey}
         >
           <Palette size={13} />
-          Color key
+          {state.sidebarWidth >= 232 && 'Color key'}
         </button>
         <button
           type="button"
@@ -456,6 +485,23 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
       <div
         className={`resize-handle-x${resizing ? ' dragging' : ''}`}
+        role="separator"
+        tabIndex={0}
+        aria-label="Sidebar width"
+        aria-orientation="vertical"
+        aria-valuemin={SIDEBAR_WIDTH.min}
+        aria-valuemax={SIDEBAR_WIDTH.max}
+        aria-valuenow={state.sidebarWidth}
+        title="Drag to resize, double-click to switch widths"
+        onDoubleClick={toggleWidth}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') toggleWidth();
+          else if (e.key === 'ArrowLeft') setSidebarWidth(state.sidebarWidth - 8);
+          else if (e.key === 'ArrowRight') setSidebarWidth(state.sidebarWidth + 8);
+          else return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
         onPointerDown={startResize}
       />
 

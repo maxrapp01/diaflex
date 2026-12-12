@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { overlayHost } from '../notes/overlayHost';
-import { ArrowUpRight, Loader2, MousePointer2, PenLine, Square, X } from 'lucide-react';
+import { ArrowUpRight, MousePointer2, PenLine, Square, X } from 'lucide-react';
 import { pickAt, type PickInput, type PickTarget } from '../notes/pickTargets';
 import {
   MARK_COLORS,
@@ -24,8 +24,6 @@ export interface CapturePick {
 }
 
 interface CaptureOverlayProps {
-  /** Busy while the parent renders the screenshot */
-  busy: boolean;
   pickInput: PickInput;
   onConfirm: (picks: CapturePick[], marks: CaptureMark[]) => void;
   onCancel: () => void;
@@ -91,7 +89,7 @@ function markPath(m: CaptureMark): React.ReactNode {
   );
 }
 
-export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, pickInput, onConfirm, onCancel }) => {
+export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ pickInput, onConfirm, onCancel }) => {
   const [tool, setTool] = useState<Tool>('select');
   const [color, setColor] = useState<string>(MARK_COLORS[0]);
   const [picks, setPicks] = useState<CapturePick[]>([]);
@@ -106,7 +104,6 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, pickInput,
   pickInputRef.current = pickInput;
 
   const confirm = useCallback(() => {
-    if (busy) return;
     if (picks.length > 0) {
       onConfirm(picks, marks);
       return;
@@ -115,7 +112,7 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, pickInput,
     const r = (fromMarks ? padRect(fromMarks, 40) : null) ??
       defaultRect() ?? { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
     onConfirm([{ rect: r, label: fromMarks ? 'marked area' : 'view' }], marks);
-  }, [busy, marks, onConfirm, picks]);
+  }, [marks, onConfirm, picks]);
 
   const undo = useCallback(() => {
     const last = history[history.length - 1];
@@ -138,7 +135,6 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, pickInput,
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       e.stopPropagation();
-      if (busy) return;
       const mod = e.metaKey || e.ctrlKey;
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -171,12 +167,12 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, pickInput,
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [busy, confirm, onCancel, undo]);
+  }, [confirm, onCancel, undo]);
 
   const pointFrom = (e: React.PointerEvent): MarkPoint => [e.clientX, e.clientY];
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (busy || e.button !== 0) return;
+    if (e.button !== 0) return;
     if ((e.target as HTMLElement).closest('.capture-toolbar, .capture-badge')) return;
     e.preventDefault();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
@@ -190,7 +186,13 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, pickInput,
     const d = draftRef.current;
     const p = pointFrom(e);
     if (!d) {
-      if (tool === 'select') setHover(pickAt(pickInputRef.current, p[0], p[1]));
+      if (tool === 'select') {
+        const hit = pickAt(pickInputRef.current, p[0], p[1]);
+        // Keep the existing preview while moving within the same piece.
+        if (hit && hover && hit.pickedId === hover.pickedId && hit.label === hover.label &&
+            sameRect(hit.rect, hover.rect, 0)) return;
+        setHover(hit);
+      }
       return;
     }
     if (d.kind === 'pen') {
@@ -251,10 +253,11 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, pickInput,
 
   return createPortal(
     <div
-      className={`capture-overlay tool-${tool}${busy ? ' is-busy' : ''}`}
+      className={`capture-overlay tool-${tool}`}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
+      onPointerCancel={() => { setDraft(null); setHover(null); }}
       onPointerLeave={() => setHover(null)}
     >
       <svg className="capture-svg" width={vw} height={vh} viewBox={`0 0 ${vw} ${vh}`}>
@@ -272,7 +275,7 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, pickInput,
           width={vw}
           height={vh}
           className={cutouts.length > 0 ? 'capture-dim' : 'capture-dim is-light'}
-          mask="url(#capture-cutout)"
+          mask={cutouts.length ? 'url(#capture-cutout)' : undefined}
         />
         {preview && (
           <rect
@@ -323,57 +326,49 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ busy, pickInput,
       ))}
 
       <div className="capture-toolbar" onPointerDown={(e) => e.stopPropagation()} onPointerUp={(e) => e.stopPropagation()}>
-        {busy ? (
-          <span className="capture-busy">
-            <Loader2 size={14} className="spin" /> Capturing...
-          </span>
-        ) : (
-          <>
-            <div className="capture-tools" role="group" aria-label="Capture tools">
-              {TOOLS.map((t) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  className={`capture-tool${tool === t.id ? ' active' : ''}`}
-                  title={t.label}
-                  aria-label={t.label}
-                  aria-pressed={tool === t.id}
-                  onClick={() => setTool(t.id)}
-                >
-                  {t.icon}
-                </button>
-              ))}
-            </div>
-            <div className="capture-colors" role="group" aria-label="Mark color">
-              {MARK_COLORS.map((c, i) => (
-                <button
-                  key={c}
-                  type="button"
-                  className={`capture-color${color === c ? ' active' : ''}`}
-                  style={{ background: c }}
-                  title={`Color ${i + 1}`}
-                  aria-label={`Mark color ${i + 1}`}
-                  onClick={() => {
-                    setColor(c);
-                    if (tool === 'select') setTool('pen');
-                  }}
-                />
-              ))}
-            </div>
-            <span className="capture-hint">
-              {tool === 'select'
-                ? 'Click pieces or drag areas, as many as you like.'
-                : 'Draw on anything. V goes back to picking.'}
-              <kbd>↵</kbd> next <kbd>Esc</kbd> cancel
-            </span>
-            <button type="button" className="btn btn-sm btn-primary" onClick={confirm}>
-              {picks.length > 1 ? `Next (${picks.length})` : 'Next'}
+        <div className="capture-tools" role="group" aria-label="Capture tools">
+          {TOOLS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              className={`capture-tool${tool === t.id ? ' active' : ''}`}
+              title={t.label}
+              aria-label={t.label}
+              aria-pressed={tool === t.id}
+              onClick={() => setTool(t.id)}
+            >
+              {t.icon}
             </button>
-            <button type="button" className="icon-btn" title="Cancel (Esc)" aria-label="Cancel capture" onClick={onCancel}>
-              <X size={14} />
-            </button>
-          </>
-        )}
+          ))}
+        </div>
+        <div className="capture-colors" role="group" aria-label="Mark color">
+          {MARK_COLORS.map((c, i) => (
+            <button
+              key={c}
+              type="button"
+              className={`capture-color${color === c ? ' active' : ''}`}
+              style={{ background: c }}
+              title={`Color ${i + 1}`}
+              aria-label={`Mark color ${i + 1}`}
+              onClick={() => {
+                setColor(c);
+                if (tool === 'select') setTool('pen');
+              }}
+            />
+          ))}
+        </div>
+        <span className="capture-hint">
+          {tool === 'select'
+            ? 'Click pieces or drag areas, as many as you like.'
+            : 'Draw on anything. V goes back to picking.'}
+          <kbd>↵</kbd> next <kbd>Esc</kbd> cancel
+        </span>
+        <button type="button" className="btn btn-sm btn-primary" onClick={confirm}>
+          {picks.length > 1 ? `Next (${picks.length})` : 'Next'}
+        </button>
+        <button type="button" className="icon-btn" title="Cancel (Esc)" aria-label="Cancel capture" onClick={onCancel}>
+          <X size={14} />
+        </button>
       </div>
     </div>,
     overlayHost()

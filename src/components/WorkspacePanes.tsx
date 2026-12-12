@@ -1,7 +1,11 @@
+import { openConnections } from '../utils/drillLinks';
+import { parseSketchLink } from '../utils/pageLinkClicks';
+import { PAGE_DRAG_TYPE, planPaneDrop, type PaneDrop } from '../utils/paneDrop';
+import { isCanvas, listCanvasTabs } from '../utils/sketchTabs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AiLinkIndicator } from './AiLinkIndicator';
-import { Eye, Inbox, PanelLeftOpen, Pencil, Redo2, ScanSearch, Search, TextSelect, Undo2 } from 'lucide-react';
-import { OPEN_CAPTURE_EVENT, TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
+import { ArrowLeftRight, ArrowUpDown, ChevronDown, ChevronUp, Eye, Inbox, PanelLeftOpen, Pencil, Redo2, ScanSearch, Search, Undo2 } from 'lucide-react';
+import { TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
 import { isAnyListenerAlive, openNoteCount, useNotesSnapshot } from '../notes/useNotes';
 import { COLOR_MAP } from '../grammar/visualGrammar';
 import { useWorkspace } from '../store/workspaceStore';
@@ -82,7 +86,9 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
     undo,
     redo,
     toggleSidebar,
+    openPage,
     setLayoutMode,
+    flipLayout,
     setSplitRatios,
   } = useWorkspace();
   const gridRef = useRef<HTMLDivElement | null>(null);
@@ -91,7 +97,25 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
   const notesListening = isAnyListenerAlive(notesSnap);
 
 
-  // Every way down into a page: diagram nodes / subgraphs that drill into it, and text links to it
+  const [toolbarHidden, setToolbarHidden] = useState(() => {
+    try { return localStorage.getItem('diaflex.toolbarHidden') === 'true'; }
+    catch { return false; }
+  });
+  const toolbarLabel = toolbarHidden ? 'Show workspace toolbar' : 'Hide workspace toolbar';
+  const toolbarToggle = (
+    <button type="button" className="icon-btn" title={toolbarLabel} aria-label={toolbarLabel}
+      aria-expanded={!toolbarHidden}
+      onMouseDown={e => e.stopPropagation()}
+      onClick={() => {
+        setToolbarHidden(!toolbarHidden);
+        try { localStorage.setItem('diaflex.toolbarHidden', String(!toolbarHidden)); }
+        catch { /* The toggle still works with storage disabled. */ }
+      }}>
+      {toolbarHidden ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+    </button>
+  );
+
+  // Track the originating tab as well as the page so a follow-up can return to its source.
   const drillSourcesByTarget = useMemo(() => {
     const map = new Map<string, DrillParentSource[]>();
     const add = (targetId: string, source: DrillParentSource) => {
@@ -103,30 +127,47 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
 
     for (const page of pages) {
       for (const blk of flattenLeafBlocks(page.blocks)) {
-        if (blk.type !== 'diagram') continue;
-        for (const n of blk.diagram.nodes) {
-          if (!n.drillDownPageId) continue;
-          add(n.drillDownPageId, {
-            parentPageId: page.id,
-            parentPageTitle: page.title,
-            blockId: blk.id,
-            sourceKind: 'node',
-            sourceId: n.id,
-            sourceLabel: n.label.replace(/\n/g, ' '),
-            color: (COLOR_MAP[n.color] ?? COLOR_MAP.gray).stroke,
-          });
-        }
-        for (const sg of blk.diagram.subgraphs) {
-          if (!sg.drillDownPageId) continue;
-          add(sg.drillDownPageId, {
-            parentPageId: page.id,
-            parentPageTitle: page.title,
-            blockId: blk.id,
-            sourceKind: 'subgraph',
-            sourceId: sg.id,
-            sourceLabel: sg.title,
-            color: (COLOR_MAP[sg.color] ?? COLOR_MAP.gray).stroke,
-          });
+        if (!isCanvas(blk)) continue;
+        for (const tab of listCanvasTabs(blk)) {
+          if ('sketch' in tab) {
+            for (const el of tab.sketch.elements) {
+              if (el.isDeleted || typeof el.link !== 'string') continue;
+              const ref = parseSketchLink(el.link);
+              const target = ref && resolvePageRef(state.pages, ref, page.id);
+              if (!target || target.id === page.id) continue;
+              const label = el.text ?? tab.sketch.elements.find(t => t.containerId === el.id)?.text;
+              add(target.id, {
+                parentPageId: page.id, parentPageTitle: page.title, blockId: blk.id, tabId: tab.id,
+                sourceKind: 'sketch', sourceId: String(el.id), sourceLabel: String(label || tab.title),
+                color: 'var(--accent)',
+              });
+            }
+            continue;
+          }
+          for (const n of tab.diagram.nodes) {
+            if (!n.drillDownPageId) continue;
+            add(n.drillDownPageId, {
+              parentPageId: page.id,
+              parentPageTitle: page.title,
+              blockId: blk.id, tabId: tab.id,
+              sourceKind: 'node',
+              sourceId: n.id,
+              sourceLabel: n.label.replace(/\n/g, ' '),
+              color: (COLOR_MAP[n.color] ?? COLOR_MAP.gray).stroke,
+            });
+          }
+          for (const sg of tab.diagram.subgraphs) {
+            if (!sg.drillDownPageId) continue;
+            add(sg.drillDownPageId, {
+              parentPageId: page.id,
+              parentPageTitle: page.title,
+              blockId: blk.id, tabId: tab.id,
+              sourceKind: 'subgraph',
+              sourceId: sg.id,
+              sourceLabel: sg.title,
+              color: (COLOR_MAP[sg.color] ?? COLOR_MAP.gray).stroke,
+            });
+          }
         }
       }
     }
@@ -159,23 +200,9 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
     return map;
   }, [state.pages]);
 
-  // A drill-down is "live" while its parent and child are both on screen. The child pane is
-  // outlined in the colour of the node / subgraph / link it was opened from.
-  const openDrillLinkMap = useMemo(() => {
-    const openPageIds = new Set(state.panes.map((p) => p.pageId));
-    const map: Record<string, DrillLink> = {};
-    let idx = 1;
-    for (const pane of state.panes) {
-      if (pane.pageId === null || map[pane.pageId]) continue;
-      const sources = drillSourcesByTarget.get(pane.pageId) ?? [];
-      const openParent = sources.find((s) => s.parentPageId !== pane.pageId && openPageIds.has(s.parentPageId));
-      if (openParent) {
-        map[pane.pageId] = { color: openParent.color, index: idx, parentPageId: openParent.parentPageId };
-        idx++;
-      }
-    }
-    return map;
-  }, [state.panes, drillSourcesByTarget]);
+  const openDrillLinkMap = useMemo(() => openConnections(
+    state.panes.map(p => p.pageId), state.pages, drillSourcesByTarget
+  ), [state.panes, state.pages, drillSourcesByTarget]);
 
   const mode = state.layoutMode;
   const colPct = Math.round(state.splitColRatio * 1000) / 10;
@@ -189,8 +216,8 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
     gridTemplateRows: hasRowSplit ? `${rowPct}% ${100 - rowPct}%` : '100%',
   };
 
-  const getSlotStyle = (idx: number): React.CSSProperties => {
-    switch (mode) {
+  const getSlotStyle = (idx: number, layout = mode): React.CSSProperties => {
+    switch (layout) {
       case 'single':
         return { gridColumn: '1', gridRow: '1' };
       case 'cols-2':
@@ -221,6 +248,37 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
     }
   };
 
+  const [preview, setPreview] = useState<PaneDrop | null | undefined>();
+  useEffect(() => {
+    const clear = () => setPreview(undefined);
+    window.addEventListener('dragend', clear);
+    window.addEventListener('drop', clear);
+    return () => {
+      window.removeEventListener('dragend', clear);
+      window.removeEventListener('drop', clear);
+    };
+  }, []);
+
+  const handlePageDrag = (e: React.DragEvent<HTMLDivElement>) => {
+    if (!e.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const grid = e.currentTarget.getBoundingClientRect();
+    const pane = (e.target as Element).closest<HTMLElement>('[data-pane-id]');
+    const target = state.panes.findIndex((p) => p.id === pane?.dataset.paneId);
+    const x = (e.clientX - grid.left) / grid.width;
+    const y = (e.clientY - grid.top) / grid.height;
+    const plan = planPaneDrop(state, target, x, y);
+    if (e.type === 'drop') {
+      setPreview(undefined);
+      const id = e.dataTransfer.getData(PAGE_DRAG_TYPE);
+      if (plan && state.pages[id]) openPage(id, { drop: { target, x, y } });
+      return;
+    }
+    e.dataTransfer.dropEffect = plan ? 'copy' : 'none';
+    setPreview((last) => last?.mode === plan?.mode && last?.index === plan?.index && last !== undefined ? last : plan);
+  };
+
   const startSplitDrag = (axis: 'col' | 'row', e: React.PointerEvent) => {
     e.preventDefault();
     const rect = gridRef.current?.getBoundingClientRect();
@@ -241,12 +299,14 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
   };
 
   const visiblePanes = state.panes.slice(0, 4);
+  // Only move CSS grid slots. Re-inserting a scroller into the DOM resets scroll and focus.
+  const mountedPanes = [...visiblePanes].sort((a, b) => a.id.localeCompare(b.id));
 
   return (
     <main className="workspace-main">
-      {/* Compact Workspace Topbar: Pane Grid Layouts + Theme Toggle */}
-      <div className="workspace-topbar">
+      <div className="workspace-topbar" hidden={toolbarHidden}>
         <div className="topbar-left">
+          {!toolbarHidden && toolbarToggle}
           {state.sidebarCollapsed && (
             <button
               type="button"
@@ -272,6 +332,18 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
                 <LayoutIcon mode={opt.id} />
               </button>
             ))}
+          </div>
+          <div className="layout-switcher" role="group" aria-label="Swap panes">
+            <button type="button" className="layout-btn" disabled={!hasColSplit}
+              title="Swap left and right panes" aria-label="Swap left and right panes"
+              onClick={() => flipLayout('horizontal')}>
+              <ArrowLeftRight size={15} />
+            </button>
+            <button type="button" className="layout-btn" disabled={!hasRowSplit}
+              title="Swap top and bottom panes" aria-label="Swap top and bottom panes"
+              onClick={() => flipLayout('vertical')}>
+              <ArrowUpDown size={15} />
+            </button>
           </div>
         </div>
 
@@ -340,19 +412,8 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
 
           <button
             type="button"
-            className="btn btn-sm btn-ghost"
-            title="Ask about an area or highlighted text (Space)"
-            aria-label="Ask about an area or highlighted text"
-            onClick={() => window.dispatchEvent(new CustomEvent(OPEN_CAPTURE_EVENT))}
-          >
-            <TextSelect size={13} />
-            <span>Ask</span>
-            <kbd>Space</kbd>
-          </button>
-          <button
-            type="button"
             className="btn btn-sm btn-ghost notes-toggle-btn"
-            title="Notes queue (N)"
+            title="Notes and history (N)"
             aria-label={`Notes queue, ${notesOpenCount} open`}
             onClick={() => window.dispatchEvent(new CustomEvent(TOGGLE_NOTES_PANEL_EVENT))}
           >
@@ -373,13 +434,29 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
       </div>
 
       {/* 1–4 Pane 2D Grid */}
-      <div ref={gridRef} className="panes-grid" style={gridStyle}>
-        {visiblePanes.map((pane, idx) => {
+      <div ref={gridRef} className="panes-grid" style={gridStyle}
+        onDragOverCapture={handlePageDrag} onDropCapture={handlePageDrag}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setPreview(undefined);
+        }}>
+        {preview !== undefined && (
+          <div className="pane-drop-preview" style={{
+            gridTemplateColumns: preview?.mode === 'rows-2' ? '100%' : `${colPct}% ${100 - colPct}%`,
+            gridTemplateRows: preview?.mode === 'cols-2' ? '100%' : `${rowPct}% ${100 - rowPct}%`,
+          }}>
+            {preview ? (
+              <div className="pane-drop-slot" style={getSlotStyle(preview.index, preview.mode)}><span>Open in pane</span></div>
+            ) : <span>All four panes are in use</span>}
+          </div>
+        )}
+        {mountedPanes.map((pane) => {
+          const idx = visiblePanes.indexOf(pane);
           const parentSources = pane.pageId ? drillSourcesByTarget.get(pane.pageId) ?? [] : [];
           const activeLink = pane.pageId ? openDrillLinkMap[pane.pageId] : undefined;
           return (
             <PagePane
               key={pane.id}
+              toolbarToggle={toolbarHidden && idx === 0 ? toolbarToggle : null}
               pane={pane}
               slotStyle={getSlotStyle(idx)}
               isActive={pane.id === state.activePaneId}

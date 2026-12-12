@@ -6,7 +6,7 @@
  *   .diaflex-data/notes/<id>.json          one note (see src/notes/notesTypes.ts)
  *   .diaflex-data/notes/<id>.png           cropped capture with the user's marks burned in
  *   .diaflex-data/notes/claims/<id>        created atomically by the agent that claims a note
- *   .diaflex-data/notes/listeners/<s>.json one per agent session running `pnpm diaflex wait`
+ *   .diaflex-data/notes/listeners/<s>.json one per agent running subscribe or wait
  *
  * Works without the dev server running: agents in sandboxed shells read and write these
  * files directly, and the dev server watches the folder to refresh open tabs.
@@ -45,11 +45,17 @@ export function newBatchId() {
   return `b-${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`;
 }
 
+function readNoteFile(fp) {
+  const note = JSON.parse(fs.readFileSync(fp, 'utf8'));
+  if (note?.status === 'directed') note.status = 'sent';
+  return note;
+}
+
 export function readNote(root, id) {
   if (!isSafeNoteId(id)) return null;
   const fp = path.join(notesPaths(root).dir, `${id}.json`);
   try {
-    return JSON.parse(fs.readFileSync(fp, 'utf8'));
+    return readNoteFile(fp);
   } catch {
     return null;
   }
@@ -63,7 +69,7 @@ export function listNotes(root) {
   for (const entry of fs.readdirSync(dir)) {
     if (!entry.endsWith('.json') || entry.includes('.tmp-')) continue;
     try {
-      const note = JSON.parse(fs.readFileSync(path.join(dir, entry), 'utf8'));
+      const note = readNoteFile(path.join(dir, entry));
       if (note && isSafeNoteId(note.id)) out.push(note);
     } catch {
       // skip half-written or corrupt files
@@ -75,7 +81,13 @@ export function listNotes(root) {
 
 export function writeNote(root, note) {
   if (!isSafeNoteId(note.id)) throw new Error(`Invalid note id: ${note.id}`);
-  writeFileAtomic(path.join(notesPaths(root).dir, `${note.id}.json`), JSON.stringify(note, null, 2));
+  // An older listener that is still running wakes for every "sent" file.
+  // Keep another chat's pending requests invisible to that listener until it restarts.
+  const target = note.request?.targetSessionId;
+  const directed = note.status === 'sent' && target &&
+    listListeners(root).some(l => l.alive && !l.supportsTargeting && l.sessionId !== target);
+  const stored = directed ? { ...note, status: 'directed' } : note;
+  writeFileAtomic(path.join(notesPaths(root).dir, `${note.id}.json`), JSON.stringify(stored, null, 2));
   return note;
 }
 
@@ -98,6 +110,24 @@ export function noteFilePath(root, name) {
   return path.join(notesPaths(root).dir, path.basename(name));
 }
 
+function sendRequest(root, noteIds, mode, targetSessionId) {
+  const active = listListeners(root).filter(l => l.alive);
+  if (targetSessionId == null && active.length > 1) throw new Error('Choose a chat before sending.');
+  const target = targetSessionId == null ? active[0] : active.find(l => l.sessionId === targetSessionId);
+  if (targetSessionId != null && !target) throw new Error('That chat is no longer listening. Choose another chat.');
+  if (target && !target.supportsTargeting && active.some(l => l !== target && !l.supportsTargeting)) {
+    throw new Error('Restart the older listeners to send to this chat.');
+  }
+  return {
+    batchId: newBatchId(),
+    mode: ['each', 'overview', 'concise'].includes(mode) ? mode : 'each',
+    sentAt: Date.now(),
+    noteIds,
+    ...(target && { targetSessionId: target.sessionId }),
+    ...(target?.name && { targetName: target.name }),
+  };
+}
+
 /**
  * Creates a note from the browser's CreateNoteInput. A capture with 2+ picks sends `parts`
  * (one PNG each, stored as `<id>-<n>.png`); the full window goes to `<id>-full.jpg`.
@@ -105,6 +135,7 @@ export function noteFilePath(root, name) {
 export function createNote(root, input) {
   const now = Date.now();
   const id = newNoteId();
+  const request = input.status === 'sent' ? sendRequest(root, [id], 'each', input.targetSessionId) : null;
   const capture = { ...(input.capture ?? { kind: 'region' }) };
   delete capture.image;
   delete capture.parts;
@@ -140,26 +171,24 @@ export function createNote(root, input) {
     writeFileAtomic(path.join(notesPaths(root).dir, `${id}-full.jpg`), full);
     capture.fullImage = `${id}-full.jpg`;
   }
-  const status = input.status === 'sent' ? 'sent' : 'queued';
   const note = {
     id,
     createdAt: now,
     updatedAt: now,
-    status,
+    status: request ? 'sent' : 'queued',
+    ...(request && { request }),
     question: typeof input.question === 'string' ? input.question : '',
     intent: normalizeIntent(input.intent),
     capture,
     anchor: input.anchor ?? null,
   };
-  if (status === 'sent') {
-    note.request = { batchId: newBatchId(), mode: 'each', sentAt: now, noteIds: [id] };
-  }
   return writeNote(root, note);
 }
 
 function normalizeIntent(intent) {
   const mode = ['draw', 'diagram', 'write'].includes(intent?.mode) ? intent.mode : 'auto';
   const out = { mode };
+  if (intent?.depth === 'deeper' || intent?.depth === 'simpler') out.depth = intent.depth;
   if (mode !== 'auto' && typeof intent?.variant === 'string' && intent.variant) out.variant = intent.variant;
   return out;
 }
@@ -177,10 +206,8 @@ export function updateNote(root, id, patch) {
       delete next.claimedBy;
       releaseClaim(root, id);
     }
-    if (patch.status === 'sent' && !next.request) {
-      next.request = { batchId: newBatchId(), mode: 'each', sentAt: Date.now(), noteIds: [id] };
-    }
     if (patch.status === 'sent') {
+      next.request = sendRequest(root, [id], 'each', patch.targetSessionId ?? note.request?.targetSessionId);
       delete next.claimedBy;
       releaseClaim(root, id);
     }
@@ -214,11 +241,10 @@ export function deleteNote(root, id) {
 }
 
 /** Marks several notes as one request to AI. */
-export function sendNotes(root, noteIds, mode = 'each') {
+export function sendNotes(root, noteIds, mode = 'each', targetSessionId) {
   const ids = noteIds.filter((id) => readNote(root, id));
   if (ids.length === 0) throw new Error('No matching notes to send');
-  const batchMode = ['each', 'overview', 'concise'].includes(mode) ? mode : 'each';
-  const request = { batchId: newBatchId(), mode: batchMode, sentAt: Date.now(), noteIds: ids };
+  const request = sendRequest(root, ids, mode, targetSessionId);
   for (const id of ids) {
     const note = readNote(root, id);
     releaseClaim(root, id);
@@ -251,8 +277,9 @@ function tryClaim(root, id) {
 }
 
 /** Unclaimed notes waiting for AI, grouped into their send batches (oldest batch first). */
-export function pendingBatches(root) {
-  const sent = listNotes(root).filter((n) => n.status === 'sent');
+export function pendingBatches(root, sessionId) {
+  const sent = listNotes(root).filter((n) => n.status === 'sent' &&
+    (!n.request?.targetSessionId || n.request.targetSessionId === sessionId));
   const byBatch = new Map();
   for (const n of sent.reverse()) {
     const key = n.request?.batchId ?? `single-${n.id}`;
@@ -267,7 +294,7 @@ export function pendingBatches(root) {
 /** Claims every pending batch for `sessionId`; returns what this caller won. */
 export function claimPending(root, sessionId) {
   const won = [];
-  for (const batch of pendingBatches(root)) {
+  for (const batch of pendingBatches(root, sessionId)) {
     const notes = [];
     for (const n of batch.notes) {
       if (!tryClaim(root, n.id)) continue;
@@ -295,8 +322,9 @@ function safeSessionFile(root, sessionId) {
   return path.join(notesPaths(root).listeners, `${clean}.json`);
 }
 
-export function registerListener(root, sessionId, pid) {
-  const rec = { sessionId, pid, startedAt: Date.now(), armed: true };
+export function registerListener(root, sessionId, pid, name) {
+  const rec = { sessionId, pid, startedAt: Date.now(), armed: true, supportsTargeting: true };
+  if (typeof name === 'string' && name.trim()) rec.name = name.trim().slice(0, 80);
   writeFileAtomic(safeSessionFile(root, sessionId), JSON.stringify(rec));
   return rec;
 }
@@ -332,7 +360,11 @@ export function listListeners(root) {
         fs.rmSync(fp, { force: true });
         continue;
       }
-      out.push({ sessionId: rec.sessionId, pid: rec.pid, startedAt: rec.startedAt, alive });
+      out.push({
+        sessionId: rec.sessionId, pid: rec.pid, startedAt: rec.startedAt, alive,
+        supportsTargeting: rec.supportsTargeting === true,
+        ...(typeof rec.name === 'string' && rec.name && { name: rec.name }),
+      });
     } catch {
       // ignore
     }
@@ -362,6 +394,7 @@ export function describeNote(root, n) {
     id: n.id,
     question: n.question,
     intent: n.intent?.variant ? `${n.intent.mode}/${n.intent.variant}` : n.intent?.mode ?? 'auto',
+    ...(n.intent?.depth ? { depth: n.intent.depth } : {}),
     capture: n.capture?.kind,
     ...(n.capture?.image ? { image: path.join(notesPaths(root).dir, n.capture.image) } : {}),
     ...(n.capture?.marked ? { marked: true } : {}),
@@ -385,7 +418,7 @@ export function describeNote(root, n) {
       page: a.pageTitle,
       pageId: a.pageId,
       ...(a.blockId ? { blockId: a.blockId, blockType: a.blockType, blockTitle: a.blockTitle } : {}),
-      ...(a.sketchTabId ? { sketchTab: a.sketchTabTitle || a.sketchTabId } : {}),
+      ...(a.sketchTabId ? { sketchTabId: a.sketchTabId, sketchTab: a.sketchTabTitle || a.sketchTabId } : {}),
       ...(a.pdfPage ? { pdfPage: a.pdfPage } : {}),
       ...(a.selectedIds?.length ? { selectedIds: a.selectedIds } : {}),
       ...(a.hits && a.hits.length > 1
@@ -401,6 +434,7 @@ export function describeNote(root, n) {
         }
       : {}),
     status: n.status,
+    ...(n.request?.targetSessionId && { targetSessionId: n.request.targetSessionId, targetName: n.request.targetName }),
     createdAt: new Date(n.createdAt).toISOString(),
     ...(n.answer ? { answer: n.answer } : {}),
   };

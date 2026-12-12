@@ -13,10 +13,14 @@ export type NoteStatus = 'queued' | 'sent' | 'working' | 'done';
 /** How the user wants the answer. `auto` lets the AI pick the best form and place. */
 export type NoteIntentMode = 'auto' | 'draw' | 'diagram' | 'write';
 
-export type DrawVariant = 'extend' | 'redraw' | 'reframe' | 'new-tab';
-export type WriteVariant = 'below' | 'concise' | 'new-page';
+export type DrawVariant = 'overlay' | 'extend' | 'redraw' | 'reframe' | 'new-tab' | 'nest';
+export type WriteVariant = 'beside' | 'below' | 'concise' | 'new-page';
+
+export const DEPTH_LABELS = { deeper: 'Deeper', simpler: 'Simpler' } as const;
 
 export interface NoteIntent {
+  /** Relative to what was selected, independent of the answer format. */
+  depth?: keyof typeof DEPTH_LABELS;
   mode: NoteIntentMode;
   /** Only for draw / diagram (draw variants) and write. Omitted means "AI decides within this mode". */
   variant?: DrawVariant | WriteVariant;
@@ -42,7 +46,10 @@ export interface NoteAnchor {
   blockId?: string;
   blockType?: string;
   blockTitle?: string;
-  /** Visible sketch tab of the primary block, when it is a sketch. */
+  inColumn?: boolean;
+  /** Source offset for a highlighted phrase, when its occurrence can be matched. */
+  textOffset?: number;
+  /** Visible canvas tab. These field names also support notes saved before mixed tabs. */
   sketchTabId?: string;
   sketchTabTitle?: string;
   /** PDF page number when captured inside a PDF pane. */
@@ -96,6 +103,8 @@ export interface CreateNotePart {
 }
 
 export interface NoteRequest {
+  targetSessionId?: string;
+  targetName?: string;
   batchId: string;
   mode: BatchMode;
   sentAt: number;
@@ -128,6 +137,7 @@ export interface DiaflexNote {
 }
 
 export interface NoteListener {
+  name?: string;
   sessionId: string;
   pid: number;
   alive: boolean;
@@ -140,6 +150,7 @@ export interface NotesSnapshot {
 }
 
 export interface CreateNoteInput {
+  targetSessionId?: string;
   question: string;
   intent: NoteIntent;
   capture: Omit<NoteCapture, 'image' | 'parts' | 'fullImage'>;
@@ -155,13 +166,16 @@ export interface CreateNoteInput {
 }
 
 export const DRAW_VARIANT_LABELS: Record<DrawVariant, string> = {
+  overlay: 'Draw on diagram',
   extend: 'Extend it',
   redraw: 'Redraw clearer',
   reframe: 'Different angle',
   'new-tab': 'New tab',
+  nest: 'Nest',
 };
 
 export const WRITE_VARIANT_LABELS: Record<WriteVariant, string> = {
+  beside: 'Beside picture',
   below: 'Section below',
   concise: 'Short answer',
   'new-page': 'New page',

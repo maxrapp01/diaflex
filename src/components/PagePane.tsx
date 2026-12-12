@@ -1,3 +1,5 @@
+import { usePaneScroll } from './usePaneScroll';
+import { canvasView } from '../utils/sketchTabs';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowDown,
@@ -34,11 +36,12 @@ export interface DrillParentSource {
   parentPageId: string;
   parentPageTitle: string;
   blockId: string;
-  /** A diagram node / subgraph that drills into the page, or a [[link]] to it in text */
-  sourceKind: 'node' | 'subgraph' | 'link';
+  /** The originating canvas tab, including mixed diagram and sketch tabs. */
+  tabId?: string;
+  sourceKind: 'node' | 'subgraph' | 'sketch' | 'link';
   sourceId: string;
   sourceLabel: string;
-  /** Colour of that node / subgraph / link (the child pane is outlined in it) */
+  /** Fallback colour when only one end is visible. */
   color: string;
 }
 
@@ -86,6 +89,7 @@ const PageTitle: React.FC<{ title: string; editable: boolean; onRename: (title: 
 };
 
 interface PagePaneProps {
+  toolbarToggle?: React.ReactNode;
   pane: PaneItem;
   slotStyle: React.CSSProperties;
   isActive: boolean;
@@ -105,8 +109,10 @@ export const PagePane: React.FC<PagePaneProps> = ({
   activeDrillLink,
   openDrillLinkMap,
   onExportPage,
+  toolbarToggle,
 }) => {
   const {
+    activeSketchTabs,
     state,
     editMode,
     setActivePane,
@@ -128,6 +134,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
     moveBlock,
     getPagePath,
     hoveredLinkPageId,
+    setActiveSketchTab,
     setHoveredLinkPageId,
     setTargetPane,
   } = useWorkspace();
@@ -146,6 +153,10 @@ export const PagePane: React.FC<PagePaneProps> = ({
     [page, state.pages]
   );
 
+  const rawFocused = page && pane.focusedBlockId ? findBlockById(page.blocks, pane.focusedBlockId) : undefined;
+  const focusedBlock =
+    rawFocused && (rawFocused.type === 'diagram' || rawFocused.type === 'sketch') ? canvasView(rawFocused, activeSketchTabs[rawFocused.id]) : undefined;
+  const scroll = usePaneScroll(pane, Boolean(page && !page.pdf && !focusedBlock));
   const isTarget = state.targetPaneId === pane.id;
   const targetButton = (
     <button
@@ -174,6 +185,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
         onMouseDown={() => setActivePane(pane.id)}
       >
         <header className="pane-header">
+          {toolbarToggle}
           <div className="pane-breadcrumbs">
             <span className="empty-pane-label">Empty pane</span>
           </div>
@@ -199,10 +211,6 @@ export const PagePane: React.FC<PagePaneProps> = ({
 
   if (!page) return null;
 
-  const rawFocused = pane.focusedBlockId ? findBlockById(page.blocks, pane.focusedBlockId) : undefined;
-  const focusedBlock =
-    rawFocused && (rawFocused.type === 'diagram' || rawFocused.type === 'sketch') ? rawFocused : undefined;
-
   const renderLeafBlock = (leaf: LeafBlock) => {
     if (leaf.type === 'markdown') {
       return (
@@ -218,11 +226,13 @@ export const PagePane: React.FC<PagePaneProps> = ({
         />
       );
     }
-    if (leaf.type === 'sketch') {
+    const view = canvasView(leaf, activeSketchTabs[leaf.id]);
+    if (view.type === 'sketch') {
       return (
         <SketchEditor
+          openDrillLinkMap={openDrillLinkMap}
           pageId={page.id}
-          block={leaf}
+          block={view}
           paneId={pane.id}
           focused={false}
           onToggleFocus={() => setPaneFocusedBlock(pane.id, leaf.id)}
@@ -238,8 +248,9 @@ export const PagePane: React.FC<PagePaneProps> = ({
     }
     return (
       <DiagramEditor
+        key={view.id + view.activeTab.id}
         pageId={page.id}
-        block={leaf}
+        block={view}
         paneId={pane.id}
         focused={false}
         openDrillLinkMap={openDrillLinkMap}
@@ -281,7 +292,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
       }
       onMouseDown={() => setActivePane(pane.id)}
     >
-      {/* Dashed outline in the colour of the node this pane was drilled into from */}
+      {/* This outline uses the same ink as the source badge. */}
       {activeDrillLink && (
         <div className={`pane-link-outline${isLinkHovered ? ' is-hot' : ''}`} aria-hidden="true">
           <svg width="100%" height="100%">
@@ -290,6 +301,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
         </div>
       )}
       <header className={`pane-header${focusedBlock ? ' has-block' : ''}`} {...linkHoverProps}>
+        {toolbarToggle}
         <div className="pane-breadcrumbs">
           {focusedBlock ? (
             <button
@@ -307,7 +319,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
                 className="icon-btn"
                 style={{ width: 22, height: 22, minWidth: 22 }}
                 disabled={!canGoBack(pane.id)}
-                title="Back (Cmd+[)"
+                title="Back (Cmd+[ or mouse back)"
                 aria-label="Go back in pane history"
                 onClick={() => goBackPane(pane.id)}
               >
@@ -318,7 +330,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
                 className="icon-btn"
                 style={{ width: 22, height: 22, minWidth: 22 }}
                 disabled={!canGoForward(pane.id)}
-                title="Forward (Cmd+])"
+                title="Forward (Cmd+] or mouse forward)"
                 aria-label="Go forward in pane history"
                 onClick={() => goForwardPane(pane.id)}
               >
@@ -370,22 +382,30 @@ export const PagePane: React.FC<PagePaneProps> = ({
               data-page-link={primaryParent.parentPageId}
               className="drill-origin-chip"
               title={`${primaryParent.sourceKind === 'link' ? 'Linked from' : 'Opened from'} "${primaryParent.sourceLabel}" in ${primaryParent.parentPageTitle}${activeDrillLink ? ' (open beside)' : ''}. Click to go there (Cmd+Click: side by side)`}
-              onClick={(e) =>
-                openPage(primaryParent.parentPageId, {
-                  newPane: e.metaKey || e.ctrlKey,
-                  sourcePaneId: pane.id,
-                })
-              }
+              onClick={(e) => {
+                if (primaryParent.tabId) setActiveSketchTab(primaryParent.blockId, primaryParent.tabId);
+                const existing = state.panes.find(p => p.pageId === primaryParent.parentPageId);
+                if (existing && !e.metaKey && !e.ctrlKey) {
+                  setActivePane(existing.id);
+                  if (existing.focusedBlockId && existing.focusedBlockId !== primaryParent.blockId)
+                    setPaneFocusedBlock(existing.id, undefined);
+                } else {
+                  openPage(primaryParent.parentPageId, {
+                    newPane: e.metaKey || e.ctrlKey, sourcePaneId: pane.id,
+                  });
+                }
+                requestAnimationFrame(() => {
+                  const parent = CSS.escape(primaryParent.parentPageId);
+                  const source = CSS.escape(primaryParent.blockId);
+                  document.querySelector(`.pane-shell[data-page-id="${parent}"] [data-block-id="${source}"]`)
+                    ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                });
+              }}
             >
               <span className="drill-dot" style={{ background: activeDrillLink?.color ?? primaryParent.color }} />
               <ArrowUpLeft size={11} />
               <span className="drill-origin-label">{primaryParent.sourceLabel}</span>
             </button>
-          )}
-          {pane.sticky && (
-            <span className="sticky-pill" title="Sticky pane: locked against navigation overwrites">
-              <Pin size={10} /> Sticky
-            </span>
           )}
         </div>
 
@@ -445,8 +465,9 @@ export const PagePane: React.FC<PagePaneProps> = ({
       {page.pdf ? (
         <PdfPaneView page={page} paneId={pane.id} isSticky={pane.sticky} />
       ) : focusedBlock && focusedBlock.type === 'diagram' ? (
-        <div className="pane-body-focused">
+        <div className="pane-body-focused" data-block-id={focusedBlock.id} data-block-type={focusedBlock.type}>
           <DiagramEditor
+            key={focusedBlock.id + focusedBlock.activeTab.id}
             pageId={page.id}
             block={focusedBlock}
             paneId={pane.id}
@@ -457,8 +478,9 @@ export const PagePane: React.FC<PagePaneProps> = ({
           />
         </div>
       ) : focusedBlock && focusedBlock.type === 'sketch' ? (
-        <div className="pane-body-focused">
+        <div className="pane-body-focused" data-block-id={focusedBlock.id} data-block-type={focusedBlock.type}>
           <SketchEditor
+            openDrillLinkMap={openDrillLinkMap}
             pageId={page.id}
             block={focusedBlock}
             paneId={pane.id}
@@ -468,7 +490,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
           />
         </div>
       ) : (
-        <div className="pane-body scroller">
+        <div className="pane-body scroller" key={scroll.visit} ref={scroll.ref}>
           <div className="page-title-row">
             <PageTitle title={page.title} editable={editMode} onRename={(t) => renamePage(page.id, t)} />
           </div>

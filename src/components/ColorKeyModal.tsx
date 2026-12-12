@@ -1,3 +1,4 @@
+import { isCanvas, listCanvasTabs } from '../utils/sketchTabs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { TriangleAlert, X } from 'lucide-react';
 import { COLOR_SPECS, statusColorHint } from '../grammar/visualGrammar';
@@ -91,8 +92,11 @@ export const ColorKeyModal: React.FC<ColorKeyModalProps> = ({ open, onClose }) =
     const counts: Partial<Record<ColorName, number>> = {};
     for (const page of Object.values(state.pages)) {
       for (const b of page.blocks) {
-        if (b.type !== 'diagram' || !b.diagram.legend) continue;
-        for (const c of Object.keys(b.diagram.legend) as ColorName[]) counts[c] = (counts[c] ?? 0) + 1;
+        if (!isCanvas(b)) continue;
+        for (const t of listCanvasTabs(b)) {
+          if (!('diagram' in t) || !t.diagram.legend) continue;
+          for (const c of Object.keys(t.diagram.legend) as ColorName[]) counts[c] = (counts[c] ?? 0) + 1;
+        }
       }
     }
     return counts;

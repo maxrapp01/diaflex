@@ -1,3 +1,4 @@
+import { mapDiagrams } from '../utils/sketchTabs';
 import type { ColorKey, ColorName, DiagramData, EdgeKind, NodeShape, PageItem } from '../types/model';
 import { mapLeafBlocks } from '../utils/pageBlocks';
 
@@ -542,7 +543,7 @@ export function normalizePages(pages: Record<string, PageItem>): Record<string, 
     out[id] = {
       ...page,
       blocks: mapLeafBlocks(page.blocks, (b) =>
-        b.type === 'diagram' ? { ...b, diagram: normalizeDiagram(b.diagram) } : b
+        mapDiagrams(b, normalizeDiagram)
       ),
     };
   }

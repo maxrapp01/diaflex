@@ -4,9 +4,9 @@
  * a PDF text line) so the user can grab exact pieces instead of dragging rectangles.
  */
 
-import type { PageItem, SketchBlock, WorkspaceState } from '../types/model';
+import type { PageItem, WorkspaceState } from '../types/model';
 import { findBlockById } from '../utils/pageBlocks';
-import { getSketchTabData } from '../utils/sketchTabs';
+import { isCanvas, getSketchTabData } from '../utils/sketchTabs';
 import type { Rect } from './captureContext';
 
 export interface PickTarget {
@@ -62,7 +62,7 @@ function cleanText(t: string | null | undefined): string | undefined {
 
 /** Visible area that clips a piece: the popped-out dialog, else its pane */
 function clipFor(el: Element): DOMRect | undefined {
-  const host = el.closest('dialog.diagram-lightbox') ?? el.closest('[data-pane-id]');
+  const host = el.closest('dialog.diagram-lightbox') ?? el.closest('.pane-body') ?? el.closest('[data-pane-id]');
   return host?.getBoundingClientRect();
 }
 
@@ -93,7 +93,7 @@ function sketchPick(input: PickInput, img: HTMLImageElement, x: number, y: numbe
   const page = pageForEl(input, img) ?? (lightbox?.dataset.pageId ? input.state.pages[lightbox.dataset.pageId] : undefined);
   if (!blockId || !page) return null;
   const block = findBlockById(page.blocks, blockId);
-  if (!block || block.type !== 'sketch') return null;
+  if (!isCanvas(block)) return null;
   const originX = Number(img.dataset.originX);
   const originY = Number(img.dataset.originY);
   const sceneW = Number(img.dataset.sceneWidth);
@@ -102,7 +102,7 @@ function sketchPick(input: PickInput, img: HTMLImageElement, x: number, y: numbe
   const k = ir.width / sceneW;
   const sx = originX + (x - ir.left) / k;
   const sy = originY + (y - ir.top) / k;
-  const els = (getSketchTabData(block as SketchBlock, img.dataset.sketchTabId).elements ?? []) as unknown as SceneEl[];
+  const els = (getSketchTabData(block, img.dataset.sketchTabId).elements ?? []) as unknown as SceneEl[];
   const live = els.filter((e) => !e.isDeleted);
   const inside = (e: SceneEl, pad = 0) =>
     sx >= Math.min(e.x, e.x + e.width) - pad &&
@@ -191,6 +191,14 @@ export function pickAt(input: PickInput, x: number, y: number): PickTarget | nul
         rect: clipTo(toRect(edge.getBoundingClientRect()), clipFor(edge)),
         pickedId: edge.dataset.edgeId,
         label: 'edge',
+      };
+    }
+
+    const group = el.closest<SVGGElement>('[data-subgraph-id]');
+    if (group) {
+      return {
+        rect: clipTo(toRect(group.getBoundingClientRect()), clipFor(group)),
+        text: cleanText(group.textContent), pickedId: group.dataset.subgraphId, label: 'subgraph',
       };
     }
 

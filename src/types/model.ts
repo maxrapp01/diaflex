@@ -83,7 +83,13 @@ export interface DiagramSubgraph {
   direction?: FlowDirection;
 }
 
+export interface DiagramOverlay {
+  anchor: string;
+  elements: Record<string, unknown>[];
+}
+
 export interface DiagramData {
+  overlays?: DiagramOverlay[];
   direction: FlowDirection;
   nodes: DiagramNode[];
   edges: DiagramEdge[];
@@ -101,7 +107,12 @@ export interface MarkdownBlock {
   content: string;
 }
 
-export interface DiagramBlock {
+interface CanvasBase {
+  mainTabTitle?: string;
+  tabs?: CanvasTab[];
+}
+
+export interface DiagramBlock extends CanvasBase {
   id: string;
   type: 'diagram';
   title: string;
@@ -129,17 +140,16 @@ export interface SketchTab {
   sketch: SketchData;
 }
 
-export interface SketchBlock {
+export type CanvasTab = SketchTab | { id: string; title: string; diagram: DiagramData };
+export type CanvasBlock = DiagramBlock | SketchBlock;
+
+export interface SketchBlock extends CanvasBase {
   id: string;
   type: 'sketch';
   title: string;
   height?: number;
   /** The main (first) tab's drawing */
   sketch: SketchData;
-  /** Label of the main tab (defaults to "Main") */
-  mainTabTitle?: string;
-  /** Follow-up drawings shown as tabs after the main one */
-  tabs?: SketchTab[];
 }
 
 export type LeafBlock = MarkdownBlock | DiagramBlock | SketchBlock;
@@ -194,11 +204,13 @@ export interface PaneItem {
   /** Per-pane navigation history for Back / Forward */
   history?: string[];
   historyIndex?: number;
+  /** Distinguish two visits to the same page, including after a history branch. */
+  historyKeys?: string[];
 }
 
 /**
  * A drill-down whose parent and child are both on screen. The child pane is outlined in
- * `color` (the colour of the node, subgraph or link it was opened from).
+ * `color` (the same ink used on the matching source badge).
  */
 export interface DrillLink {
   color: string;

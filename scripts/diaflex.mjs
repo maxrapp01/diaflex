@@ -11,7 +11,7 @@
  *   pnpm diaflex pages
  *   pnpm diaflex page [pageIdOrTitle]
  *   pnpm diaflex markdown [pageIdOrTitle]
- *   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--theme light|dark]
+ *   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--theme light|dark] [--clean]
  *   pnpm diaflex cmd <action> [jsonArgs]
  *
  * Capture notes (what the user grabbed with Space in the app; works without the dev server):
@@ -140,6 +140,7 @@ function parseFlags(argv) {
 function sessionId() {
   return (
     process.env.CLAUDE_CODE_SESSION_ID ||
+    process.env.CODEX_THREAD_ID ||
     process.env.CODEX_SESSION_ID ||
     process.env.DIAFLEX_SESSION_ID ||
     `shell-${process.ppid}`
@@ -151,13 +152,18 @@ const HOW_TO_ANSWER = [
   'Open `image` (if present) to see exactly what the user framed and marked; `where` says which page/block/tab it is.',
   'A note with `parts` holds several picks (numbered 1..N, each with its own image, text and pickedId); the question may refer to them by number.',
   'Start from the picks and text; open `layers.fullScreen` only when the surroundings matter; run `layers.source` when you will edit or extend that block.',
+  'Depth is relative to the selection. For deeper, unpack the mechanism with evidence, worked steps and edge cases. For simpler, explain the same idea in plain words with a familiar example. Keep the requested format and placement.',
+  'write/beside = splitBlockIntoColumns with pageRef, blockId and content. Put a short explanation beside the visual. For follow-ups reuse the example and edit the existing explanation.',
+  'draw/overlay = read the diagram tab, then cmd setOverlay with pageRef, blockId, tab, anchor node ID and compact elements relative to its top left. Render and inspect. Keep the underlying diagram intact.',
+  'draw/nest or diagram/nest = create a linked child page. Pipe the answer Markdown including the requested canvas into pnpm diaflex nest <id> --title "<title>".',
+  'Keep the reader in place. Use page and block ids and render with --tab. Use setTab only when asked to switch.',
   'intent: auto = you pick form and place; draw/extend = patchSketch the same tab; draw/redraw = cleaner version in a new sketch tab;',
-  'diagram = answer with a Mermaid diagram (diagram/extend updates the same diagram; other variants add a new diagram block after the captured block);',
+  'diagram = answer with a Mermaid diagram (diagram/extend updates the same diagram, nest creates a child, other variants add a diagram tab);',
   'draw/reframe = same idea from another angle in a new tab; draw/new-tab = follow-up tab; write/below = markdown right after the block',
   '(addMarkdown with afterBlockId); write/concise = 2-5 sentence markdown below the block; write/new-page = child page of the note page.',
   'Batch mode each = answer every note as above; overview = ONE new top-level page that explains all notes together (sections per note,',
   'linking back with [[Page]]); concise = one short page or section with a few sentences per note so the user can pick what to expand.',
-  'When a note is answered run: pnpm diaflex done <id> --page "<page>" --block <blockId> --summary "<one line>".',
+  'When a note is answered run: pnpm diaflex done <id> --page-id <pageId> --page "<page>" --block <blockId> [--tab <tabId>] --summary "<one line>".',
 ].join(' ');
 
 function printBatches(batches, { listening }) {
@@ -171,7 +177,9 @@ function printBatches(batches, { listening }) {
     howTo: HOW_TO_ANSWER,
     ...(listening
       ? {
-          next: 'After answering, start listening again: run `pnpm diaflex wait` as a background command (Claude Code: run_in_background: true).',
+          next: process.env.CODEX_THREAD_ID
+            ? 'Keep the Codex subscription running across sends. Do not start a second listener.'
+            : 'After answering, run `pnpm diaflex wait` in the background again.',
         }
       : {}),
   };
@@ -189,6 +197,17 @@ async function readHookInput() {
 
 async function runNotesCommand(sub, rest) {
   const { positional, flags } = parseFlags(rest);
+
+  if (sub === 'listeners') {
+    const sid = sessionId();
+    const listeners = notes.listListeners(ROOT)
+      .filter(l => l.alive)
+      .map(({ sessionId, name, startedAt }) => ({
+        sessionId, name, current: sessionId === sid, startedAt: new Date(startedAt).toISOString(),
+      }));
+    console.log(JSON.stringify({ ok: true, listeners }, null, 2));
+    return;
+  }
 
   if (sub === 'notes') {
     const all = notes.listNotes(ROOT);
@@ -228,9 +247,9 @@ async function runNotesCommand(sub, rest) {
       const tabFor = new Map([[n.anchor.blockId, n.anchor.sketchTabId]]);
       for (const p of n.capture?.parts ?? []) if (p.anchor?.blockId && p.anchor.sketchTabId) tabFor.set(p.anchor.blockId, p.anchor.sketchTabId);
       const blocks = found.map((b) => {
-        // Multi-tab sketch: only the tab the note was captured on
+        // Mixed canvas: only the tab the note was captured on
         const tab = tabFor.get(b.id);
-        if (b.type === 'sketch' && Array.isArray(b.tabs) && tab) {
+        if (Array.isArray(b.tabs) && tab) {
           const t = b.tabs.find((x) => x.id === tab);
           if (t) return { ...b, tabs: [t] };
         }
@@ -243,7 +262,7 @@ async function runNotesCommand(sub, rest) {
             page: { id: page.id, title: page.title, kind: page.kind },
             ...(page.kind === 'pdf' ? { pdf: page.pdf } : {}),
             blocks,
-            ...(wanted.length === 0 && page.kind !== 'pdf' ? { note: 'Note is not tied to a block; showing none. Use `pnpm diaflex get` for the whole page.' } : {}),
+            ...(wanted.length === 0 && page.kind !== 'pdf' ? { note: 'Note is not tied to a block; showing none. Use `pnpm diaflex page` for the whole page.' } : {}),
           },
           null,
           2
@@ -257,7 +276,7 @@ async function runNotesCommand(sub, rest) {
 
   if (sub === 'inbox') {
     if (flags.peek) {
-      const pending = notes.pendingBatches(ROOT);
+      const pending = notes.pendingBatches(ROOT, sessionId());
       printBatches(pending, { listening: false });
       return;
     }
@@ -270,10 +289,18 @@ async function runNotesCommand(sub, rest) {
     return;
   }
 
+  if (sub === 'subscribe') {
+    const { subscribe } = await import('./subscribe.mjs');
+    const stop = subscribe(ROOT, process.env.CODEX_THREAD_ID, undefined, flags.name);
+    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.once(signal, stop);
+    console.log('Subscribed to Diaflex Send events for this Codex thread.');
+    return;
+  }
+
   if (sub === 'wait') {
     const sid = sessionId();
     const timeoutSec = flags.timeout ? Number(flags.timeout) : 0;
-    notes.registerListener(ROOT, sid, process.pid);
+    notes.registerListener(ROOT, sid, process.pid, flags.name);
     const stopListening = () => {
       notes.removeListener(ROOT, sid);
       process.exit(0);
@@ -340,8 +367,8 @@ async function runNotesCommand(sub, rest) {
   if (sub === 'done' || sub === 'requeue' || sub === 'send') {
     if (positional.length === 0) throw new Error(`Usage: pnpm diaflex ${sub} <noteId...>`);
     if (sub === 'send') {
-      const req = notes.sendNotes(ROOT, positional, typeof flags.mode === 'string' ? flags.mode : 'each');
-      console.log(JSON.stringify({ ok: true, batchId: req.batchId, noteIds: req.noteIds }, null, 2));
+      const req = notes.sendNotes(ROOT, positional, flags.mode, flags.to);
+      console.log(JSON.stringify({ ok: true, ...req }, null, 2));
       return;
     }
     const updated = [];
@@ -368,7 +395,7 @@ async function runNotesCommand(sub, rest) {
     const kind = positional[0];
     const input = await readHookInput();
     const sid = input.session_id || sessionId();
-    const pending = notes.pendingBatches(ROOT);
+    const pending = notes.pendingBatches(ROOT, sid);
     const pendingCount = pending.reduce((sum, b) => sum + b.notes.length, 0);
 
     if (kind === 'prompt') {
@@ -399,7 +426,7 @@ async function runNotesCommand(sub, rest) {
   throw new Error(`Unknown notes command: ${sub}`);
 }
 
-const NOTES_COMMANDS = new Set(['notes', 'note', 'inbox', 'wait', 'unlisten', 'done', 'requeue', 'send', 'hook']);
+const NOTES_COMMANDS = new Set(['notes', 'note', 'inbox', 'listeners', 'subscribe', 'wait', 'unlisten', 'done', 'requeue', 'send', 'hook']);
 
 async function main() {
   const [, , rawSub, ...rest] = process.argv;
@@ -410,24 +437,39 @@ async function main() {
 
 Commands:
   pnpm diaflex health
-  pnpm diaflex context
+  pnpm diaflex context [--brief]       visible tab source and sibling tab index, or just the index
+  pnpm diaflex tabs [--page <ref> --block <id>]
+  pnpm diaflex tab [title|id] [--page <ref> --block <id>]   read one tab without switching
   pnpm diaflex pages
   pnpm diaflex page [pageIdOrTitle]
   pnpm diaflex markdown [pageIdOrTitle]
-  pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--theme light|dark]
+  pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--theme light|dark] [--clean]
   pnpm diaflex screenshot [outPath] [--pane active|<paneId|pageTitle>] [--no-sidebar]
   pnpm diaflex cmd <action> [jsonArgs]   (or pipe JSON args on stdin)
 
+Both diagrams and sketches accept mixed tabs. Get blockId from context --brief.
+  pnpm diaflex cmd addTab '{"blockId":"blk-...","type":"sketch","title":"Detail","elements":[]}'
+  pnpm diaflex cmd addTab '{"blockId":"blk-...","type":"diagram","title":"Flow","mermaid":"flowchart LR\\n A --> B"}'
+  pnpm diaflex cmd setOverlay '{"pageRef":"pg-...","blockId":"blk-...","tab":"main","anchor":"A","elements":[]}'
+  pnpm diaflex cmd setTab '{"blockId":"blk-...","tab":"main"}'
+  renameTab and deleteTab also take blockId and tab. Pass title to renameTab.
+  Use upsertDiagram, upsertSketch or patchSketch with blockId and tab to edit.
+  addTab rejects duplicate titles. Pass pageRef for another page.
+  Writes preserve the visible tab. createPage stays in the background unless reveal or newPane is true.
+
 Capture notes (Space in the app grabs text or a screen region; works without the dev server):
   pnpm diaflex inbox [--peek]            claim and print notes the user sent to AI
-  pnpm diaflex wait [--timeout <sec>]    listen: block until the user sends a note (run in background)
+  pnpm diaflex listeners                 show active chats and identify this session
+  pnpm diaflex subscribe [--name <chat>] notify this Codex thread when a note is sent
+  pnpm diaflex wait [--name <chat>] [--timeout <sec>] wait for notes for this session
   pnpm diaflex unlisten                  stop listening in this session
   pnpm diaflex notes [--all|--status <s>] list the queue (queued, sent, working, done)
   pnpm diaflex note <id>                 one note in full
   pnpm diaflex note <id> --source        full source of the block(s) the note touches
+  pnpm diaflex nest <id> --title <title>  read Markdown from stdin, create a child and link it from this capture
   pnpm diaflex done <id...> [--page <title>] [--page-id <id>] [--block <id>] [--tab <t>] [--summary <text>]
   pnpm diaflex requeue <id...>           put notes back in the queue for later
-  pnpm diaflex send <id...> [--mode each|overview|concise]`);
+  pnpm diaflex send <id...> [--mode each|overview|concise] [--to <sessionId>]`);
     return;
   }
 
@@ -440,7 +482,12 @@ Capture notes (Space in the app grabs text or a screen region; works without the
   if (sub === 'health') {
     out = await dispatch('health');
   } else if (sub === 'context') {
-    out = await dispatch('getContext');
+    out = await dispatch('getContext', { brief: rest.includes('--brief') });
+  } else if (sub === 'tabs' || sub === 'tab') {
+    const { positional, flags } = parseFlags(rest);
+    out = await dispatch(sub === 'tabs' ? 'listTabs' : 'getTab', {
+      pageRef: flags.page, blockId: flags.block, tab: flags.tab || positional.join(' ') || undefined,
+    });
   } else if (sub === 'pages') {
     out = await dispatch('listPages');
   } else if (sub === 'page') {
@@ -459,6 +506,7 @@ Capture notes (Space in the app grabs text or a screen region; works without the
       ...(flags.page ? { pageRef: flags.page } : {}),
       ...(flags.block ? { blockId: flags.block } : {}),
       ...(flags.tab ? { tab: String(flags.tab) } : {}),
+      ...(flags.clean ? { clean: true } : {}),
       ...(Number.isFinite(pdfPageNum) ? { pdfPage: pdfPageNum } : {}),
       ...(flags.theme === 'light' || flags.theme === 'dark' ? { theme: flags.theme } : {}),
     };
@@ -516,6 +564,21 @@ Capture notes (Space in the app grabs text or a screen region; works without the
       );
       return;
     }
+  } else if (sub === 'nest') {
+    const { positional, flags } = parseFlags(rest);
+    const note = notes.readNote(ROOT, positional[0] ?? '');
+    if (!note?.anchor?.pageId || !note.anchor.blockId) throw new Error('Choose a note anchored to a page block.');
+    const text = note.capture.kind === 'text' ? note.capture.text : undefined;
+    const title = String(flags.title || text || '').trim();
+    const markdown = (await readStdin()).trim();
+    if (!title || !markdown) throw new Error('Pipe Markdown into pnpm diaflex nest <id> --title "<title>".');
+    out = await dispatch('createPage', {
+      parent: note.anchor.pageId, title, markdown,
+      linkFrom: {
+        blockId: note.anchor.blockId, text, offset: note.anchor.textOffset,
+        tabId: note.anchor.sketchTabId, pickedId: note.capture.pickedId,
+      },
+    });
   } else if (sub === 'cmd') {
     const action = rest[0];
     if (!action) {
