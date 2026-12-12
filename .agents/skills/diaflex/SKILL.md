@@ -57,6 +57,10 @@ If `connectedTabs` is `0` or `pnpm dev` is not running, fall back to Section 4 (
 
 For “map this” or **Diagram → Mappings** (`diagram/map`, also older `write/map` captures), map the selected term even when the prompt is blank. Use normal pages, Markdown and editable Mermaid diagrams. Keep Notes separate.
 
+Reassess the structure on each mapping request. While Storage is the only subject, its diagram can be the overview. Once other subjects such as Networking and Databases need their own branches, make the first diagram a small overview of the subjects actually present. Give Storage a child page with its existing diagram and link it from the overview. Verify the child, its content and all drill links before retiring any redundant copy. Preserve existing IDs and direct links wherever possible. If moving a diagram would break a saved link, keep the original accessible until the link can be preserved.
+
+Give each topic one home. For example, FoundationDB can live under Databases while the 3FS diagram links to that same page with an edge labeled “stores metadata in”. Check both paths after reorganizing.
+
 1. Run `pnpm diaflex mappings` to see the tree and diagram IDs, then `pnpm diaflex page <id>` to check the relevant diagrams for the term and synonyms. Use the pinned top-level Mappings page. If missing, check Archive and Trash before creating a new top-level Mappings page.
 2. Start with the general category, then its subtypes, then specific examples. For instance, Storage → File storage → Parallel file system → 3FS. Keep the lesson context (such as training data) in the linked example. Update the closest diagram with `cmd upsertDiagram` using its current block ID, preserving existing node IDs, positions, overlays, drill links and personal edits. Use short edge labels. Keep the overview small.
 3. For a deeper explanation, use `cmd createPage` with the mapping page as parent, add a diagram there, then link it from the exact parent node using `%% @drill NodeId pg-...`. Reuse existing pages across branches. Move or group related pages as the tree grows. Verify parent and drill target by ID.
