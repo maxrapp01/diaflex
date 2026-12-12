@@ -1,30 +1,21 @@
 import { useDiagramDrawing } from './useDiagramDrawing';
-import { CanvasTabs, useTabKeys } from './CanvasTabs';
+import { CanvasToolbar } from './CanvasToolbar';
+import { useTabKeys } from './CanvasTabs';
 import type { CanvasView } from '../utils/sketchTabs';
 import { createPortal } from 'react-dom';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BoxSelect,
-  Check,
   Code2,
-  Columns2,
-  Expand,
   Grid,
   Group,
   LayoutGrid,
   Layers,
   Map as MapIcon,
-  Maximize2,
-  Minimize2,
   Palette,
-  Pencil,
   Plus,
   Redo2,
-  Scan,
   Undo2,
-  X,
-  ZoomIn,
-  ZoomOut,
 } from 'lucide-react';
 import { reportDiagramSelection } from '../bridge/liveContext';
 import { SHAPE_MAP, effectiveLegend, stripInheritedLegend } from '../grammar/visualGrammar';
@@ -68,7 +59,6 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
   const {
     state,
     editMode,
-    toggleEditMode,
     autoZoom,
     armedCanvasId,
     setArmedCanvasId,
@@ -407,192 +397,35 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
       style={{ outline: 'none' }}
     >
       {placeToolbar(
-        <div className="diagram-toolbar">
-          <div className="diagram-toolbar-group has-sketch-tabs">
-            <CanvasTabs block={block} pageId={pageId} />
-
-            {editMode && (
-              <>
-                <div className="toolbar-sep" />
-                <button type="button" className="icon-btn" title="Add Node (or double-click canvas)" onClick={addNode}>
-                  <Plus size={14} /> <span style={{ fontSize: 11.5 }}>Node</span>
-                </button>
-                <button type="button" className="icon-btn" title="Add Subgraph (wraps selection)" onClick={addSubgraph}>
-                  <Group size={14} /> <span style={{ fontSize: 11.5 }}>Subgraph</span>
-                </button>
-                <div className="toolbar-sep" />
-                <button
-                  type="button"
-                  className="icon-btn"
-                  title={`Flow direction: ${block.diagram.direction} (click to cycle)`}
-                  onClick={cycleDirection}
-                >
-                  <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, fontWeight: 600 }}>
-                    {block.diagram.direction}
-                  </span>
-                </button>
-                <button type="button" className="icon-btn" title="Auto-layout graph" onClick={runAutoLayout}>
-                  <LayoutGrid size={14} />
-                </button>
-                <button
-                  type="button"
-                  className={`icon-btn${snapToGrid ? ' active' : ''}`}
-                  title="Snap to grid (G)"
-                  onClick={() => setSnapToGrid((s) => !s)}
-                >
-                  <Grid size={14} />
-                </button>
-                <button
-                  type="button"
-                  className={`icon-btn${marqueeMode ? ' active' : ''}`}
-                  title={marqueeMode ? 'Box-select mode (click to return to drag-pan)' : 'Box-select tool (or Shift+Drag)'}
-                  onClick={() => setMarqueeMode((m) => !m)}
-                >
-                  <BoxSelect size={14} />
-                </button>
-              </>
-            )}
-          </div>
-
-          <div className="diagram-toolbar-group">
-            {!!block.diagram.overlays?.length && (
-              <button type="button" className={'icon-btn' + (drawing.shown ? ' active' : '')}
-                aria-label="Drawing overlay" aria-pressed={drawing.shown}
-                title={drawing.failed ? 'Unable to display drawing. Check @overlay in source.'
-                  : drawing.shown ? 'Hide drawing' : 'Show drawing'}
-                onClick={drawing.toggle}>
-                <Layers size={15} />{drawing.failed && '!'}
-              </button>
-            )}
-            {editMode && (
-              <>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  disabled={!canUndo()}
-                  title="Undo (Cmd+Z)"
-                  onClick={undo}
-                >
-                  <Undo2 size={14} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-btn"
-                  disabled={!canRedo()}
-                  title="Redo (Cmd+Shift+Z)"
-                  onClick={redo}
-                >
-                  <Redo2 size={14} />
-                </button>
-                <div className="toolbar-sep" />
-              </>
-            )}
-            <button
-              type="button"
-              className="icon-btn"
-              title="Zoom out"
-              onClick={() => setZoomControl((z) => ({ dir: 'out', seq: z.seq + 1 }))}
-            >
-              <ZoomOut size={14} />
+        <CanvasToolbar {...{ block, pageId, paneId, focused, onToggleFocus, onOpenInNewPane, onCloseLightbox }}
+          fit={() => setFitTrigger(n => n + 1)}
+          zoom={dir => setZoomControl(z => ({ dir, seq: z.seq + 1 }))}
+          layers={!!block.diagram.overlays?.length && (
+            <button type="button" className={'icon-btn' + (drawing.shown ? ' active' : '')}
+              aria-label="Drawing overlay" aria-pressed={drawing.shown}
+              title={drawing.failed ? 'Unable to display drawing. Check @overlay in source.'
+                : drawing.shown ? 'Hide drawing' : 'Show drawing'} onClick={drawing.toggle}>
+              <Layers size={15} />{drawing.failed && '!'}
             </button>
-            <button
-              type="button"
-              className="icon-btn"
-              title="Zoom in"
-              onClick={() => setZoomControl((z) => ({ dir: 'in', seq: z.seq + 1 }))}
-            >
-              <ZoomIn size={14} />
-            </button>
-            <button
-              type="button"
-              className="icon-btn"
-              title="Fit view (0)"
-              onClick={() => setFitTrigger((n) => n + 1)}
-            >
-              <Scan size={14} />
-            </button>
-            <button
-              type="button"
-              className={`icon-btn${showMinimap ? ' active' : ''}`}
-              title="Toggle minimap"
-              onClick={() => setShowMinimap((m) => !m)}
-            >
-              <MapIcon size={14} />
-            </button>
-            <button
-              type="button"
-              className={`icon-btn${showLegend ? ' active' : ''}`}
-              title={
-                editMode
-                  ? 'Color key: what each color means here (inherits the workspace key; type to override)'
-                  : 'Show / hide the color key'
-              }
-              onClick={() => setShowLegend((v) => !v)}
-            >
-              <Palette size={14} />
-            </button>
-            <button
-              type="button"
-              className={`icon-btn${showCode ? ' active' : ''}`}
-              title="Toggle live Mermaid code"
-              onClick={() => setShowCode((c) => !c)}
-            >
-              <Code2 size={14} />
-            </button>
-            {!inLightbox && (
-              <button
-                type="button"
-                className="icon-btn"
-                title="Popout full-screen editor (E)"
-                aria-label="Popout full-screen editor"
-                onClick={() => openLightbox({ pageId, blockId: block.id, paneId })}
-              >
-                <Expand size={14} />
-              </button>
-            )}
-            {onOpenInNewPane && !inLightbox && (
-              <button
-                type="button"
-                className="icon-btn"
-                title="Open diagram in new pane"
-                onClick={onOpenInNewPane}
-              >
-                <Columns2 size={14} />
-              </button>
-            )}
-            {!inLightbox && (
-              <button
-                type="button"
-                className="icon-btn"
-                title={focused ? 'Exit focus mode' : 'Focus diagram in pane'}
-                onClick={onToggleFocus}
-              >
-                {focused ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
-              </button>
-            )}
-            <div className="toolbar-sep" />
-            <button
-              type="button"
-              className={`icon-btn${editMode ? ' active' : ''}`}
-              title={editMode ? 'Exit Edit mode (Cmd+E)' : 'Enable Edit mode (Cmd+E)'}
-              onClick={toggleEditMode}
-            >
-              {editMode ? <Check size={13} /> : <Pencil size={13} />}
-              <span style={{ fontSize: 11.5 }}>{editMode ? 'Done' : 'Edit'}</span>
-            </button>
-            {onCloseLightbox && (
-              <button
-                type="button"
-                className="icon-btn"
-                title="Close (Esc or click outside)"
-                aria-label="Close overlay"
-                onClick={onCloseLightbox}
-              >
-                <X size={15} />
-              </button>
-            )}
-          </div>
-        </div>
+          )}
+          add={editMode ? [
+            { label: 'Node', icon: Plus, run: addNode },
+            { label: 'Subgraph', icon: Group, run: addSubgraph },
+          ] : []}
+          layout={editMode ? [
+            { label: 'Direction · ' + block.diagram.direction, icon: Redo2, run: cycleDirection },
+            { label: 'Auto-layout', icon: LayoutGrid, run: runAutoLayout },
+            { label: 'Snap to grid (G)', icon: Grid, run: () => setSnapToGrid(s => !s), active: snapToGrid },
+            { label: 'Box select', icon: BoxSelect, run: () => setMarqueeMode(m => !m), active: marqueeMode },
+            { label: 'Undo', icon: Undo2, run: undo, disabled: !canUndo() },
+            { label: 'Redo', icon: Redo2, run: redo, disabled: !canRedo() },
+          ] : []}
+          view={[
+            { label: 'Minimap', icon: MapIcon, run: () => setShowMinimap(v => !v), active: showMinimap },
+            { label: 'Color key', icon: Palette, run: () => setShowLegend(v => !v), active: showLegend },
+            { label: 'Mermaid source', icon: Code2, run: () => setShowCode(v => !v), active: showCode },
+          ]}
+        />
       )}
 
       <div
@@ -616,7 +449,6 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
           colorKey={state.colorKey}
           focused={focused}
           wheelZoomEnabled={wheelZoomEnabled}
-          wheelArmed={wheelArmed}
           onArmWheelZoom={() => {
             if (!focused && !autoZoom) setArmedCanvasId(block.id);
           }}

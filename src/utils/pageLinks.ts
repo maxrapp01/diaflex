@@ -63,3 +63,26 @@ export function rewriteWikiLinks(markdown: string, oldTitle: string, newTitle: s
     norm(ref) === key ? `[[${newTitle}${label ? `|${label}` : ''}]]` : whole
   );
 }
+
+export function linkChoices(pages: Record<string, PageItem>, from: string, recent: string[], query: string) {
+  const parent = pages[from]?.parentId;
+  const terms = norm(query).split(/\s+/).filter(Boolean);
+  const items = Object.values(pages).filter(p => p.id !== from).map(page => {
+    const path = [];
+    const seen = new Set<string>();
+    for (let id = page.parentId; id && pages[id] && !seen.has(id); id = pages[id].parentId) {
+      seen.add(id);
+      path.unshift(pages[id].title);
+    }
+    const priority = page.id === parent ? 0 : page.parentId === from ? 1 : page.parentId === parent ? 2 : 3;
+    return { page, path: path.join(' / ') || 'Top level', priority };
+  });
+  const ordered = items.sort((a, b) => a.priority - b.priority || a.page.order - b.page.order);
+  if (terms.length) return ordered.filter(({ page, path }) => {
+    const full = norm(path + ' / ' + page.title);
+    return terms.every(t => full.includes(t));
+  });
+  const nearby = ordered.filter(i => i.priority < 3).slice(0, 5);
+  const visits = recent.flatMap(id => items.filter(i => i.page.id === id && !nearby.includes(i)));
+  return [...nearby, ...visits, ...ordered.filter(i => !nearby.includes(i) && !visits.includes(i))].slice(0, 10);
+}

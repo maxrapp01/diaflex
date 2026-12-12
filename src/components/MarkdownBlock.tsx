@@ -1,6 +1,7 @@
+import { LinkPicker } from './LinkPicker';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, Columns3, Link2, Rows3, Trash2 } from 'lucide-react';
+import { Check, Columns3, Rows3, Trash2 } from 'lucide-react';
 import { useWorkspace } from '../store/workspaceStore';
 import type { DrillLink } from '../types/model';
 import { markdownToHtml } from '../utils/markdownRender';
@@ -194,8 +195,9 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
         ? '<p class="md-block-placeholder">Click to write…</p>'
         : markdownToHtml(content, {
             resolvePage: (ref) => resolvePageRef(pages, ref, pageId),
+            isShelved: ref => state.shelf?.some(b => resolvePageRef(b.pages, ref, pageId)) ?? false,
           }),
-    [content, isEmpty, pages, pageId]
+    [content, isEmpty, pages, pageId, state.shelf]
   );
   const tables = useMemo(() => findTables(content), [content]);
 
@@ -410,23 +412,15 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
     setEditing(true);
   };
 
-  const insertPageLink = (pageTitle: string) => {
+  const insertPageLink = (id: string) => {
     const ta = textareaRef.current;
     const start = ta?.selectionStart ?? content.length;
     const end = ta?.selectionEnd ?? content.length;
     const selected = content.slice(start, end);
-    const link = selected && selected !== pageTitle ? `[[${pageTitle}|${selected}]]` : `[[${pageTitle}]]`;
+    const link = selected && !/[\[\]\n]/.test(selected) ? `[[${id}|${selected}]]` : `[[${id}]]`;
     caretRef.current = start + link.length;
     onChange(content.slice(0, start) + link + content.slice(end));
   };
-
-  const linkablePages = useMemo(
-    () =>
-      Object.values(pages)
-        .filter((p) => p.id !== pageId)
-        .sort((a, b) => a.title.localeCompare(b.title)),
-    [pages, pageId]
-  );
 
   if (editing) {
     return (
@@ -442,23 +436,7 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
         <div className="md-editor-bar">
           <span>Markdown · Esc or click away when done</span>
           <div className="md-editor-actions">
-            <label className="md-link-picker" title="Insert a link to a page: [[Page Title]]">
-              <Link2 size={12} />
-              <select
-                value=""
-                aria-label="Insert a link to a page"
-                onChange={(e) => {
-                  if (e.target.value) insertPageLink(e.target.value);
-                }}
-              >
-                <option value="">Link a page…</option>
-                {linkablePages.map((p) => (
-                  <option key={p.id} value={p.title}>
-                    {p.title}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <LinkPicker pageId={pageId} insert={insertPageLink} />
             <button type="button" className="btn btn-sm btn-ghost" onClick={closeEditor}>
               <Check size={13} /> Done
             </button>

@@ -420,10 +420,7 @@ export function splitMarkdownIntoBlocks(body: string): PageBlock[] {
     if (before.trim()) out.push(...splitLeafMarkdownBlocks(before));
 
     const rawParts = match[2].split(/<!--\s*col\s*-->/);
-    const cols: LeafBlock[][] = rawParts.slice(0, 3).map((part) => {
-      const parsed = splitLeafMarkdownBlocks(part);
-      return parsed.length > 0 ? parsed : [{ id: blockId(), type: 'markdown', content: '' }];
-    });
+    const cols: LeafBlock[][] = rawParts.slice(0, 3).map(part => splitLeafMarkdownBlocks(part));
 
     if (cols.length >= 2) {
       const parsedRatios = match[1]

@@ -71,7 +71,7 @@ export interface DiaflexLiveApi {
     pageRef: string,
     blockId: string,
     content?: string
-  ) => { pageId: string; columnsBlockId: string; blockId: string };
+  ) => { pageId: string; columnsBlockId: string; blockId?: string };
   unwrapColumns: (
     pageRef: string,
     columnsBlockId: string

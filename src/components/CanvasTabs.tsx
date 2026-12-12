@@ -4,7 +4,7 @@ import { useWorkspace } from '../store/workspaceStore';
 import { MAIN_SKETCH_TAB_ID, type CanvasView } from '../utils/sketchTabs';
 
 export function CanvasTabs({ block, pageId }: { block: CanvasView; pageId: string }) {
-  const { editMode, updateDiagramBlockMeta, addSketchTab, setActiveSketchTab, renameSketchTab, deleteSketchTab } = useWorkspace();
+  const { editMode, updateDiagramBlockMeta, setActiveSketchTab, renameSketchTab, deleteSketchTab } = useWorkspace();
   const [renaming, setRenaming] = useState<string>();
   const [draft, setDraft] = useState('');
   const strip = useRef<HTMLDivElement>(null);
@@ -67,11 +67,16 @@ export function CanvasTabs({ block, pageId }: { block: CanvasView; pageId: strin
         })}
       </div>
     )}
-    {(['sketch', 'diagram'] as const).map((type) => {
+  </>;
+}
+
+export function AddTabButtons({pageId, blockId}: {pageId: string; blockId: string}) {
+  const { addSketchTab } = useWorkspace();
+  return <>{(['sketch', 'diagram'] as const).map((type) => {
       const Icon = type === 'diagram' ? Workflow : PenTool;
       return <button key={type} type="button" className="sketch-tab-add"
         title={type === 'diagram' ? 'Add a Mermaid diagram tab' : 'Add an Excalidraw drawing tab'}
-        aria-label={`Add a ${type} tab`} onClick={() => addSketchTab(pageId, block.id, { type })}>
+        aria-label={`Add a ${type} tab`} onClick={() => addSketchTab(pageId, blockId, { type })}>
         <Plus size={11} /><Icon size={14} />
       </button>;
     })}

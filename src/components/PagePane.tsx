@@ -1,3 +1,4 @@
+import { Popover } from './Popover';
 import { usePaneScroll } from './usePaneScroll';
 import { canvasView } from '../utils/sketchTabs';
 import React, { useEffect, useMemo, useState } from 'react';
@@ -15,6 +16,7 @@ import {
   FileText,
   Folder,
   Network,
+  MoreVertical,
   PenTool,
   Pin,
   PinOff,
@@ -412,6 +414,16 @@ export const PagePane: React.FC<PagePaneProps> = ({
         {focusedBlock && <div className="pane-header-block" ref={setToolbarHost} />}
 
         <div className="pane-header-actions">
+          {focusedBlock ? (
+            <Popover label="Pane actions" button={<MoreVertical size={15} />}>
+              <button onClick={() => setTargetPane(isTarget ? null : pane.id)}><Crosshair size={14} />{isTarget ? 'Unset target' : 'Set target pane'}</button>
+              <button onClick={() => togglePaneSticky(pane.id)}><Pin size={14} />{pane.sticky ? 'Unpin pane' : 'Pin pane'}</button>
+              <button onClick={() => openPage(page.id, { newPane: true, focusedBlockId: pane.focusedBlockId, sourcePaneId: pane.id })}>
+                <Columns2 size={14} />Split pane
+              </button>
+              <button onClick={() => onExportPage(page.id)}><Download size={14} />Export page</button>
+            </Popover>
+          ) : <>
           {targetButton}
           <button
             type="button"
@@ -448,6 +460,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
               <Download size={14} />
             </button>
           )}
+          </>}
           {canClose && (
             <button
               type="button"

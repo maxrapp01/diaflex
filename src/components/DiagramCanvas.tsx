@@ -55,7 +55,6 @@ interface DiagramCanvasProps {
   colorKey?: ColorKey;
   focused: boolean;
   wheelZoomEnabled?: boolean;
-  wheelArmed?: boolean;
   onArmWheelZoom?: () => void;
   fitTrigger: number;
   zoomControl?: { dir: 'in' | 'out'; seq: number };
@@ -234,7 +233,6 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
   colorKey,
   focused,
   wheelZoomEnabled = true,
-  wheelArmed = false,
   onArmWheelZoom,
   fitTrigger,
   zoomControl,
@@ -1753,12 +1751,6 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
         <span>
           {diagram.nodes.length}n {diagram.edges.length}e
         </span>
-        {wheelArmed && (
-          <>
-            <span style={{ opacity: 0.4 }}>·</span>
-            <span className="canvas-hud-armed">Scroll zooms</span>
-          </>
-        )}
       </div>
 
       {/* Minimap */}

@@ -1,6 +1,8 @@
+import { PageShelf } from './PageShelf';
 import { PAGE_DRAG_TYPE } from '../utils/paneDrop';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
   ChevronDown,
   ChevronRight,
   Columns2,
@@ -51,6 +53,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     createPage,
     renamePage,
     deletePage,
+    archivePage,
     duplicatePage,
     movePage,
     openPage,
@@ -167,7 +170,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const openContextFor = (pageId: string, x: number, y: number) => {
     const clampedX = Math.min(x, window.innerWidth - 204);
-    const clampedY = Math.min(y, window.innerHeight - 250);
+    const clampedY = Math.min(y, window.innerHeight - 320);
     setCtxMenu({ pageId, x: clampedX, y: clampedY });
   };
 
@@ -451,6 +454,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
+      <PageShelf />
       <div className="sidebar-footer">
         <button
           type="button"
@@ -595,6 +599,12 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <Download size={14} /> Export .md
           </button>
           <div className="ctx-menu-sep" />
+          <button className="ctx-menu-item" onClick={() => {
+            archivePage(ctxMenu.pageId);
+            setCtxMenu(null);
+          }}>
+            <Archive size={14} /> Archive
+          </button>
           <button
             type="button"
             className="ctx-menu-item danger"
@@ -603,7 +613,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               setCtxMenu(null);
             }}
           >
-            <Trash2 size={14} /> Delete page
+            <Trash2 size={14} /> Move to Trash
           </button>
         </div>
       )}
