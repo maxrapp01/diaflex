@@ -30,3 +30,8 @@
 ## Start columns empty
 
 - [ ] Start a new two-column layout with two empty columns. Let the reader choose Text (Markdown), Sketch or Diagram independently in each. When splitting an existing block, keep it on the left and leave the right side empty. Skip the placeholder text blocks and automatic text focus.
+
+## Simplify the diagram toolbar
+
+- [ ] Review the combined page and diagram controls for duplicate actions. Even at full width, keep only frequent actions visible. Try keeping Fit, Layers (when available) and Edit or Done one click away. Group secondary tools under expandable menus such as Add (Node, Subgraph, new tab), Layout and View.
+- [ ] Adapt to the pane width. Move lower-priority groups into More before labels collide or controls get clipped. Check wide and narrow panes in View and Edit, especially the overlapping Node and Subgraph buttons in a focused diagram. Keep the toolbar on one row and every action reachable.
