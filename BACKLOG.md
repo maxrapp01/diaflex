@@ -22,3 +22,11 @@
 ## Fix overlapping controls in columns
 
 - [ ] In Edit mode, hover over the add drawing or add diagram tab buttons on a canvas inside a column. The block's move and delete controls appear over them and intercept clicks. Keep both sets of controls accessible without overlap, even in narrow columns. Verify that clicking either plus adds the intended tab without moving or deleting the block.
+
+## Find offscreen connections in split panes
+
+- [ ] When a linked node is out of view, hovering over the child pane currently makes its border thicker and animates it without showing where the link leads. Try a small directional cue at the edge of the source pane, such as “↑ Data sources” in Factory Map. Keep both panes still on hover. Let a click reveal the node and offer a way back to the previous scroll position.
+
+## Start columns empty
+
+- [ ] Start a new two-column layout with two empty columns. Let the reader choose Text (Markdown), Sketch or Diagram independently in each. When splitting an existing block, keep it on the left and leave the right side empty. Skip the placeholder text blocks and automatic text focus.
