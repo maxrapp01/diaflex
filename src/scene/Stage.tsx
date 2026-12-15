@@ -56,8 +56,17 @@ function World(props: StageProps) {
       }),
     [data, frame, dark, props.pages, home]
   );
+  // Overlapping labels are moved apart once, as seen from the home view. Orbiting only resizes them.
+  useLayoutEffect(() => {
+    if (!(camera instanceof T.PerspectiveCamera)) return;
+    const view = camera.clone();
+    view.position.set(...home.position);
+    view.lookAt(...home.target);
+    placeLabels(items.map((item) => item.group), view, size.height);
+    invalidate();
+  }, [items, home, camera, invalidate, size.width, size.height]);
   useFrame(({ scene }) => {
-    if (camera instanceof T.PerspectiveCamera) placeLabels(scene, camera, size.height);
+    if (camera instanceof T.PerspectiveCamera) placeLabels(scene, camera);
   });
   const surroundings = useMemo(() => environment(data.grid ?? true, dark), [data.grid, dark]);
   useEffect(() => () => items.forEach((item) => dispose(item.group)), [items]);

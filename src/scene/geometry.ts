@@ -307,21 +307,21 @@ export function dispose(root: T.Object3D) {
   });
 }
 
-/** Size each label for the camera, then lift one that would cover a nearer one. A label keeps its
- * reading size from the home view inwards, so zooming in never inflates it, and shrinks with its
- * object further out. Labels are flat and face the camera, so this is worked out on screen and
- * repeated as the camera moves. */
-export function placeLabels(root: T.Object3D, camera: T.PerspectiveCamera, height: number) {
+/** Size each label for the camera: it keeps its reading size from the home view inwards, so zooming
+ * in never inflates it, and shrinks with its object further out.
+ * With a height, also lift a label that would cover a nearer one on a screen that tall. That is done
+ * once for the home view and kept while the camera orbits, so labels never hop about mid-drag. */
+export function placeLabels(root: T.Object3D | T.Object3D[], camera: T.PerspectiveCamera, height?: number) {
   const labels: T.Sprite[] = [];
-  root.traverse((item) => {
-    if (item instanceof T.Sprite && item.userData.home) labels.push(item);
-  });
+  for (const part of [root].flat())
+    part.traverse((item) => {
+      if (item instanceof T.Sprite && item.userData.home) labels.push(item);
+    });
   camera.updateMatrixWorld();
   const up = new T.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-  const unit = height / (2 * Math.tan(T.MathUtils.degToRad(camera.fov) / 2));
   const placed: { left: number; right: number; bottom: number; top: number }[] = [];
   const items = labels.map((label) => {
-    label.position.copy(label.userData.home);
+    if (height) label.position.copy(label.userData.home);
     label.parent!.updateWorldMatrix(true, false);
     const world = label.parent!.localToWorld(label.position.clone());
     const seen = world.clone().applyMatrix4(camera.matrixWorldInverse);
@@ -330,6 +330,8 @@ export function placeLabels(root: T.Object3D, camera: T.PerspectiveCamera, heigh
     label.scale.set(w * reach, h * reach, 1);
     return { label, world, depth: -seen.z, x: seen.x, y: seen.y };
   });
+  if (!height) return;
+  const unit = height / (2 * Math.tan(T.MathUtils.degToRad(camera.fov) / 2));
   for (const { label, world, depth, x, y } of items.filter((i) => i.depth > 0.01).sort((a, b) => a.depth - b.depth)) {
     const px = unit / depth;
     const w = label.scale.x * px,
@@ -432,7 +434,14 @@ export function renderScene(input: Scene, scheme: 'light' | 'dark', pages?: Link
         scene.add(environment(data.grid ?? true, dark));
         for (const o of data.objects)
           scene.add(buildObject(o, data, frame, dark, { pages, labels: viewDistance(view === 'saved' ? reset : home) }));
-        placeLabels(scene, camera, height);
+        // A live camera shows the labels where the reader has them: spread for the home view.
+        const spread = camera.clone();
+        if (view === 'saved') {
+          spread.position.set(...reset.position);
+          spread.lookAt(...reset.target);
+        }
+        placeLabels(scene, spread, height);
+        placeLabels(scene, camera);
         renderer.render(scene, camera);
         const x = (n % columns) * width,
           y = Math.floor(n / columns) * height;
