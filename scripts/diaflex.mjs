@@ -29,6 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { catalog, loadPack } from './libraryCatalog.mjs';
 import * as notes from './notesStore.mjs';
 import * as noteIndex from './notesIndex.mjs';
+import * as tools from './pageTools.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BRIDGE_DIR = path.join(ROOT, '.diaflex-bridge');
@@ -115,7 +116,8 @@ async function readStdin() {
   return Buffer.concat(chunks).toString('utf8');
 }
 
-function parseFlags(argv) {
+/** `values` names flags that always take the next argument, even "" or text starting with "--" (Mermaid edges). */
+function parseFlags(argv, values = new Set()) {
   const positional = [];
   const flags = {};
   for (let i = 0; i < argv.length; i++) {
@@ -123,7 +125,10 @@ function parseFlags(argv) {
     if (tok.startsWith('--')) {
       const key = tok.slice(2);
       const next = argv[i + 1];
-      if (next && !next.startsWith('--')) {
+      if (values.has(key) && next !== undefined) {
+        flags[key] = next;
+        i++;
+      } else if (next && !next.startsWith('--')) {
         flags[key] = next;
         i++;
       } else {
@@ -442,13 +447,17 @@ Commands:
   pnpm diaflex context [--brief]       visible tab source and sibling tab index, or just the index
   pnpm diaflex tabs [--page <ref> --block <id>]
   pnpm diaflex tab [title|id] [--page <ref> --block <id>]   read one tab without switching
-  pnpm diaflex pages
-  pnpm diaflex mappings                 show the Mappings tree and diagram block IDs
+  pnpm diaflex pages                    every page with block summaries (large: prefer tree)
+  pnpm diaflex tree [pageIdOrTitle] [--depth N]   one line per page "title [id]"; with a page: its subtree, parentId and next number
+  pnpm diaflex check <pageIdOrTitle> [--parent <id>]   unresolved links, bad @drill nodes, em-dashes, wrong parent, children missing from the index
+  pnpm diaflex edit --page <id> --block <id> [--tab <id>] (--old "<exact>" --new "<text>" | --append "<text>") [--dry-run]   change a Markdown block or diagram tab (default main) in place; "-" reads the text from stdin
+  pnpm diaflex add-page --parent <id> --title "<title>" [--short ..] [--cue ..] [--dry-run]   add-note for any page with an "## Index" heading
+  pnpm diaflex mappings                show the Mappings tree and diagram block IDs
   pnpm diaflex notes-index [--parent <id>]   Notes page ID, next number, one line per note (title, ID, index cue)
   pnpm diaflex add-note --title "<title>" [--short "<index label>"] [--cue "<one line>"] [--parent <id>] [--dry-run]   Markdown on stdin: numbered child of Notes plus one index bullet, in the background
   pnpm diaflex cmd moveBlock '{"pageRef":"pg-...","blockId":"blk-...","direction":"up"}'  move one top-level block up or down
   pnpm diaflex page [pageIdOrTitle]
-  pnpm diaflex markdown [pageIdOrTitle]
+  pnpm diaflex markdown [pageIdOrTitle] [--json]   raw Markdown, or {ok, markdown} with --json
   pnpm diaflex catalog [query]         search the official Excalidraw catalog
   pnpm diaflex import-library <source|./file.excalidrawlib> [--list | --items "name,name"]
   pnpm diaflex library [query]
@@ -550,6 +559,99 @@ async function runAddNote(sub, rest) {
   }
 }
 
+// ---------------------------------------------------------------------------
+// tree, check, edit: one call, compact result
+// ---------------------------------------------------------------------------
+
+const EDIT_VALUES = new Set(['page', 'block', 'tab', 'old', 'new', 'append']);
+
+async function runPageTool(sub, rest) {
+  const { positional, flags } = parseFlags(rest, sub === 'edit' ? EDIT_VALUES : new Set());
+  const ref = positional.join(' ').trim();
+  try {
+    if (sub === 'tree') {
+      const { pages } = await call('listPages');
+      const depth = flags.depth !== undefined ? Number(flags.depth) : Infinity;
+      if (!ref) return { ok: true, lines: tools.pageTree(pages, null, depth) };
+      const root = tools.findPageRef(pages, ref);
+      if (!root) throw new tools.ToolError('NO_PAGE', `no page ${ref}.`);
+      const full = await call('getPage', { ref: root.id });
+      return {
+        ok: true, pageId: root.id, title: root.title, parentId: root.parentId ?? null,
+        next: tools.nextChildNumber(pages, full), lines: tools.pageTree(pages, root.id, depth),
+      };
+    }
+
+    if (sub === 'check') {
+      if (!ref) throw new tools.ToolError('NO_PAGE', 'pass a page ID or title.');
+      const page = await call('getPage', { ref });
+      const { pages } = await call('listPages');
+      const parent = typeof flags.parent === 'string' ? flags.parent : undefined;
+      return { ok: true, pageId: page.id, title: page.title, ...tools.checkPage(page, pages, { parent }) };
+    }
+
+    // edit
+    if (typeof flags.page !== 'string' || typeof flags.block !== 'string') {
+      throw new tools.ToolError('NO_TARGET', 'pass --page <id> and --block <id> (and --tab for a canvas tab other than main).');
+    }
+    if ((typeof flags.old === 'string') === (flags.append !== undefined)) {
+      throw new tools.ToolError('NO_EDIT', 'pass either --old "<exact text>" --new "<text>" or --append "<text>".');
+    }
+    const stdinText = async () => (await readStdin()).replace(/\n$/, '');
+    const page = await call('getPage', { ref: flags.page });
+    const block = tools.pageSources(page).find((s) => s.blockId === flags.block);
+    if (!block) throw new tools.ToolError('NO_BLOCK', `no block ${flags.block} on ${page.id}.`);
+    let source;
+    let tabId = null;
+    if (block.type === 'markdown') {
+      source = block.text;
+    } else {
+      const tab = await call('getTab', { pageRef: page.id, blockId: flags.block, tab: typeof flags.tab === 'string' ? flags.tab : 'main' });
+      if (tab.type !== 'diagram') {
+        throw new tools.ToolError('NOT_TEXT', `${flags.block}/${tab.tabId} is a ${tab.type}. Use cmd ${tab.type === 'scene' ? 'patchScene' : 'patchSketch'} with update by element ID.`);
+      }
+      source = tab.mermaid;
+      tabId = tab.tabId;
+    }
+    if (typeof flags.old === 'string' && flags.new === undefined) {
+      throw new tools.ToolError('NO_EDIT', 'pass --new "<text>" ("" deletes, "-" reads stdin).');
+    }
+    const given = typeof flags.old === 'string' ? flags.new : flags.append;
+    const added = typeof given === 'string' && given !== '-' ? given : await stdinText();
+    const next = typeof flags.old === 'string' ? tools.replaceOnce(source, flags.old, added) : tools.appendText(source, added);
+    if (next === source) throw new tools.ToolError('NO_CHANGE', 'the edit leaves the source unchanged.');
+    const warnings = [];
+    if (added.includes('\u2014')) warnings.push('Em-dash (U+2014) in the new text.');
+    if (/\[\[|@drill|diaflex:\/\//.test(added)) {
+      const { pages } = await call('listPages');
+      const bad = noteIndex.unresolvedLinks(added, pages);
+      if (bad.length) warnings.push(`Unresolved links: ${bad.join(', ')}`);
+    }
+    for (const m of added.matchAll(/@drill\s+(\S+)/g)) {
+      if (block.type !== 'markdown' && !tools.mermaidHasId(next, m[1])) warnings.push(`@drill ${m[1]} names no node or subgraph.`);
+    }
+    const before = source.split('\n').length;
+    const after = next.split('\n').length;
+    const target = { pageId: page.id, blockId: flags.block, ...(tabId ? { tabId } : {}), type: block.type === 'markdown' ? 'markdown' : 'diagram' };
+    if (flags['dry-run']) return { ok: true, dryRun: true, ...target, lines: `${before} -> ${after}`, warnings };
+    if (block.type === 'markdown') {
+      await call('updateMarkdown', { pageRef: page.id, blockId: flags.block, content: next });
+      const fresh = tools.pageSources(await call('getPage', { ref: page.id })).find((s) => s.blockId === flags.block);
+      if (fresh?.text !== next) warnings.push('Verify: the block differs from what was written; read it back.');
+    } else {
+      const res = await call('upsertDiagram', { pageRef: page.id, blockId: flags.block, tab: tabId, mermaid: next });
+      warnings.push(...(res.warnings ?? []));
+      const fresh = await call('getTab', { pageRef: page.id, blockId: flags.block, tab: tabId });
+      const missing = added.split('\n').map((l) => l.trim()).filter((l) => l && !fresh.mermaid.includes(l));
+      if (missing.length) warnings.push(`Verify: saved diagram normalized or dropped: ${missing.slice(0, 3).join(' | ')}`);
+    }
+    return { ok: true, ...target, lines: `${before} -> ${after}`, warnings };
+  } catch (err) {
+    if (err instanceof tools.ToolError || err instanceof noteIndex.NoteError) return { ok: false, error: err.message };
+    throw err;
+  }
+}
+
 async function main() {
   const [, , rawSub, ...rest] = process.argv;
   const sub = rawSub === '--' ? rest.shift() : rawSub;
@@ -595,7 +697,13 @@ async function main() {
   } else if (sub === 'page') {
     out = await dispatch('getPage', { ref: rest.join(' ') || undefined });
   } else if (sub === 'markdown') {
-    out = await dispatch('exportPageMarkdown', { ref: rest.join(' ') || undefined });
+    const json = rest.includes('--json');
+    const ref = rest.filter((a) => a !== '--json').join(' ') || undefined;
+    out = await dispatch('exportPageMarkdown', { ref });
+    if (out.ok && typeof out.result === 'string' && json) {
+      console.log(JSON.stringify({ ok: true, ref: ref ?? null, markdown: out.result }));
+      return;
+    }
     if (out.ok && typeof out.result === 'string') {
       process.stdout.write(out.result);
       return;
@@ -709,6 +817,13 @@ async function main() {
     });
   } else if (sub === 'notes-index' || sub === 'add-note') {
     out = await runAddNote(sub, rest);
+  } else if (sub === 'add-page') {
+    // add-note for any page with an "## Index" heading: numbered child plus one index bullet.
+    out = typeof parseFlags(rest).flags.parent === 'string'
+      ? await runAddNote('add-note', rest)
+      : { ok: false, error: 'NO_PARENT: pass --parent <pageId> (a page with an "## Index" heading).' };
+  } else if (sub === 'tree' || sub === 'check' || sub === 'edit') {
+    out = await runPageTool(sub, rest);
   } else if (sub === 'cmd') {
     const action = rest[0];
     if (!action) {

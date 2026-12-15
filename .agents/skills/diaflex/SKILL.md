@@ -70,29 +70,42 @@ For “map this” or **Diagram → Mappings** (`diagram/map`, also older `write
 ### Notes ("add to notes")
 
 1. `pnpm diaflex notes-index` prints the Notes page ID, the next number and one line per note (title, ID, index cue). Scan it for the same idea under another name; update that page instead of adding a duplicate.
-2. `pnpm diaflex add-note --title "Primary and replicas · Who accepts writes?" --cue "One copy takes writes, the others follow." < note.md` numbers the title, creates the child in the background, appends one bullet `- [[pg-...|15. Primary and replicas]] · cue` to the index and reads both back. `--short` sets the index label (default: the title before ` · `). `--dry-run` writes nothing. It refuses with `DUPLICATE`, `EMPTY_BODY`, `NO_INDEX` or `NO_NOTES_PAGE` and warns about unresolved `[[...]]` links, em-dashes and similar notes. Fix warnings with `cmd updateMarkdown` on the new page.
+2. `pnpm diaflex add-note --title "Primary and replicas · Who accepts writes?" --cue "One copy takes writes, the others follow." < note.md` numbers the title, creates the child in the background, appends one bullet `- [[pg-...|15. Primary and replicas]] · cue` to the index and reads both back. `--short` sets the index label (default: the title before ` · `). `--dry-run` writes nothing. It refuses with `DUPLICATE`, `EMPTY_BODY`, `NO_INDEX` or `NO_NOTES_PAGE` and warns about unresolved `[[...]]` links, em-dashes and similar notes. Fix warnings with `edit` on the new page.
 
 ### Link the actual concept
 
 - For depth, reuse an existing page or create a child under the page being explained. For a visual link to open in focus, put a **top-level diagram, sketch or 3D scene first** on its destination page. Start with the concept or example from the parent, then place prose and sources below. A text block or columns first gives a full-page destination. Use a sibling tab for an alternate view.
-- Read `pnpm diaflex tab <tabId> --page <pageId> --block <blockId>`. Add `%% @drill Shared pg-...` to the complete parent Mermaid source, using the exact node or **subgraph** ID and an existing destination page ID. Save with `cmd upsertDiagram` on those same IDs. Keep all other directives, IDs, positions, overlays, links and edits. The sidebar parent and a Markdown link alone do not attach the branch to the diagram.
+- Read `pnpm diaflex tab <tabId> --page <pageId> --block <blockId>`, then `pnpm diaflex edit --page <pageId> --block <blockId> --tab <tabId> --append "%% @drill Shared pg-..."` with the exact node or **subgraph** ID and an existing destination page ID. It keeps every other line and warns about a missing node or page. The sidebar parent and a Markdown link alone do not attach the branch to the diagram.
 - To reorder an existing target without changing block IDs, use `pnpm diaflex cmd moveBlock '{"pageRef":"pg-...","blockId":"blk-...","direction":"up"}'` for one top-level step. Read the resulting order. For a sketch element, patch its `link` to `diaflex://pg-...`. For a 3D object, preserve the scene and set the object’s `drillDownPageId` to the page ID. For a capture requesting Nest, use the capture command in section 5.
-- Resolve warnings immediately. Re-read the parent tab, follow the saved page ID, and check the first block and child content. For example, a parent diagram with `%% @drill FS pg-...` should land on the read path for the same file shown on the parent. Render both changed canvases. Static images alone cannot test a link.
+- Resolve warnings immediately. `pnpm diaflex check <parentPageId>` lists every drill with whether its target opens a canvas in focus or the full page, plus unresolved links, drills on missing nodes, em-dashes and children missing from an `## Index`. Check the child content. For example, a parent diagram with `%% @drill FS pg-...` should land on the read path for the same file shown on the parent. Render both changed canvases. Static images alone cannot test a link.
 - In View, double-click a linked diagram node or a group’s title or empty background, or click the corner icon once. Diagram badges show the destination. Branches open a diagram, a pen opens a sketch, a cube opens a 3D scene and ↘ opens a whole page. On a sketch, double-click the linked shape or click its matching corner icon. In 3D click a linked object. Use **Diagram path** in the header to return along the route and **Context** to inspect nested canvases. Ordinary page links stay on the canvas. Click the current breadcrumb in the header to read the full page. Pin the **pane** with F to keep an overview visible while exploring, or Cmd/Ctrl-click a branch for a split.
 - With both panes visible, hover the source node, group or linked sketch shape, or the child pane’s header or edges. Matching numbers and solid outlines trace the connection. The reading area stays quiet. Click the ↖ source label to return to the source block. An offscreen source can show a directional cue with **Back to reading**. Test navigation in a private copy without the live bridge. Never rearrange the reader’s panes to check a link.
 
 ### Read pages and export Markdown
 ```bash
-# List all pages, open panes, and block IDs/types
+# Page tree as "title [id]" lines (whole workspace, or one subtree with parentId and the next number)
+pnpm diaflex tree
+pnpm diaflex tree pg-... --depth 0
+
+# Verify a page after writing: links, drills, parent, em-dashes, children missing from the index
+pnpm diaflex check pg-... --parent pg-...
+
+# All pages with block summaries (large; prefer tree)
 pnpm diaflex pages
 
 # Read a specific page (omit argument to read the currently active page)
 pnpm diaflex page
 pnpm diaflex page "Visual Grammar"
 
-# Export a page as plain portable Markdown
+# Export a page as plain portable Markdown (raw text; add --json for {ok, markdown})
 pnpm diaflex markdown "Visual Grammar"
 ```
+
+### Small edits without resending a block
+
+`pnpm diaflex edit --page pg-... --block blk-... [--tab <id>] --old "<exact text>" --new "<text>"` replaces one fragment of a Markdown block or a diagram tab (default `main`), and `--append "<line>"` adds a line at the end. It refuses with `NOT_FOUND`, `AMBIGUOUS`, `NOT_TEXT` (sketch or scene: use `patchSketch` or `patchScene`), reads the result back and warns about em-dashes, unresolved links and drills on missing nodes. `--new ""` deletes, `-` reads stdin, `--dry-run` writes nothing. Values may start with `--`, so Mermaid edges work.
+
+A numbered child of any index page (a Markdown block with `## Index`, like Study 3): `pnpm diaflex add-page --parent pg-... --title "..." --cue "..." < page.md`. It works like `add-note` below, same flags and refusals.
 
 ### Visual Feedback: `render` (single block / PDF page) vs `screenshot` (live viewport)
 Never ship a diagram or sketch blind. Use `render` by default for crisp, full-resolution inspection of a single diagram, sketch, or PDF page:
