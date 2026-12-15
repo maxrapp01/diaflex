@@ -30,6 +30,9 @@ const DiaflexShell: React.FC = () => {
     redo,
     toggleEditMode,
     toggleAutoZoom,
+    togglePaneSticky,
+    setTargetPane,
+    setActivePane,
     armedCanvasId,
     setArmedCanvasId,
     goBackPane,
@@ -65,6 +68,30 @@ const DiaflexShell: React.FC = () => {
       const tag = targetEl?.tagName;
       const isTyping = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
       const inExcalidraw = Boolean(targetEl?.closest('.excalidraw'));
+
+      const paneKeys = !isTyping && !inExcalidraw && !targetEl?.isContentEditable &&
+        !targetEl?.closest('[role="textbox"], [role="combobox"], [popover], dialog, [role="dialog"]') &&
+        !mod && !e.defaultPrevented && !e.isComposing;
+      if (paneKeys && !e.altKey && e.key === 'Tab' && state.panes.length > 1) {
+        const panes = state.panes;
+        const index = panes.findIndex(p => p.id === state.activePaneId);
+        const next = panes[(index + (e.shiftKey ? -1 : 1) + panes.length) % panes.length];
+        e.preventDefault();
+        setActivePane(next.id);
+        document.querySelector<HTMLElement>(`.pane-shell[data-pane-id="${CSS.escape(next.id)}"]`)
+          ?.focus({ preventScroll: true });
+        return;
+      }
+      if (paneKeys && !e.shiftKey && !e.altKey && key === 't') {
+        e.preventDefault();
+        if (!e.repeat) setTargetPane(state.targetPaneId === state.activePaneId ? null : state.activePaneId);
+        return;
+      }
+      if (paneKeys && !e.shiftKey && (e.altKey ? e.code === 'KeyP' : key === 'f')) {
+        e.preventDefault();
+        if (!e.repeat) togglePaneSticky(state.activePaneId);
+        return;
+      }
 
       if (!isTyping && !inExcalidraw && e.altKey && !mod && e.code === 'KeyZ') {
         e.preventDefault();
@@ -105,7 +132,12 @@ const DiaflexShell: React.FC = () => {
     redo,
     setArmedCanvasId,
     state.activePaneId,
+    state.targetPaneId,
+    state.panes,
     toggleAutoZoom,
+    togglePaneSticky,
+    setTargetPane,
+    setActivePane,
     toggleEditMode,
     undo,
   ]);

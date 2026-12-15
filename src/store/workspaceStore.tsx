@@ -26,6 +26,7 @@ import type {
   ColorKey,
   ColorName,
   CanvasBlock,
+  SceneBlock,
   DiagramBlock,
   DiagramData,
   DiagramEdge,
@@ -99,6 +100,7 @@ export interface NavOptions {
   newPane?: boolean;
   sticky?: boolean;
   focusedBlockId?: string;
+  diagramTrail?: PaneItem['diagramTrail'];
   sourcePaneId?: string;
   /** Open in exactly this pane (empty-pane picker, middle-click into the target pane) */
   inPaneId?: string;
@@ -147,6 +149,8 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
     return next.panes.some((p) => p.id === prev.activePaneId) ? { ...next, activePaneId: prev.activePaneId } : next;
   }
 
+  const focus = { focusedBlockId: opts?.focusedBlockId, diagramTrail: opts?.diagramTrail };
+
   // Expand ancestors in sidebar so active page is visible
   const expanded = { ...prev.expandedPageIds };
   let cur = prev.pages[pageId].parentId;
@@ -172,7 +176,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
     return {
       ...prev,
       panes: prev.panes.map((p) =>
-        p.id === opts.inPaneId ? { ...pushPaneHistory(p, pageId), focusedBlockId: opts.focusedBlockId } : p
+        p.id === opts.inPaneId ? { ...pushPaneHistory(p, pageId), ...focus } : p
       ),
       activePaneId: opts.inPaneId,
       expandedPageIds: expanded,
@@ -189,7 +193,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
           p.id === empty.id
             ? {
                 ...pushPaneHistory(p, pageId),
-                focusedBlockId: opts.focusedBlockId,
+                ...focus,
                 sticky: opts.sticky ? true : p.sticky,
               }
             : p
@@ -214,7 +218,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
           p.id === replaceTarget.id
             ? {
                 ...pushPaneHistory(p, pageId),
-                focusedBlockId: opts.focusedBlockId,
+                ...focus,
                 sticky: opts.sticky ? true : p.sticky,
               }
             : p
@@ -227,7 +231,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
     const newPane: PaneItem = {
       id: newPaneId(),
       pageId,
-      focusedBlockId: opts.focusedBlockId,
+      ...focus,
       sticky: Boolean(opts.sticky),
       width: 560,
       history: [pageId],
@@ -271,7 +275,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
       ...prev,
       panes: prev.panes.map((p) =>
         p.id === candidate.id
-          ? { ...pushPaneHistory(p, pageId), focusedBlockId: opts?.focusedBlockId }
+          ? { ...pushPaneHistory(p, pageId), ...focus }
           : p
       ),
       activePaneId: candidate.id,
@@ -285,7 +289,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
       ...prev,
       panes: prev.panes.map((p) =>
         p.id === firstUnpinned.id
-          ? { ...pushPaneHistory(p, pageId), focusedBlockId: opts?.focusedBlockId }
+          ? { ...pushPaneHistory(p, pageId), ...focus }
           : p
       ),
       activePaneId: firstUnpinned.id,
@@ -298,7 +302,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
     const newPane: PaneItem = {
       id: newPaneId(),
       pageId,
-      focusedBlockId: opts?.focusedBlockId,
+      ...focus,
       sticky: false,
       width: 580,
       history: [pageId],
@@ -319,7 +323,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
     ...prev,
     panes: prev.panes.map((p) =>
       p.id === last.id
-        ? { ...pushPaneHistory(p, pageId), focusedBlockId: opts?.focusedBlockId }
+        ? { ...pushPaneHistory(p, pageId), ...focus }
         : p
     ),
     activePaneId: last.id,
@@ -475,7 +479,7 @@ export interface WorkspaceContextValue {
   /** opts.autoEdit (default true) opens a new text block ready to type in; the AI bridge passes false */
   addBlock: (
     pageId: string,
-    type: 'markdown' | 'diagram' | 'sketch' | 'columns',
+    type: 'markdown' | CanvasBlock['type'] | 'columns',
     afterBlockId?: string,
     opts?: { autoEdit?: boolean }
   ) => string;
@@ -483,7 +487,7 @@ export interface WorkspaceContextValue {
     pageId: string,
     columnsBlockId: string,
     colIndex: number,
-    type: 'markdown' | 'diagram' | 'sketch'
+    type: 'markdown' | CanvasBlock['type']
   ) => string;
   splitBlockIntoColumns: (pageId: string, blockId: string, opts?: { content?: string }) => { columnsBlockId: string; blockId?: string };
   unwrapColumnsBlock: (pageId: string, columnsBlockId: string) => void;
@@ -504,12 +508,13 @@ export interface WorkspaceContextValue {
   updateDiagramData: (pageId: string, blockId: string, updater: (prev: DiagramData) => DiagramData, recordHistory?: boolean, tabId?: string) => void;
   updateSketchBlockMeta: (pageId: string, blockId: string, patch: Partial<Pick<SketchBlock, 'title' | 'height'>>) => void;
   /** Replaces the drawing of one tab of a sketch block (the main tab when tabId is omitted) */
+  updateScene: (pageId: string, blockId: string, tabId: string, scene: SceneBlock['scene']) => void;
   updateSketchData: (pageId: string, blockId: string, sketch: SketchData, recordHistory?: boolean, tabId?: string) => void;
   /** Which tab each canvas block is showing (blockId -> tabId); not persisted */
   activeSketchTabs: Record<string, string>;
   setActiveSketchTab: (blockId: string, tabId: string) => void;
   /** Adds a tab to a canvas block, makes it the visible one, and returns its id */
-  addSketchTab: (pageId: string, blockId: string, opts?: { title?: string; sketch?: SketchData; diagram?: DiagramData; type?: CanvasBlock['type']; background?: boolean }) => string;
+  addSketchTab: (pageId: string, blockId: string, opts?: { title?: string; sketch?: SketchData; scene?: SceneBlock['scene']; diagram?: DiagramData; type?: CanvasBlock['type']; background?: boolean }) => string;
   renameSketchTab: (pageId: string, blockId: string, tabId: string, title: string) => void;
   /** Deletes a tab. Deleting the main tab promotes the next tab to main. */
   deleteSketchTab: (pageId: string, blockId: string, tabId: string) => void;
@@ -582,6 +587,14 @@ const WorkspaceContext: React.Context<WorkspaceContextValue | null> =
   ((globalThis as Record<string, unknown>)[WORKSPACE_CTX_KEY] as React.Context<WorkspaceContextValue | null>) ??
   (((globalThis as Record<string, unknown>)[WORKSPACE_CTX_KEY] =
     createContext<WorkspaceContextValue | null>(null)) as React.Context<WorkspaceContextValue | null>);
+
+export const makeNewLeafBlock = (id: string, type: 'markdown' | CanvasBlock['type']): LeafBlock =>
+    type === 'markdown'
+      ? { id, type: 'markdown', content: '' }
+      : type === 'scene' ? { id, type, title: '3D scene', scene: { objects: [] } }
+      : type === 'sketch'
+      ? { id, type: 'sketch', title: 'New Sketch', sketch: { elements: [] } }
+      : { id, type: 'diagram', title: 'New Diagram', diagram: makeEmptyDiagram() };
 
 function makeEmptyDiagram(seedTitle?: string): DiagramData {
   if (seedTitle) {
@@ -1068,17 +1081,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     dropPage(pageId, parentId ? { id: parentId, position: 'inside' } : { section: 'pages' });
   }, [dropPage]);
 
-  const makeNewLeafBlock = (id: string, type: 'markdown' | 'diagram' | 'sketch'): LeafBlock =>
-    type === 'markdown'
-      ? { id, type: 'markdown', content: '' }
-      : type === 'sketch'
-      ? { id, type: 'sketch', title: 'New Sketch', sketch: { elements: [] } }
-      : { id, type: 'diagram', title: 'New Diagram', diagram: makeEmptyDiagram() };
-
   const addBlock = useCallback(
     (
       pageId: string,
-      type: 'markdown' | 'diagram' | 'sketch' | 'columns',
+      type: 'markdown' | CanvasBlock['type'] | 'columns',
       afterBlockId?: string,
       opts?: { autoEdit?: boolean }
     ) => {
@@ -1131,7 +1137,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       pageId: string,
       columnsBlockId: string,
       colIndex: number,
-      type: 'markdown' | 'diagram' | 'sketch'
+      type: 'markdown' | CanvasBlock['type']
     ) => {
       const id = newBlockId();
       if (type === 'markdown') setAutoEditBlockId(id);
@@ -1182,7 +1188,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           id: colsId,
           type: 'columns',
           columns: [[target], rightBlockId ? [{ id: rightBlockId, type: 'markdown', content }] : []],
-          ratios: rightBlockId ? [0.62, 0.38] : [0.5, 0.5],
+          ratios: [0.5, 0.5],
         };
         const blocks = [...page.blocks];
         blocks[idx] = wrapped;
@@ -1390,13 +1396,14 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         block.type !== 'markdown' ||
         (!block.content.includes('```mermaid') &&
           !block.content.includes('```excalidraw') &&
+          !block.content.includes('```scene') &&
           !block.content.includes('```sketch') &&
           !block.content.includes('<!-- columns'))
       ) {
         return prev;
       }
       const parts = splitMarkdownIntoBlocks(block.content);
-      if (!parts.some((b) => b.type === 'diagram' || b.type === 'sketch' || b.type === 'columns')) {
+      if (!parts.some((b) => isCanvas(b) || b.type === 'columns')) {
         return prev;
       }
 
@@ -1554,13 +1561,13 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   /** Applies `fn` to one canvas block on a page, recording an undo snapshot */
   const mutateCanvasBlock = useCallback(
-    (pageId: string, blockId: string, fn: (b: CanvasBlock) => CanvasBlock) => {
+    (pageId: string, blockId: string, fn: (b: CanvasBlock) => CanvasBlock, undoKey?: string) => {
       setState((prev) => {
         const page = prev.pages[pageId];
         if (!page) return prev;
         const block = findBlockById(page.blocks, blockId);
         if (!isCanvas(block)) return prev;
-        recordUndoSnapshot(prev);
+        recordUndoSnapshot(prev, undoKey);
         return {
           ...prev,
           pages: {
@@ -1577,12 +1584,20 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [recordUndoSnapshot]
   );
 
+  const updateScene = useCallback(
+    (pageId: string, blockId: string, tabId: string, scene: SceneBlock['scene']) =>
+      mutateCanvasBlock(pageId, blockId, b => withTabData(b, tabId, { scene }), 'scene:' + blockId + ':' + tabId),
+    [mutateCanvasBlock]
+  );
+
   const addSketchTab = useCallback(
-    (pageId: string, blockId: string, opts?: { title?: string; sketch?: SketchData; diagram?: DiagramData; type?: CanvasBlock['type']; background?: boolean }) => {
+    (pageId: string, blockId: string, opts?: { title?: string; sketch?: SketchData; scene?: SceneBlock['scene']; diagram?: DiagramData; type?: CanvasBlock['type']; background?: boolean }) => {
       const id = newSketchTabId();
       mutateCanvasBlock(pageId, blockId, (b) => {
-        const title = opts?.title?.trim() || `Tab ${(b.tabs?.length ?? 0) + 2}`;
-        const tab = opts?.type === 'diagram' || opts?.diagram
+        const title = opts?.title?.trim() || `${opts?.type === 'scene' ? '3D' : 'Tab'} ${(b.tabs?.length ?? 0) + 2}`;
+        const tab = opts?.type === 'scene' || opts?.scene
+          ? { id, title, scene: opts.scene ?? { objects: [] } }
+          : opts?.type === 'diagram' || opts?.diagram
           ? { id, title, diagram: opts.diagram ?? makeEmptyDiagram() }
           : { id, title, sketch: opts?.sketch ?? { elements: [] } };
         return { ...b, tabs: [...(b.tabs ?? []), tab] };
@@ -1616,7 +1631,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (rest.length === 0) return b; // a sketch always keeps one drawing
         const [next, ...others] = rest;
         const base = { id: b.id, title: b.title, height: b.height, mainTabTitle: next.title, tabs: others };
-        return 'diagram' in next
+        return 'scene' in next ? { ...base, type: 'scene', scene: next.scene } : 'diagram' in next
           ? { ...base, type: 'diagram', diagram: next.diagram }
           : { ...base, type: 'sketch', sketch: next.sketch };
       });
@@ -1739,7 +1754,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return {
         ...prev,
         panes: prev.panes.map((p) =>
-          p.id === paneId ? { ...p, pageId: targetId, focusedBlockId: undefined, historyIndex: idx } : p
+          p.id === paneId ? { ...p, pageId: targetId, focusedBlockId: undefined, diagramTrail: undefined, historyIndex: idx } : p
         ),
         activePaneId: paneId,
       };
@@ -1757,7 +1772,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       return {
         ...prev,
         panes: prev.panes.map((p) =>
-          p.id === paneId ? { ...p, pageId: targetId, focusedBlockId: undefined, historyIndex: idx } : p
+          p.id === paneId ? { ...p, pageId: targetId, focusedBlockId: undefined, diagramTrail: undefined, historyIndex: idx } : p
         ),
         activePaneId: paneId,
       };
@@ -1785,7 +1800,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const setPaneFocusedBlock = useCallback((paneId: string, blockId?: string) => {
     setState((prev) => ({
       ...prev,
-      panes: prev.panes.map((p) => (p.id === paneId ? { ...p, focusedBlockId: blockId } : p)),
+      panes: prev.panes.map((p) => (p.id === paneId ? { ...p, focusedBlockId: blockId, diagramTrail: undefined } : p)),
     }));
   }, []);
 
@@ -1945,8 +1960,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           parentId: pageId,
           order: maxOrder + 1,
           blocks: [
-            { id: textBlockId, type: 'markdown', content: intro },
             { id: diagramBlockId, type: 'diagram', title, diagram: childDiagram },
+            { id: textBlockId, type: 'markdown', content: intro },
           ],
           createdAt: now,
           updatedAt: now,
@@ -1963,7 +1978,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         return navigateTo(
           { ...prev, pages: { ...prev.pages, [pageId]: updatedParent, [childPageId]: child } },
           childPageId,
-          { newPane: opts?.newPane, sourcePaneId: opts?.sourcePaneId }
+          {
+            newPane: opts?.newPane, sourcePaneId: opts?.sourcePaneId, focusedBlockId: diagramBlockId,
+            diagramTrail: [...(prev.panes.find(p => p.id === opts?.sourcePaneId &&
+              p.focusedBlockId === blockId)?.diagramTrail ?? []), { pageId, blockId, tabId }],
+          }
         );
       });
     },
@@ -2096,6 +2115,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       updateDiagramBlockMeta,
       updateDiagramData,
       updateSketchBlockMeta,
+      updateScene,
       updateSketchData,
       activeSketchTabs,
       setActiveSketchTab,
@@ -2176,6 +2196,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       updateDiagramBlockMeta,
       updateDiagramData,
       updateSketchBlockMeta,
+      updateScene,
       updateSketchData,
       activeSketchTabs,
       setActiveSketchTab,

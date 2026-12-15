@@ -36,14 +36,12 @@ function Contents({ trash }: { trash: boolean }) {
 }
 
 export function PageShelf() {
-  const { state } = useWorkspace();
-  const compact = state.sidebarWidth < 188;
-  return <div className="sidebar-footer">
-    <Popover label="Archive" button={<><Archive size={13} />{!compact && 'Archive'}</>} className="page-shelf">
+  return <>
+    <Popover label="Archive" button={<Archive size={13} />} className="page-shelf">
       <Contents trash={false} />
     </Popover>
-    <Popover label="Trash" button={<><Trash2 size={13} />{!compact && 'Trash'}</>} className="page-shelf">
+    <Popover label="Trash" button={<Trash2 size={13} />} className="page-shelf">
       <Contents trash />
     </Popover>
-  </div>;
+  </>;
 }

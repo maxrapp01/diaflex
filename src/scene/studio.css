@@ -1,0 +1,235 @@
+.scene-studio {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font:
+    12px system-ui,
+    sans-serif;
+  color: var(--text-secondary);
+  container-type: inline-size;
+}
+.scene-stage {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  cursor: grab;
+}
+.scene-studio button,
+.scene-studio input,
+.scene-studio select {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  color: inherit;
+  font: inherit;
+  accent-color: var(--accent);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.scene-studio button {
+  padding: 5px 7px;
+  background: transparent;
+  border: 0;
+}
+.scene-studio button:hover {
+  background: var(--bg-hover);
+}
+.scene-studio button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.scene-studio svg {
+  width: 15px;
+  height: 15px;
+}
+.scene-studio aside,
+.scene-tools,
+.scene-studio .scene-picked,
+.scene-studio .scene-error {
+  position: absolute;
+  cursor: auto;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 9px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  box-shadow: 0 2px 6px #1019340b;
+}
+.scene-tools {
+  padding: 2px;
+  top: 10px;
+  left: 10px;
+  max-width: calc(100% - 20px);
+  overflow: auto;
+}
+.scene-tools button {
+  flex-shrink: 0;
+}
+.scene-studio aside {
+  top: 57px;
+  flex-direction: column;
+  max-height: calc(100% - 66px);
+  overflow: auto;
+  padding: 9px;
+  gap: 7px;
+}
+.scene-studio aside > div,
+.scene-coordinates > div {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.scene-coordinates {
+  flex-direction: column;
+  align-items: stretch !important;
+  color: var(--text-muted);
+}
+.scene-coordinates label {
+  width: 33%;
+  font-size: 10px;
+}
+.scene-opacity {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+}
+.scene-opacity input {
+  padding: 0;
+  border: 0;
+}
+.scene-inspector {
+  right: 10px;
+  width: min(212px, 85%);
+}
+.scene-inspector input,
+.scene-inspector select,
+.scene-source textarea {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  padding: 4px;
+  width: 100%;
+  color: var(--text-primary);
+}
+.scene-inspector input {
+  cursor: auto;
+}
+.scene-inspector input[type='color'] {
+  width: 32px;
+  padding: 1px;
+}
+.scene-inspector input[type='number'] {
+  font-size: 12px;
+}
+.scene-inspector input::-webkit-inner-spin-button {
+  appearance: none;
+}
+.scene-library {
+  left: 10px;
+  width: 170px;
+}
+.scene-library button {
+  justify-content: flex-start;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.scene-library > div {
+  justify-content: space-between;
+}
+.scene-source {
+  right: 10px;
+  bottom: 10px;
+  width: min(420px, 94%);
+}
+.scene-source textarea {
+  flex: 1;
+  resize: none;
+  font: 12px/1.5 monospace;
+}
+.scene-playbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 26px;
+  padding: 3px 10px;
+  max-height: 32%;
+  overflow: auto;
+  border-top: 1px solid var(--border-subtle);
+}
+.scene-playbar button { padding: 3px 5px; }
+.scene-playbar label {
+  flex: 1 1 205px;
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.scene-playbar input {
+  flex: 1;
+  margin-block: 0;
+}
+/* Share the bottom inset with the grip, leaving the full slider thumb clear. */
+.diagram-workspace:has(> .scene-studio > .scene-playbar) + .diagram-resize-y {
+  position: relative;
+  height: 6px;
+  margin-top: -6px;
+  touch-action: none;
+}
+.diagram-workspace:has(> .scene-studio > .scene-playbar) + .diagram-resize-y::after {
+  height: 2px;
+}
+.scene-playbar output {
+  font-variant-numeric: tabular-nums;
+  min-width: 4ch;
+  text-align: right;
+  color: var(--accent);
+}
+.scene-studio .scene-picked {
+  right: 10px;
+  top: 10px;
+  cursor: pointer;
+  padding: 8px;
+}
+.scene-hint {
+  position: absolute;
+  bottom: 9px;
+  left: 12px;
+  pointer-events: none;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+.scene-studio .scene-error {
+  bottom: 5px;
+  left: 8px;
+  color: var(--danger);
+  max-width: 90%;
+}
+@container (max-width: 460px) {
+  .scene-hint {
+    display: none;
+  }
+  .scene-studio .scene-picked {
+    top: 56px;
+  }
+}
+.scene-minimap {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: min(144px, 26%);
+  height: auto;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-sm);
+  touch-action: none;
+  cursor: crosshair;
+}
+.scene-stage:has(.scene-inspector) .scene-minimap {
+  right: auto;
+  left: 10px;
+  bottom: 28px;
+}

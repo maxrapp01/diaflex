@@ -1,3 +1,5 @@
+import { NestMenu, type NestKind } from './NestMenu';
+import { InlineSketchTools } from './InlineSketchTools';
 import { libraryAdapter, watchLibrary } from '../store/library';
 import { parseSketchLink } from '../utils/pageLinkClicks';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -32,6 +34,7 @@ export interface ExcalidrawCanvasProps {
   /** A modal keeps a local draft until the reader presses Save. */
   draftRef?: React.RefObject<SketchData | null>;
   onChange: (next: SketchData) => void;
+  onNest?: (id: string, title: string, kind: NestKind) => void;
   onOpenPageLink?: (ref: string, newPane: boolean) => boolean;
 }
 
@@ -44,8 +47,10 @@ const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
   onViewportChange,
   onChange,
   draftRef,
+  onNest,
   onOpenPageLink,
 }) => {
+  const [picked, setPicked] = useState<string>();
   const [loadedFiles, setLoadedFiles] = useState<BinaryFiles | null>(null);
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const [canvas, setCanvas] = useState<ExcalidrawImperativeAPI | null>(null);
@@ -168,6 +173,7 @@ const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
       if (selSig !== lastSelectionSigRef.current) {
         lastSelectionSigRef.current = selSig;
         reportSketchSelection(blockId, selIds);
+        setPicked(selIds.length === 1 ? selIds[0] : undefined);
       }
 
       const nonDeleted = elements.filter((el) => !el.isDeleted) as unknown as Record<string, unknown>[];
@@ -263,8 +269,24 @@ const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
   }
 
   return (
+    <>
+    {draftRef && canvas && <InlineSketchTools api={canvas} />}
     <div className="sketch-excalidraw-host">
       <Excalidraw
+        renderTopRightUI={() => {
+          if (!onNest || !picked || !canvas) return null;
+          const elements = canvas.getSceneElements();
+          const item = elements.find(el => el.id === picked);
+          if (!item || item.link) return null;
+          const label = elements.find(el => el.type === 'text' && (el.id === picked || el.containerId === picked));
+          return <NestMenu onChoose={kind => {
+            if (pendingRef.current) {
+              onChangeRef.current(pendingRef.current);
+              pendingRef.current = null;
+            }
+            onNest(picked, label?.type === 'text' ? label.text : 'Detail', kind);
+          }} />;
+        }}
         excalidrawAPI={(api) => {
           apiRef.current = api;
           setCanvas(api);
@@ -281,7 +303,7 @@ const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
           }
         }}
         onLinkOpen={handleLinkOpen}
-        autoFocus={false}
+        autoFocus={!!draftRef}
         handleKeyboardGlobally={false}
         aiEnabled={false}
         UIOptions={{
@@ -316,6 +338,7 @@ const ExcalidrawCanvas: React.FC<ExcalidrawCanvasProps> = ({
         </WelcomeScreen>
       </Excalidraw>
     </div>
+    </>
   );
 };
 

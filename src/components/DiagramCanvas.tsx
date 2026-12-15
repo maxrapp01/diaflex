@@ -1,3 +1,5 @@
+import { drillIcon } from './drillIcons';
+import { CanvasMinimap } from './CanvasMinimap';
 import { useRevealShape } from './ConnectionCue';
 import type { OverlayImage } from '../utils/overlayImages';
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -8,7 +10,6 @@ import {
   AlignEndVertical,
   AlignStartHorizontal,
   AlignStartVertical,
-  ArrowDownRight,
   Group,
   Trash2,
   TriangleAlert,
@@ -61,6 +62,7 @@ interface DiagramCanvasProps {
   zoomControl?: { dir: 'in' | 'out'; seq: number };
   onZoomChange?: (zoom: number) => void;
   pageNames: Record<string, string>;
+  canvasTargets: ReadonlyMap<string, string>;
   openDrillLinkMap?: Record<string, DrillLink>;
   hoveredLinkPageId?: string | null;
   onHoverLinkPage?: (pageId: string | null) => void;
@@ -239,6 +241,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
   zoomControl,
   onZoomChange,
   pageNames,
+  canvasTargets,
   openDrillLinkMap,
   hoveredLinkPageId,
   onHoverLinkPage,
@@ -998,6 +1001,8 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
     );
   }, [diagram.nodes, diagram.subgraphs, diagram.legend, colorKey, editable]);
 
+  const worldTransform = `translate(${view.x}, ${view.y}) scale(${view.zoom})`;
+
   // Minimap bounds
   const minimapBounds = useMemo(() => {
     if (!showMinimap || (diagram.nodes.length === 0 && diagram.subgraphs.length === 0)) return null;
@@ -1079,10 +1084,10 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
         <defs>
           <pattern
             id={`grid-${uid}`}
-            width={GRID_SIZE * view.zoom}
-            height={GRID_SIZE * view.zoom}
+            width={GRID_SIZE}
+            height={GRID_SIZE}
             patternUnits="userSpaceOnUse"
-            patternTransform={`translate(${view.x % (GRID_SIZE * view.zoom)}, ${view.y % (GRID_SIZE * view.zoom)})`}
+            patternTransform={worldTransform}
           >
             <circle cx={1} cy={1} r={1} fill="var(--canvas-dot)" />
           </pattern>
@@ -1112,7 +1117,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
           data-canvas-bg="1"
         />
 
-        <g transform={`translate(${view.x}, ${view.y}) scale(${view.zoom})`}>
+        <g transform={worldTransform}>
           {/* 1. Subgraphs */}
           {sortedSubgraphs.map((sg) => {
             const spec = subgraphStyle(sg.color);
@@ -1152,7 +1157,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                     width={sg.width + 12}
                     height={sg.height + 12}
                     rx={13}
-                    style={{ stroke: openLink.color }}
+                    style={{ stroke: openLink.color, color: openLink.color }}
                   />
                 )}
                 <rect
@@ -1417,7 +1422,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                     width={node.width + 14}
                     height={node.height + 14}
                     rx={11}
-                    style={{ stroke: openLink.color }}
+                    style={{ stroke: openLink.color, color: openLink.color }}
                   />
                 )}
 
@@ -1675,12 +1680,15 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
             if (!target) return null;
             const group = 'title' in item;
             const link = openDrillLinkMap?.[target];
+            const kind = canvasTargets.get(target) ?? 'page';
+            const Icon = drillIcon(kind);
             const width = link ? 34 : 20;
             const x = item.x + item.width - width + (group ? -7 : 6);
             const y = item.y + (group ? 7 : -9);
             return (
               <g key={(group ? 'sg-' : 'node-') + item.id}
                 transform={`translate(${x}, ${y})`} data-page-link={target}
+                data-drill-kind={kind}
                 style={{ cursor: 'pointer' }}
                 onPointerEnter={() => link && onHoverLinkPage?.(target)}
                 onPointerLeave={() => onHoverLinkPage?.(null)}
@@ -1691,13 +1699,13 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                   onHoverLinkPage?.(null);
                   onDrillDown(target, e.metaKey || e.ctrlKey);
                 }}>
-                <title>{`Open ${pageNames[target] ?? 'subpage'} (Cmd+click to open beside)`}</title>
+                <title>{`Open ${kind} · ${pageNames[target] ?? 'subpage'} (Cmd+click to open beside)`}</title>
                 <rect width={width} height={20} rx={5} fill={link?.color ?? 'var(--bg-elevated)'}
                   stroke={link?.color ?? 'var(--accent)'} strokeWidth={1.3} />
                 {link && <text x={9} y={14} fill="#ffffff" fontSize={11} fontWeight={700}
                   textAnchor="middle">{link.index}</text>}
                 <g transform={`translate(${link ? 17 : 3.5}, 3.5)`} color={link ? '#ffffff' : 'var(--accent)'}>
-                  <ArrowDownRight size={13} />
+                  <Icon size={13} />
                 </g>
               </g>
             );
@@ -1757,13 +1765,10 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
 
       {/* Minimap */}
       {showMinimap && minimapBounds && (
-        <div className="canvas-minimap">
-          <svg
-            width="100%"
-            height="100%"
-            viewBox={`${minimapBounds.minX} ${minimapBounds.minY} ${minimapBounds.w} ${minimapBounds.h}`}
-            preserveAspectRatio="xMidYMid meet"
-          >
+        <CanvasMinimap bounds={minimapBounds} view={view}
+          move={next => { userMovedRef.current = true; setView(next); }}
+          fit={() => { userMovedRef.current = false; fitView(); }}>
+            {drawings.map(d => <image key={d.anchor} {...d} />)}
             {diagram.subgraphs.map((s) => (
               <rect
                 key={s.id}
@@ -1788,8 +1793,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                 fill={COLOR_MAP[n.color]?.swatch ?? '#64748b'}
               />
             ))}
-          </svg>
-        </div>
+        </CanvasMinimap>
       )}
     </div>
   );

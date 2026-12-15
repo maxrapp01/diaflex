@@ -1,3 +1,4 @@
+import { liveSceneView } from '../scene/liveView';
 /**
  * Turns what the user grabbed (a text selection or a screen region with marks) into
  * compact, AI-friendly metadata: which pane, page, block, sketch tab, PDF page and
@@ -35,7 +36,7 @@ interface ContextInput {
 }
 
 function blockTitle(block: PageBlock): string | undefined {
-  if (block.type === 'diagram' || block.type === 'sketch') return block.title || undefined;
+  if (isCanvas(block)) return block.title || undefined;
   if (block.type === 'markdown') {
     const clean = (l: string) =>
       l
@@ -66,8 +67,9 @@ function intersect(a: Rect, b: DOMRect): number {
 function describeBlock(
   input: ContextInput,
   page: PageItem,
-  blockId: string
-): Pick<NoteAnchor, 'blockId' | 'blockType' | 'blockTitle' | 'sketchTabId' | 'sketchTabTitle' | 'selectedIds' | 'inColumn'> {
+  blockId: string,
+  paneId?: string
+): Pick<NoteAnchor, 'liveScene' | 'blockId' | 'blockType' | 'blockTitle' | 'sketchTabId' | 'sketchTabTitle' | 'selectedIds' | 'inColumn'> {
   const block = findBlockById(page.blocks, blockId);
   if (!block) return { blockId };
   const out: ReturnType<typeof describeBlock> = {
@@ -79,6 +81,7 @@ function describeBlock(
   if (isCanvas(block)) {
     const view = canvasView(block, input.activeSketchTabs[block.id]);
     out.blockType = view.type;
+    if (view.type === 'scene') out.liveScene = liveSceneView(block.id, paneId, input.lightbox?.blockId === block.id);
     out.sketchTabId = view.activeTab.id;
     out.sketchTabTitle = view.activeTab.title;
   }
@@ -127,7 +130,7 @@ export function readTextSelection(input: ContextInput): { text: string; rect: Re
     } else {
       const blockEl = el.closest<HTMLElement>('[data-block-id]');
       if (blockEl?.dataset.blockId) {
-        Object.assign(anchor, describeBlock(input, owner.page, blockEl.dataset.blockId));
+        Object.assign(anchor, describeBlock(input, owner.page, blockEl.dataset.blockId, owner.paneId));
         const source = findBlockById(owner.page.blocks, blockEl.dataset.blockId);
         if (source?.type === 'markdown' && text.length <= 4000) {
           const prefix = range.cloneRange();
@@ -234,7 +237,7 @@ export function anchorForRegion(input: ContextInput, region: Rect): NoteAnchor |
     }
     anchor.pdfPage = bestSheet?.n ?? getPdfViewState(owner.page.id)?.currentPage;
   } else if (primaryHit && primaryHit.pageId === owner.page.id) {
-    Object.assign(anchor, describeBlock(input, owner.page, primaryHit.blockId));
+    Object.assign(anchor, describeBlock(input, owner.page, primaryHit.blockId, owner.paneId));
   }
 
   if (hits.length > 0) {

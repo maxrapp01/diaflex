@@ -13,6 +13,7 @@ export function InlineSketch({ json, save, id }: { json: string; save: (token: s
   const [theme, setTheme] = useState(getEffectiveScheme);
   const [sketch, setSketch] = useState<SketchData>();
   const [image, setImage] = useState('');
+  const [wide, setWide] = useState(false);
   const [failed, setFailed] = useState(false);
   const [editing, setEditing] = useState(false);
   const draft = useRef<SketchData | null>(null);
@@ -28,6 +29,7 @@ export function InlineSketch({ json, save, id }: { json: string; save: (token: s
       const preview = await renderSketchToSvgString(sketch, theme, { padding: 5, exportBackground: false });
       if (!cancelled && preview) {
         url = URL.createObjectURL(new Blob([preview.svg], { type: 'image/svg+xml' }));
+        setWide(preview.width > 170 || preview.height > 90);
         setImage(url);
       }
     }).catch(() => { if (!cancelled) setFailed(true); });
@@ -36,7 +38,7 @@ export function InlineSketch({ json, save, id }: { json: string; save: (token: s
 
   if (failed) return <code>Invalid inline sketch</code>;
   return <>
-    <button className="inline-sketch" title="Enlarge or edit sketch" disabled={!sketch} onClick={e => {
+    <button className={wide ? 'inline-sketch inline-sketch-wide' : 'inline-sketch'} title="Enlarge or edit sketch" disabled={!sketch} onClick={e => {
       e.stopPropagation();
       draft.current = null;
       setEditing(!sketch?.elements.length);

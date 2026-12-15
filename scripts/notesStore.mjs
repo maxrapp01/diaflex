@@ -395,7 +395,7 @@ export function describeNote(root, n) {
     question: n.question,
     intent: n.intent?.variant ? `${n.intent.mode}/${n.intent.variant}` : n.intent?.mode ?? 'auto',
     ...(n.intent?.variant === 'map' && {
-      mapping: 'Run pnpm diaflex mappings to locate the closest existing diagram. Extend it with cmd upsertDiagram, or create a nested diagram and link its page ID via %% @drill. Keep existing nodes and links. Render and inspect. Use pnpm diaflex done with the mapping page and block IDs.',
+      mapping: 'Run pnpm diaflex mappings to locate the closest existing diagram. Keep one overview. Extend the closest diagram with cmd upsertDiagram. For depth, put the child diagram first and use %% @drill <node_or_subgraph_id> <page_id> on the parent. Preserve existing links and edits. Verify the target and inspect renders without moving the reader. Use pnpm diaflex done with page, block and tab IDs.',
     }),
     ...(n.intent?.depth ? { depth: n.intent.depth } : {}),
     capture: n.capture?.kind,

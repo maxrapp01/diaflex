@@ -39,6 +39,7 @@ export interface NoteBlockHit {
 }
 
 export interface NoteAnchor {
+  liveScene?: ReturnType<typeof import('../scene/liveView').liveSceneView>;
   paneId?: string;
   pageId: string;
   pageTitle: string;

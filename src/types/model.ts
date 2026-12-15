@@ -140,8 +140,16 @@ export interface SketchTab {
   sketch: SketchData;
 }
 
-export type CanvasTab = SketchTab | { id: string; title: string; diagram: DiagramData };
-export type CanvasBlock = DiagramBlock | SketchBlock;
+export interface SceneBlock extends CanvasBase {
+  id: string;
+  type: 'scene';
+  title: string;
+  height?: number;
+  scene: import('../scene/scene').Scene;
+}
+
+export type CanvasTab = { id: string; title: string; scene: SceneBlock['scene'] } | SketchTab | { id: string; title: string; diagram: DiagramData };
+export type CanvasBlock = DiagramBlock | SketchBlock | SceneBlock;
 
 export interface SketchBlock extends CanvasBase {
   id: string;
@@ -152,7 +160,7 @@ export interface SketchBlock extends CanvasBase {
   sketch: SketchData;
 }
 
-export type LeafBlock = MarkdownBlock | DiagramBlock | SketchBlock;
+export type LeafBlock = MarkdownBlock | CanvasBlock;
 
 export interface ColumnsBlock {
   id: string;
@@ -197,6 +205,8 @@ export interface PaneItem {
   pageId: string | null;
   /** When set, the pane focuses directly on a single diagram block inside the page */
   focusedBlockId?: string;
+  /** Actual diagram ancestors, including shortcuts across the page tree. */
+  diagramTrail?: { pageId: string; blockId: string; tabId: string }[];
   /** Sticky panes remain anchored in view and are never overwritten by tree navigation */
   sticky: boolean;
   /** Width in px when multi-pane is active */

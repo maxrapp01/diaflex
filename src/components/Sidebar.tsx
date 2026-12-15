@@ -117,10 +117,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const pinnedIds = useMemo(() => new Set(pinnedPages.map((p) => p.id)), [pinnedPages]);
 
   const activePane = state.panes.find((p) => p.id === state.activePaneId);
-  const stickyPageIds = useMemo(
-    () => new Set(state.panes.filter((p) => p.sticky).map((p) => p.pageId)),
-    [state.panes]
-  );
 
   const filteredPages = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -221,9 +217,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     const hasKids = kids.length > 0;
     const expanded = Boolean(state.expandedPageIds[page.id]);
     const isActive = activePane?.pageId === page.id;
-    const isSticky = stickyPageIds.has(page.id);
+    const indent = depth === 0 ? 0 : (compact ? 4 : 6) + (depth - 1) * (compact ? 8 : 10);
     const diagramCount = compact ? 0 : flattenLeafBlocks(page.blocks).filter(
-      (b) => b.type === 'diagram' || b.type === 'sketch'
+      (b) => b.type === 'diagram' || b.type === 'sketch' || b.type === 'scene'
     ).length;
 
     return (
@@ -231,7 +227,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <div
           className={`tree-row${isActive ? ' open-active' : ''}`}
           {...dropTarget({ id: page.id })}
-          style={{ paddingLeft: `min(${2 + depth * (compact ? 8 : 10)}px, 30%)` }}
+          style={{ paddingLeft: `min(${2 + indent}px, 30%)` }}
           data-root={depth === 0 || undefined}
           data-page-link={page.id}
           draggable={renamingId !== page.id}
@@ -295,7 +291,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
           )}
 
           <div className="tree-badges">
-            {isSticky && <span className="tree-dot-pin" title="Pinned in sticky pane" />}
             {page.pdf && <span className="pdf-tree-badge">PDF</span>}
             {diagramCount > 0 && (
               <span style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>{diagramCount}</span>
@@ -385,7 +380,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <div className="sidebar-section-bar" {...dropTarget({ section: 'pinned' })}>
             <span>Pinned</span>
           </div>
-          <div className="tree-pinned">{pinnedPages.map((p) => renderNode(p, 0))}</div>
+          <div className="tree-pinned scroller">{pinnedPages.map((p) => renderNode(p, 0))}</div>
         </>
       )}
 
@@ -449,31 +444,29 @@ export const Sidebar: React.FC<SidebarProps> = ({
         )}
       </div>
 
-      <PageShelf />
       <div className="sidebar-footer">
+        <PageShelf />
         <button
           type="button"
-          className="btn btn-ghost btn-sm"
+          className="icon-btn"
           title="Export .md"
           aria-label="Export .md"
           onClick={() => onOpenExportModal()}
         >
           <Download size={13} />
-          {state.sidebarWidth >= 232 && 'Export .md'}
         </button>
         <button
           type="button"
-          className="btn btn-ghost btn-sm"
+          className="icon-btn"
           aria-label="Color key"
           title="Workspace color key: what each color means in every diagram"
           onClick={onOpenColorKey}
         >
           <Palette size={13} />
-          {state.sidebarWidth >= 232 && 'Color key'}
         </button>
         <button
           type="button"
-          className="btn btn-ghost btn-sm"
+          className="icon-btn"
           title={scheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           aria-label={scheme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           onClick={() => setScheme(toggleColorScheme())}

@@ -19,7 +19,7 @@ Only run this when the user invoked `/listen` or asked you in words to listen fo
 
 Verify the name and current session with `pnpm diaflex listeners`. Tell the user the name shown beside Send. When multiple chats listen, the user can choose the destination in Ask or Queue. Only the chosen chat can claim a directed request. The app's **Focus** pill (top right) turns light green while a session listens, in the tab agents follow (the one the user last clicked in).
 
-**Diagram → Mappings (`diagram/map`, formerly `write/map`).** Use the Mappings section of the Diaflex skill, even with no typed question. Find the best diagram via `pnpm diaflex mappings`, extend or nest it, verify the render and record the page and block for History.
+**Diagram → Mappings (`diagram/map`, formerly `write/map`).** Use the Mappings section of the Diaflex skill, even with no typed question. Find the best diagram via `pnpm diaflex mappings`, extend it or link the exact node or subgraph with `%% @drill` to a child whose diagram comes first. Keep one overview. Verify the saved link and render, then record the page, block and tab for History.
 
 To stop listening later: `pnpm diaflex unlisten`.
 

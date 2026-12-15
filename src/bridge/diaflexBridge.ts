@@ -1,5 +1,9 @@
+import { liveSceneView } from '../scene/liveView';
+import { components, loadPresets, savePreset, insertPreset } from '../scene/library';
+import { patchScene, readScene } from '../scene/scene';
+import type { RenderOptions } from '../scene/geometry';
 import { inlineSketches } from '../utils/inlineSketches';
-import { readLibrary, copyItem, searchLibrary } from '../store/library';
+import { importLibrary, readLibrary, copyItem, searchLibrary } from '../store/library';
 import { readOverlay, replaceOverlay } from '../utils/diagramOverlays';
 import { overlayImages } from '../utils/overlayImages';
 import type { NestSource } from '../notes/nest';
@@ -128,11 +132,13 @@ export interface DiaflexLiveApi {
   renderBlock: (
     pageRef?: string,
     blockId?: string,
-    opts?: { theme?: 'light' | 'dark'; pdfPage?: number; tab?: string; clean?: boolean; inline?: number }
+    opts?: { theme?: 'light' | 'dark'; pdfPage?: number; tab?: string; clean?: boolean; inline?: number;
+      /** 3D only: steps and views to draw, slider values to try, or the reader's current camera and step. */
+      scene?: RenderOptions & { live?: boolean } }
   ) => Promise<{
     pageId: string;
     blockId: string;
-    blockType: 'diagram' | 'sketch' | 'pdf';
+    blockType: CanvasBlock['type'] | 'pdf';
     title: string;
     dataURL: string;
     width: number;
@@ -169,6 +175,9 @@ export interface DiaflexLiveApi {
     scope?: 'window' | 'workspace' | 'pane';
     scale?: number;
   }) => Promise<ScreenshotResult>;
+  moveBlock: (pageRef: string, blockId: string, direction: 'up' | 'down') => {
+    pageId: string; blockId: string; index: number;
+  };
   deleteBlock: (pageRef: string, blockId: string) => { pageId: string; deletedBlockId: string };
   setEditMode: (editing: boolean) => { editMode: boolean };
 }
@@ -216,6 +225,10 @@ function summarizeBlock(block: PageBlock): Record<string, unknown> {
       preview: firstLine.slice(0, 80),
     };
   }
+  if (block.type === 'scene') return {
+    id: block.id, type: block.type, title: block.title, objectCount: block.scene.objects.length,
+    ...(block.tabs?.length ? { tabs: summarizeCanvasTabs(block) } : {}),
+  };
   if (block.type === 'diagram') {
     return {
       id: block.id,
@@ -254,6 +267,7 @@ function activeTabInfo(block: CanvasBlock, activeId?: string) {
 function summarizeCanvasTabs(block: CanvasBlock) {
   return listCanvasTabs(block).map((t) => 'diagram' in t
     ? { id: t.id, title: t.title, type: 'diagram', nodeCount: t.diagram.nodes.length }
+    : 'scene' in t ? { id: t.id, title: t.title, type: 'scene', objectCount: t.scene.objects.length }
     : { id: t.id, title: t.title, type: 'sketch', elementCount: countSketchElements(t.sketch) });
 }
 
@@ -303,7 +317,7 @@ function serializeBlockFull(c: WorkspaceContextValue, block: PageBlock, activeOn
     return brief ? summarizeBlock(block) : { id: block.id, type: 'markdown' as const, content: block.content };
   }
   const view = canvasView(block, c.activeSketchTabs[block.id]);
-  const source = (tab: CanvasTab) => 'diagram' in tab ? {
+  const source = (tab: CanvasTab) => 'scene' in tab ? { type: 'scene', scene: tab.scene } : 'diagram' in tab ? {
     type: 'diagram',
     mermaid: serializeDiagramToMermaid(tab.diagram, {
       includeStyles: true, includePositions: true, colorKey: c.state.colorKey,
@@ -323,7 +337,7 @@ function serializeBlockFull(c: WorkspaceContextValue, block: PageBlock, activeOn
       mainType: block.type,
       tabs: summarizeCanvasTabs(block),
       tabActions: {
-        add: 'addTab', types: ['sketch', 'diagram'], select: 'setTab', read: 'getTab', list: 'listTabs',
+        add: 'addTab', types: ['sketch', 'diagram', 'scene'], select: 'setTab', read: 'getTab', list: 'listTabs',
       },
     } : {
       type: block.type,
@@ -451,6 +465,7 @@ export function useDiaflexLiveBridge(): void {
               ...(isCanvas(b) ? activeTabInfo(b, c.activeSketchTabs[b.id]) : {}),
               visibility: pane.focusedBlockId === b.id ? 1 : vis.get(b.id) ?? 0,
               selection: getBlockSelection(b.id),
+              liveScene: liveSceneView(b.id, pane.id),
             }));
 
           return {
@@ -479,6 +494,7 @@ export function useDiaflexLiveBridge(): void {
                 pageId: primary.page.id,
                 pageTitle: primary.page.title,
                 selection: getBlockSelection(primary.block.id),
+                liveScene: liveSceneView(primary.block.id, activePane?.id, Boolean(c.lightboxTarget)),
                 ...serializeBlockFull(c, primary.block, true, brief),
               }
             : null,
@@ -674,10 +690,10 @@ export function useDiaflexLiveBridge(): void {
         const page = findPage(c, pageRef);
         let targetId = opts.blockId;
         const rawExisting = targetId ? findBlockById(page.blocks, targetId) : undefined;
-        if (targetId && !isCanvas(rawExisting)) throw new Error('Expected a diagram or sketch blockId.');
+        if (targetId && !isCanvas(rawExisting)) throw new Error('Expected a canvas blockId.');
         if (!targetId && opts.tab) throw new Error('Supply blockId when targeting a tab. Use title for a new block.');
         const tab = isCanvas(rawExisting) ? findCanvasTab(rawExisting, opts.tab?.trim() || MAIN_SKETCH_TAB_ID) : undefined;
-        if (tab && !('diagram' in tab)) throw new Error('This tab is a sketch. Choose a new tab title for the diagram.');
+        if (tab && !('diagram' in tab)) throw new Error('Choose a diagram tab or a new tab title.');
         const parsed = parseMermaidToDiagram(opts.mermaid, tab?.diagram);
         const own = {
           ...parsed.diagram,
@@ -707,10 +723,10 @@ export function useDiaflexLiveBridge(): void {
         const page = findPage(c, pageRef);
         let targetId = opts.blockId;
         const rawExisting = targetId ? findBlockById(page.blocks, targetId) : undefined;
-        if (targetId && !isCanvas(rawExisting)) throw new Error('Expected a diagram or sketch blockId.');
+        if (targetId && !isCanvas(rawExisting)) throw new Error('Expected a canvas blockId.');
         if (!targetId && opts.tab) throw new Error('Supply blockId when targeting a tab. Use title for a new block.');
         const tab = isCanvas(rawExisting) ? findCanvasTab(rawExisting, opts.tab?.trim() || MAIN_SKETCH_TAB_ID) : undefined;
-        if (tab && !('sketch' in tab)) throw new Error('This tab is a diagram. Choose a new tab title for the sketch.');
+        if (tab && !('sketch' in tab)) throw new Error('Choose a sketch tab or a new tab title.');
         const existingSketch = tab?.sketch ?? { elements: [] };
         const rawPayload =
           opts.json !== undefined
@@ -852,7 +868,7 @@ export function useDiaflexLiveBridge(): void {
 
         if (!pageRef && !blockId) {
           const primary = resolvePrimaryTarget(c);
-          if (primary && (primary.block.type === 'diagram' || primary.block.type === 'sketch')) {
+          if (primary && isCanvas(primary.block)) {
             targetPage = primary.page;
             targetBlock = primary.block;
           }
@@ -887,9 +903,7 @@ export function useDiaflexLiveBridge(): void {
         if (!targetBlock) {
           const found = blockId
             ? findBlockById(targetPage.blocks, blockId)
-            : flattenLeafBlocks(targetPage.blocks).find(
-                (b) => b.type === 'sketch' || b.type === 'diagram'
-              );
+            : flattenLeafBlocks(targetPage.blocks).find(isCanvas);
           if (opts?.inline !== undefined) {
             const scene = found?.type === 'markdown' && inlineSketches(found.content)[opts.inline - 1];
             if (!scene || !found) throw new Error('Choose a Markdown block and inline sketch number, starting at 1.');
@@ -898,21 +912,32 @@ export function useDiaflexLiveBridge(): void {
             if (!rendered) throw new Error('Inline sketch is empty.');
             return { pageId: targetPage.id, blockId: found.id, blockType: 'sketch', title: 'Inline sketch', ...rendered };
           }
-          targetBlock =
-            found && (found.type === 'diagram' || found.type === 'sketch') ? found : undefined;
+          targetBlock = isCanvas(found) ? found : undefined;
         }
 
-        if (!targetBlock || (targetBlock.type !== 'diagram' && targetBlock.type !== 'sketch')) {
+        if (!isCanvas(targetBlock)) {
           throw new Error(
             blockId
-              ? `No diagram or sketch block "${blockId}" on page "${targetPage.title}".`
-              : `No diagram or sketch block found on page "${targetPage.title}".`
+              ? `No canvas block "${blockId}" on page "${targetPage.title}".`
+              : `No canvas block found on page "${targetPage.title}".`
           );
         }
 
         const tab = opts?.tab
           ? requireCanvasTab(targetBlock, opts.tab)
           : canvasView(targetBlock, c.activeSketchTabs[targetBlock.id]).activeTab;
+        if ('scene' in tab) {
+          const { renderScene } = await import('../scene/geometry');
+          const { live, ...how } = opts?.scene ?? {};
+          if (live) {
+            const view = liveSceneView(targetBlock.id) ?? liveSceneView(targetBlock.id, undefined, true);
+            if (view?.tabId !== tab.id || !view.camera) throw new Error('Open this 3D tab in a pane to render the live view.');
+            how.camera = view.camera;
+            how.frames ??= [view.frame];
+          }
+          return { pageId: targetPage.id, blockId: targetBlock.id, tabId: tab.id, blockType: 'scene',
+            title: tab.title, ...renderScene(tab.scene, theme, c.state.pages, how) };
+        }
         if ('sketch' in tab) {
           const rendered = await renderSketchToPngDataUrl(tab.sketch, theme, { padding: 24 });
           if (!rendered) {
@@ -933,7 +958,8 @@ export function useDiaflexLiveBridge(): void {
         const rendered = await renderDiagramToPngDataUrl(
           opts?.clean ? { ...tab.diagram, overlays: undefined } : tab.diagram,
           theme,
-          c.state.colorKey
+          c.state.colorKey,
+          c.state.pages
         );
         if (!rendered) {
           throw new Error(`Diagram "${targetBlock.title}" is empty and cannot be rendered.`);
@@ -1036,6 +1062,18 @@ export function useDiaflexLiveBridge(): void {
           paneId,
           scale: opts?.scale,
         });
+      },
+
+      moveBlock(pageRef, blockId, direction) {
+        const c = ctxRef.current;
+        const page = findPage(c, pageRef);
+        if (direction !== 'up' && direction !== 'down') throw new Error('Use direction "up" or "down".');
+        const index = page.blocks.findIndex(b => b.id === blockId);
+        if (index < 0) throw new Error('Expected a top-level block on this page.');
+        const next = index + (direction === 'up' ? -1 : 1);
+        if (next < 0 || next >= page.blocks.length) return { pageId: page.id, blockId, index };
+        c.moveBlock(page.id, blockId, direction);
+        return { pageId: page.id, blockId, index: next };
       },
 
       deleteBlock(pageRef, blockId) {
@@ -1212,13 +1250,43 @@ export function useDiaflexLiveBridge(): void {
                 const tab = args.tab ? requireCanvasTab(block, String(args.tab)) : view.activeTab;
                 result = {
                   ...ref, tabId: tab.id, title: tab.title, url: tabUrl(page.id, block.id, tab.id),
-                  ...('diagram' in tab
+                  ...('scene' in tab ? { type: 'scene', scene: tab.scene } : 'diagram' in tab
                     ? { type: 'diagram', mermaid: serializeDiagramToMermaid(tab.diagram, {
                         includeStyles: true, includePositions: true, colorKey: c.state.colorKey,
                       }) }
                     : { type: 'sketch', compact: sketchToCompactDocument(tab.sketch) }),
                 };
               }
+              break;
+            }
+            case 'listScenePresets':
+              result = { builtIn: components, saved: loadPresets() };
+              break;
+            case 'saveScenePreset':
+            case 'insertScenePreset': {
+              if (msg.action === 'saveScenePreset' && args.object !== undefined) {
+                const data = readScene({ objects: [args.object] });
+                result = savePreset(data, data.objects[0].id);
+                break;
+              }
+              const c = ctxRef.current;
+              const page = findPage(c, String(args.pageRef ?? ''));
+              const block = findBlockById(page.blocks, String(args.blockId ?? ''));
+              if (!isCanvas(block)) throw Error('Supply an existing canvas blockId.');
+              const tab = requireCanvasTab(block, String(args.tab ?? MAIN_SKETCH_TAB_ID));
+              if (!('scene' in tab)) throw Error('Choose a 3D tab.');
+              if (msg.action === 'saveScenePreset') {
+                result = savePreset(tab.scene, String(args.objectId ?? ''));
+              } else {
+                const { scene, objectId } = insertPreset(tab.scene, String(args.id ?? ''), args.position);
+                c.updateScene(page.id, block.id, tab.id, scene);
+                result = { pageId: page.id, blockId: block.id, tabId: tab.id, objectId };
+              }
+              break;
+            }
+            case 'importLibrary': {
+              const added = await importLibrary(new Blob([JSON.stringify(args.pack)], { type: 'application/json' }));
+              result = { added, total: (await readLibrary()).length };
               break;
             }
             case 'searchLibrary':
@@ -1273,11 +1341,51 @@ export function useDiaflexLiveBridge(): void {
                 elementCount: layer.elements.length, url: tabUrl(page.id, block.id, tab.id) };
               break;
             }
-            case 'addTab': {
+            case 'patchScene': {
+              // Applied to the scene as it is now, so a move the reader just made survives the edit.
               const c = ctxRef.current;
               const page = findPage(c, String(args.pageRef ?? args.page ?? ''));
               const block = findBlockById(page.blocks, String(args.blockId ?? ''));
-              if (!isCanvas(block)) throw new Error('Use context to find a diagram or sketch blockId.');
+              if (!isCanvas(block)) throw Error('Use context to find a canvas blockId.');
+              const tab = requireCanvasTab(block, String(args.tab ?? 'main'));
+              if (!('scene' in tab)) throw Error('Choose a 3D tab.');
+              const scene = patchScene(tab.scene, args.patch);
+              c.updateScene(page.id, block.id, tab.id, scene);
+              result = { pageId: page.id, blockId: block.id, tabId: tab.id, objectIds: scene.objects.map(o => o.id),
+                url: tabUrl(page.id, block.id, tab.id) };
+              break;
+            }
+            case 'upsertScene':
+            case 'addTab': {
+              if (msg.action === 'upsertScene' || args.type === 'scene') {
+                const c = ctxRef.current;
+                const page = findPage(c, String(args.pageRef ?? args.page ?? ''));
+                const raw = args.blockId ? findBlockById(page.blocks, String(args.blockId)) : undefined;
+                const scene = readScene(args.scene);
+                let blockId: string, tabId: string;
+                if (msg.action === 'addTab') {
+                  if (!isCanvas(raw)) throw Error('Specify a canvas blockId.');
+                  const title = String(args.title ?? '').trim();
+                  if (!title || findCanvasTab(raw, title)) throw Error('Supply a unique new tab title.');
+                  blockId = raw.id;
+                  tabId = c.addSketchTab(page.id, blockId, { title, scene, background: true });
+                } else {
+                  if (args.blockId && !isCanvas(raw)) throw Error('Unknown canvas blockId.');
+                  if (args.tab && !raw) throw Error('Specify blockId with tab.');
+                  const tab = isCanvas(raw) ? requireCanvasTab(raw, String(args.tab ?? 'main')) : undefined;
+                  if (tab && !('scene' in tab)) throw Error('Choose a 3D tab or use addTab.');
+                  blockId = isCanvas(raw) ? raw.id : c.addBlock(page.id, 'scene', typeof args.afterBlockId === 'string' ? args.afterBlockId : undefined, { autoEdit: false });
+                  tabId = tab?.id ?? 'main';
+                  c.updateScene(page.id, blockId, tabId, scene);
+                  if (args.title && tabId === 'main') c.updateDiagramBlockMeta(page.id, blockId, { title: String(args.title) });
+                }
+                result = { pageId: page.id, blockId, tabId, url: tabUrl(page.id, blockId, tabId) };
+                break;
+              }
+              const c = ctxRef.current;
+              const page = findPage(c, String(args.pageRef ?? args.page ?? ''));
+              const block = findBlockById(page.blocks, String(args.blockId ?? ''));
+              if (!isCanvas(block)) throw new Error('Use context to find a canvas blockId.');
               const title = String(args.title ?? args.tab ?? '').trim();
               if (!title || findCanvasTab(block, title)) throw new Error('Supply a unique new tab title.');
               const ref = { pageRef: page.id, blockId: block.id, tab: title };
@@ -1288,7 +1396,7 @@ export function useDiaflexLiveBridge(): void {
                 const added = api.upsertDiagram(page.id, { ...ref, mermaid: args.mermaid });
                 result = { ...added, url: tabUrl(page.id, block.id, added.tabId) };
               } else {
-                throw new Error('Use type "sketch" with elements or "diagram" with mermaid.');
+                throw new Error('Use type "sketch" with elements, "diagram" with mermaid or "scene" with scene.');
               }
               break;
             }
@@ -1356,6 +1464,7 @@ export function useDiaflexLiveBridge(): void {
                   inline: args.inline === undefined ? undefined : Number(args.inline),
                   ...(typeof args.pdfPage === 'number' ? { pdfPage: args.pdfPage } : {}),
                   ...(typeof args.tab === 'string' && args.tab ? { tab: args.tab } : {}),
+                  ...(args.scene && typeof args.scene === 'object' ? { scene: args.scene as RenderOptions } : {}),
                 }
               );
               break;
@@ -1382,6 +1491,13 @@ export function useDiaflexLiveBridge(): void {
                 scope: args.scope as 'window' | 'workspace' | 'pane' | undefined,
                 scale: typeof args.scale === 'number' ? args.scale : undefined,
               });
+              break;
+            case 'moveBlock':
+              result = api.moveBlock(
+                String(args.pageRef ?? args.page ?? ''),
+                String(args.blockId ?? ''),
+                args.direction as 'up' | 'down'
+              );
               break;
             case 'deleteBlock':
               result = api.deleteBlock(

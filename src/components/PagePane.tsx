@@ -1,9 +1,12 @@
+import { CanvasContext } from './CanvasContext';
 import { ConnectionCue } from './ConnectionCue';
 import { Popover } from './Popover';
 import { usePaneScroll } from './usePaneScroll';
-import { canvasView } from '../utils/sketchTabs';
+import { SceneEditor } from '../scene/SceneEditor';
+import { isCanvas, canvasView } from '../utils/sketchTabs';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Box,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
@@ -41,7 +44,7 @@ export interface DrillParentSource {
   blockId: string;
   /** The originating canvas tab, including mixed diagram and sketch tabs. */
   tabId?: string;
-  sourceKind: 'node' | 'subgraph' | 'sketch' | 'link';
+  sourceKind: 'node' | 'subgraph' | 'scene' | 'sketch' | 'link';
   sourceId: string;
   sourceLabel: string;
   /** Fallback colour when only one end is visible. */
@@ -160,7 +163,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
 
   const rawFocused = page && pane.focusedBlockId ? findBlockById(page.blocks, pane.focusedBlockId) : undefined;
   const focusedBlock =
-    rawFocused && (rawFocused.type === 'diagram' || rawFocused.type === 'sketch') ? canvasView(rawFocused, activeSketchTabs[rawFocused.id]) : undefined;
+    isCanvas(rawFocused) ? canvasView(rawFocused, activeSketchTabs[rawFocused.id]) : undefined;
   const scroll = usePaneScroll(pane, Boolean(page && !page.pdf && !focusedBlock));
   const isTarget = state.targetPaneId === pane.id;
   const targetButton = (
@@ -169,10 +172,11 @@ export const PagePane: React.FC<PagePaneProps> = ({
       className={`icon-btn target-pane-btn${isTarget ? ' is-on' : ''}`}
       title={
         isTarget
-          ? 'Target pane: middle-click on any page link opens it here. Click to turn off'
-          : 'Target pane: middle-click opens pages here'
+          ? 'Target pane: middle-click on any page link opens it here. Press T to turn off'
+          : 'Target pane: middle-click opens pages here (T)'
       }
       aria-label={isTarget ? 'Stop using this pane as the target pane' : 'Make this the target pane for middle-click'}
+      aria-keyshortcuts="t"
       aria-pressed={isTarget}
       onClick={() => setTargetPane(isTarget ? null : pane.id)}
     >
@@ -184,7 +188,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
   if (pane.pageId === null) {
     return (
       <section
-        data-pane-id={pane.id}
+        tabIndex={-1} data-pane-id={pane.id}
         className={`pane-shell is-empty${isActive ? ' is-active' : ''}${isTarget ? ' is-target' : ''}`}
         style={slotStyle}
         onMouseDown={() => setActivePane(pane.id)}
@@ -232,6 +236,11 @@ export const PagePane: React.FC<PagePaneProps> = ({
       );
     }
     const view = canvasView(leaf, activeSketchTabs[leaf.id]);
+    if (view.type === 'scene') return (
+      <SceneEditor pageId={page.id} block={view} paneId={pane.id} focused={false}
+        onToggleFocus={() => setPaneFocusedBlock(pane.id, leaf.id)}
+        onOpenInNewPane={() => openPage(page.id, { newPane: true, focusedBlockId: leaf.id, sourcePaneId: pane.id })} />
+    );
     if (view.type === 'sketch') {
       return (
         <SketchEditor
@@ -278,17 +287,23 @@ export const PagePane: React.FC<PagePaneProps> = ({
     parentSources.find((s) => s.sourceKind !== 'link' && s.parentPageId !== page.id);
 
   const isLinkHovered = Boolean(activeDrillLink && hoveredLinkPageId === pane.pageId);
-  const linkHoverProps = activeDrillLink
-    ? {
-        onMouseEnter: () => setHoveredLinkPageId(pane.pageId),
-        onMouseLeave: () => setHoveredLinkPageId(null),
-      }
-    : {};
+  // Use the pane itself so the expanded edge target never blocks controls or scrolling.
+  const traceConnection = (event: React.MouseEvent<HTMLElement>) => {
+    if (!activeDrillLink) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const edge = Math.min(event.clientX - rect.left, rect.right - event.clientX,
+      event.clientY - rect.top, rect.bottom - event.clientY);
+    const hot = edge <= 12 || (event.target as Element).closest('.pane-header');
+    if (hot) setHoveredLinkPageId(page.id);
+    else if (!hot && isLinkHovered) setHoveredLinkPageId(null);
+  };
 
   return (
     <section
-      data-pane-id={pane.id}
+      tabIndex={-1} data-pane-id={pane.id}
       data-page-id={page.id}
+      onMouseMove={activeDrillLink ? traceConnection : undefined}
+      onMouseLeave={() => { if (isLinkHovered) setHoveredLinkPageId(null); }}
       className={`pane-shell${isActive ? ' is-active' : ''}${isTarget ? ' is-target' : ''}${pane.sticky ? ' is-sticky' : ''}${activeDrillLink ? ' is-drill-child' : ''}`}
       style={
         activeDrillLink
@@ -296,7 +311,6 @@ export const PagePane: React.FC<PagePaneProps> = ({
           : slotStyle
       }
       onMouseDown={() => setActivePane(pane.id)}
-      {...linkHoverProps}
     >
       <ConnectionCue key={"cue-" + scroll.visit} pane={pane} sources={sources} links={openDrillLinkMap} />
       {/* This outline uses the same ink as the source badge. */}
@@ -354,6 +368,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
               {activeDrillLink.index}
             </span>
           )}
+          {focusedBlock && <CanvasContext pageId={page.id} pane={pane} block={focusedBlock} sources={sources} />}
           {path.map((crumb, idx) => (
             <React.Fragment key={crumb.id}>
               {idx > 0 && (
@@ -366,7 +381,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
                 type="button"
                 data-page-link={crumb.id}
                 className={`crumb-btn${idx === path.length - 1 ? ' current' : ''}`}
-                title={`${crumb.title} (Cmd+Click to open in new pane)`}
+                title={focusedBlock && crumb.id === page.id ? 'Show full page' : `${crumb.title} (Cmd+Click to open in new pane)`}
                 onClick={(e) => {
                   if (crumb.id === page.id && !focusedBlock) return;
                   if (crumb.id === page.id && focusedBlock) {
@@ -420,9 +435,11 @@ export const PagePane: React.FC<PagePaneProps> = ({
 
         <div className="pane-header-actions">
           {focusedBlock ? (
-            <Popover label="Pane actions" button={<MoreVertical size={15} />}>
-              <button onClick={() => setTargetPane(isTarget ? null : pane.id)}><Crosshair size={14} />{isTarget ? 'Unset target' : 'Set target pane'}</button>
-              <button onClick={() => togglePaneSticky(pane.id)}><Pin size={14} />{pane.sticky ? 'Unpin pane' : 'Pin pane'}</button>
+            <Popover label="Pane actions" button={isTarget ? <Crosshair size={15} color="var(--accent)" /> : <MoreVertical size={15} />}>
+              <button aria-keyshortcuts="t" onClick={() => setTargetPane(isTarget ? null : pane.id)}><Crosshair size={14} />{isTarget ? 'Unset target' : 'Set target pane'} <kbd>T</kbd></button>
+              <button aria-keyshortcuts="f Alt+p" onClick={() => togglePaneSticky(pane.id)}>
+                <Pin size={14} />{pane.sticky ? 'Unpin pane' : 'Pin pane'} <kbd>F</kbd>
+              </button>
               <button onClick={() => openPage(page.id, { newPane: true, focusedBlockId: pane.focusedBlockId, sourcePaneId: pane.id })}>
                 <Columns2 size={14} />Split pane
               </button>
@@ -433,7 +450,8 @@ export const PagePane: React.FC<PagePaneProps> = ({
           <button
             type="button"
             className={`icon-btn${pane.sticky ? ' active' : ''}`}
-            title={pane.sticky ? 'Unpin sticky pane' : 'Pin as sticky pane'}
+            title={pane.sticky ? 'Unpin sticky pane (F)' : 'Pin as sticky pane (F)'}
+            aria-keyshortcuts="f Alt+p"
             aria-label={pane.sticky ? 'Unpin sticky pane' : 'Pin as sticky pane'}
             onClick={() => togglePaneSticky(pane.id)}
           >
@@ -495,6 +513,11 @@ export const PagePane: React.FC<PagePaneProps> = ({
             onToggleFocus={() => setPaneFocusedBlock(pane.id, undefined)}
           />
         </div>
+      ) : focusedBlock?.type === 'scene' ? (
+        <div className="pane-body-focused" data-block-id={focusedBlock.id} data-block-type="scene">
+          <SceneEditor pageId={page.id} block={focusedBlock} paneId={pane.id} focused toolbarHost={toolbarHost}
+            onToggleFocus={() => setPaneFocusedBlock(pane.id, undefined)} />
+        </div>
       ) : focusedBlock && focusedBlock.type === 'sketch' ? (
         <div className="pane-body-focused" data-block-id={focusedBlock.id} data-block-type={focusedBlock.type}>
           <SketchEditor
@@ -538,6 +561,13 @@ export const PagePane: React.FC<PagePaneProps> = ({
                     onClick={() => addBlock(page.id, 'sketch', '__START__')}
                   >
                     <Plus size={11} /> Sketch
+                  </button>
+                  <button
+                    type="button"
+                    className="insert-pill"
+                    onClick={() => addBlock(page.id, 'scene', '__START__')}
+                  >
+                    <Plus size={11} /> 3D
                   </button>
                   <button
                     type="button"
@@ -642,6 +672,13 @@ export const PagePane: React.FC<PagePaneProps> = ({
                       <button
                         type="button"
                         className="insert-pill"
+                        onClick={() => addBlock(page.id, 'scene', block.id)}
+                      >
+                        <Plus size={11} /> 3D
+                      </button>
+                      <button
+                        type="button"
+                        className="insert-pill"
                         onClick={() => addBlock(page.id, 'columns', block.id)}
                       >
                         <Plus size={11} /> Columns
@@ -669,6 +706,13 @@ export const PagePane: React.FC<PagePaneProps> = ({
                 onClick={() => addBlock(page.id, 'sketch')}
               >
                 <PenTool size={13} /> Add Sketch
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => addBlock(page.id, 'scene')}
+              >
+                <Box size={13} /> Add 3D
               </button>
               <button
                 type="button"
@@ -712,12 +756,14 @@ export const PagePane: React.FC<PagePaneProps> = ({
                 {childPages.map((child) => {
                   const leaves = flattenLeafBlocks(child.blocks);
                   const diagCount = leaves.filter((b) => b.type === 'diagram').length;
+                  const sceneCount = leaves.filter(b => b.type === 'scene').length;
                   const sketchCount = leaves.filter((b) => b.type === 'sketch').length;
                   const grandCount = Object.values(state.pages).filter(
                     (p) => p.parentId === child.id
                   ).length;
                   const metaParts = [
                     diagCount > 0 ? `${diagCount} diag` : '',
+                    sceneCount > 0 ? sceneCount + ' 3D' : '',
                     sketchCount > 0 ? `${sketchCount} sketch` : '',
                     grandCount > 0 ? `${grandCount} sub` : '',
                   ].filter(Boolean);

@@ -311,6 +311,7 @@ export function makeBlocksOverviewSketch(): SketchData {
       },
       {
         id: 'ov_diag',
+        link: 'diaflex://pg-grammar',
         x: 396,
         y: 76,
         width: 212,

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, Columns2, Expand, Maximize2, MoreHorizontal, Pencil, PenTool, Scan, Workflow, X, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
+import { Box, Check, ChevronDown, Columns2, Expand, Maximize2, MoreHorizontal, Pencil, PenTool, Scan, Workflow, X, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
 import { useWorkspace } from '../store/workspaceStore';
 import type { CanvasView } from '../utils/sketchTabs';
 import { CanvasTabs } from './CanvasTabs';
@@ -39,6 +39,7 @@ export function CanvasToolbar({ block, pageId, paneId, focused, onToggleFocus, o
   const groups = [
     { name: 'Add', items: [...add,
       { label: 'Sketch tab', icon: PenTool, run: () => addSketchTab(pageId, block.id, { type: 'sketch' }) },
+      { label: '3D tab', icon: Box, run: () => addSketchTab(pageId, block.id, { type: 'scene' }) },
       { label: 'Diagram tab', icon: Workflow, run: () => addSketchTab(pageId, block.id, { type: 'diagram' }) },
     ] },
     { name: 'Layout', items: layout },
@@ -60,7 +61,7 @@ export function CanvasToolbar({ block, pageId, paneId, focused, onToggleFocus, o
     <button key={label} type="button" disabled={disabled} onClick={run} aria-pressed={active}>
       <Icon size={14} />{label}{active && <Check size={13} />}
     </button>);
-  const tabs = <CanvasTabs block={block} pageId={pageId} />;
+  const tabs = <CanvasTabs block={block} pageId={pageId} focused={focused} />;
 
   return <div ref={bar} className="diagram-toolbar">
     <div className="canvas-title">{!tabsInMenu && tabs}</div>

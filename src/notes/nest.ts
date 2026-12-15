@@ -37,6 +37,12 @@ export function linkCanvasPick(tab: CanvasTab, pick: string, childId: string) {
       item.id === pick ? { ...item, drillDownPageId: childId } : item;
     return { diagram: { ...tab.diagram, nodes: nodes.map(attach), subgraphs: subgraphs.map(attach) } };
   }
+  if ('scene' in tab) {
+    const target = tab.scene.objects.find(o => o.id === pick);
+    if (!target || target.drillDownPageId) return null;
+    return { scene: { ...tab.scene, objects: tab.scene.objects.map(o => o === target
+      ? { ...o, drillDownPageId: childId } : o) } };
+  }
   const target = tab.sketch.elements.find(e => e.id === pick && !e.isDeleted);
   if (!target || target.link) return null;
   const elements = tab.sketch.elements.map(e => e !== target ? e : {

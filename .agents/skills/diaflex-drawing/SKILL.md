@@ -16,13 +16,15 @@ How to draw (commands, compact Excalidraw JSON, layout hygiene) lives in the `di
 
 For **Draw on diagram**, use the Diaflex skill's `setOverlay` command. One circle, path or tiny worked value can answer a question about a specific step. Keep the diagram's labels legible with the drawing visible, and the graph understandable with it hidden. Use a tab for a new scene.
 
-For a familiar icon or reusable component, check `pnpm diaflex library <query>` and inspect a `pnpm diaflex preview <itemId> /tmp/item.png` before drawing from scratch. Use the Diaflex skill's `insertLibrary` example to place independent editable copies, then connect them by their new IDs.
+For a familiar icon or reusable component, check `pnpm diaflex library <query>` and inspect a `pnpm diaflex preview <itemId> /tmp/item.png` before drawing from scratch. If a recognizable symbol is missing, search `pnpm diaflex catalog <query>` and inspect `pnpm diaflex import-library <source> --list`. Import a small selection with `--items 'Server,Client'`. Use the Diaflex skill's `insertLibrary` example to place independent editable copies. Mix in your own arrows, labels and worked examples. Draw from scratch whenever custom geometry makes the idea clearer.
 
-For a tiny picture inside one sentence, use the inline sketch syntax in the Diaflex skill. For a worked example beside a larger canvas, use two columns.
+For a tiny picture inside one sentence, use the inline sketch syntax in the Diaflex skill. For a small, focused sketch, prefer two columns with the related explanation or worked example beside it on either side. Start at 50/50 and adjust for legibility. A page can have several small sketches, each next to the point it explains. Give a drawing the full width when its detail, labels or spatial relationships need the room.
 
-Keep the reasoning outside the picture when it takes more than a label. A small worked example can sit beside a compact drawing or below a wide one. Continue the same example when the reader asks for more depth.
+Put the key explanation where the reader needs it. A short sentence beside a change, symbol or arrow can explain what happened and why. Reserve surrounding prose for extra depth and caveats. Continue the same example when the reader asks for more depth.
 
-For **Draw → Nest**, use `pnpm diaflex nest <noteId> --title "<concept>" < answer.md` with an Excalidraw fence. This creates a linked child page in the background. Render it by page, block and tab ID, then record those IDs with `pnpm diaflex done` for History.
+For a close-up, attach the branch to the object it explains. Patch a sketch shape with `{"update":[{"id":"worker","link":"diaflex://pg-..."}]}` or link a whole Mermaid node or subgraph with `%% @drill Worker pg-...`. Check existing links first. Put the target sketch, diagram or 3D scene first on its page for focused navigation. A 3D object can carry the child ID in `drillDownPageId`. Carry the same example into the close-up. In View, a reader can Cmd/Ctrl-click a linked sketch shape or a linked diagram box to split, then hover the child header or edge to trace the source.
+
+For **Draw → Nest**, use `pnpm diaflex nest <noteId> --title "<concept>" < answer.md` with the Excalidraw fence first. This creates a linked child page in the background. Render it by page, block and tab ID, then record those IDs with `pnpm diaflex done` for History.
 
 When asked for a drawing tab, use the active canvas even if the visible tab is Mermaid. Run `pnpm diaflex context --brief` and `pnpm diaflex tabs`, then `pnpm diaflex cmd addTab` with the same `pageRef` and `blockId`, `type` set to `sketch`, a unique `title` and the `elements`. Render the returned tab ID and inspect it. Keep the original tab intact.
 
@@ -30,7 +32,18 @@ When asked for a drawing tab, use the active canvas even if the visible tab is M
 
 Pick the picture from the idea, not from habit. Visual first: the drawing carries the meaning and text is a short caption, never a paragraph in a box. A sketch made of rectangles holding sentences is a slide, not a drawing.
 
-## Kinds of picture (pick by fit; rotate for variety)
+## For every sketch, including a single tab
+
+1. Name the question the reader should be able to answer from the picture alone. Identify the step they might otherwise have to guess.
+2. Choose a shape that reveals that step. A sprawling, zoomable map suits related ideas with branches. A timeline suits hardware changing roles. A tiny close-up can explain a single operation. Reuse a layout when the same comparison helps. Give detail room to breathe or open a second view when it answers a distinct question.
+3. Give visual marks a job. Use symbols, recognizable objects, proportional shapes or a traced example when they make something easier to see. Explain meaningful colors locally. Avoid implying a relationship through alignment or repeated colors when none exists.
+4. When inspecting the render, hide the surrounding prose mentally. Can a newcomer follow one example, explain the key change and tell what stays the same? If the picture only names the stages, draw the missing action before finishing.
+
+For example, to explain colocated training, keep the same four GPUs visible across time. Show how four attempts and their scores feed a shared update, how the GPUs change roles and how each replica receives the new weights. A reader should be able to tell whether a fifth GPU is needed.
+
+## Kinds of picture (pick by fit)
+
+A sketch is enough for most ideas. A 3D scene (see the Diaflex skill) is the exception and can be a bit much: use it when the user asks, or when the idea is spatial and moving, like gradient descent on a loss surface. It suits a close-up nested under the shape or node it explains more often than a page's first picture.
 
 | # | Kind | Fits when the idea is about... |
 | --- | --- | --- |

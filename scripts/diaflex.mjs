@@ -13,7 +13,7 @@
  *   pnpm diaflex markdown [pageIdOrTitle]
  *   pnpm diaflex library [query]
  *   pnpm diaflex preview <itemId> [out.png]
- *   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--inline <N>] [--theme light|dark] [--clean]
+ *   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--inline <N>] [--theme light|dark] [--clean] [--frame <N,N>] [--view <saved|iso|top|front|side|all>] [--set <id=value>] [--live]
  *   pnpm diaflex cmd <action> [jsonArgs]
  *
  * Capture notes (what the user grabbed with Space in the app; works without the dev server):
@@ -26,6 +26,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { catalog, loadPack } from './libraryCatalog.mjs';
 import * as notes from './notesStore.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -158,7 +159,7 @@ const HOW_TO_ANSWER = [
   'diagram/map or legacy write/map = update the pinned Mappings diagrams per the note instructions, even without a question.',
   'write/beside = splitBlockIntoColumns with pageRef, blockId and content. Put a short explanation beside the visual. For follow-ups reuse the example and edit the existing explanation.',
   'draw/overlay = read the diagram tab, then cmd setOverlay with pageRef, blockId, tab, anchor node ID and compact elements relative to its top left. Render and inspect. Keep the underlying diagram intact.',
-  'draw/nest or diagram/nest = create a linked child page. Pipe the answer Markdown including the requested canvas into pnpm diaflex nest <id> --title "<title>".',
+  'draw/nest or diagram/nest = create a linked child page. Pipe the answer Markdown into pnpm diaflex nest <id> --title "<title>". Put the requested visual fence first to open the result in focus from a linked canvas. Check the saved link on the captured tab.',
   'Keep the reader in place. Use page and block ids and render with --tab. Use setTab only when asked to switch.',
   'intent: auto = you pick form and place; draw/extend = patchSketch the same tab; draw/redraw = cleaner version in a new sketch tab;',
   'diagram = answer with a Mermaid diagram (diagram/extend updates the same diagram, nest creates a child, other variants add a diagram tab);',
@@ -445,22 +446,31 @@ Commands:
   pnpm diaflex tab [title|id] [--page <ref> --block <id>]   read one tab without switching
   pnpm diaflex pages
   pnpm diaflex mappings                 show the Mappings tree and diagram block IDs
+  pnpm diaflex cmd moveBlock '{"pageRef":"pg-...","blockId":"blk-...","direction":"up"}'  move one top-level block up or down
   pnpm diaflex page [pageIdOrTitle]
   pnpm diaflex markdown [pageIdOrTitle]
+  pnpm diaflex catalog [query]         search the official Excalidraw catalog
+  pnpm diaflex import-library <source|./file.excalidrawlib> [--list | --items "name,name"]
   pnpm diaflex library [query]
   pnpm diaflex preview <itemId> [out.png]
-  pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--inline <N>] [--theme light|dark] [--clean]
+  pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--inline <N>] [--theme light|dark] [--clean] [--frame <N,N>] [--view <saved|iso|top|front|side|all>] [--set <id=value>] [--live]
   pnpm diaflex screenshot [outPath] [--pane active|<paneId|pageTitle>] [--no-sidebar]
   pnpm diaflex cmd <action> [jsonArgs]   (or pipe JSON args on stdin)
 
-Both diagrams and sketches accept mixed tabs. Get blockId from context --brief.
+Diagrams, sketches and 3D scenes accept mixed tabs. Get blockId from context --brief.
+  pnpm diaflex cmd addTab '{"blockId":"blk-...","type":"scene","title":"Volume","scene":{"objects":[{"id":"a","type":"tensor"}]}}'
+  pnpm diaflex cmd upsertScene '{"pageRef":"pg-...","blockId":"blk-...","tab":"main","scene":{"objects":[]}}'
+  pnpm diaflex cmd patchScene '{"pageRef":"pg-...","blockId":"blk-...","tab":"main","patch":{"update":[{"id":"a","color":"#ff702a"}],"add":[],"remove":[],"sliders":{"rate":0.5}}}'
+  pnpm diaflex render out.png --block blk-... --frame 0,4,9 --view all --set rate=0.5   3D: a sheet of steps and views
+  pnpm diaflex render out.png --block blk-... --live                                  3D: the reader's current camera and step
   pnpm diaflex cmd addTab '{"blockId":"blk-...","type":"sketch","title":"Detail","elements":[]}'
   pnpm diaflex cmd addTab '{"blockId":"blk-...","type":"diagram","title":"Flow","mermaid":"flowchart LR\\n A --> B"}'
   pnpm diaflex cmd insertLibrary '{"id":"...","pageRef":"pg-...","blockId":"blk-...","tab":"main","x":0,"y":0}'
   pnpm diaflex cmd setOverlay '{"pageRef":"pg-...","blockId":"blk-...","tab":"main","anchor":"A","elements":[]}'
   pnpm diaflex cmd setTab '{"blockId":"blk-...","tab":"main"}'
   renameTab and deleteTab also take blockId and tab. Pass title to renameTab.
-  Use upsertDiagram, upsertSketch or patchSketch with blockId and tab to edit.
+  Use upsertScene, upsertDiagram, upsertSketch or patchSketch with blockId and tab to edit.
+  Prefer patchScene for a 3D tab that already exists. upsertScene replaces the whole scene.
   addTab rejects duplicate titles. Pass pageRef for another page.
   Writes preserve the visible tab. createPage stays in the background unless reveal or newPane is true.
 
@@ -514,6 +524,14 @@ Capture notes (Space in the app grabs text or a screen region; works without the
       process.stdout.write(out.result);
       return;
     }
+  } else if (sub === 'catalog') {
+    out = { ok: true, result: await catalog(rest.join(' ')) };
+  } else if (sub === 'import-library') {
+    const { positional, flags } = parseFlags(rest);
+    const pack = await loadPack(positional[0], flags.items);
+    out = flags.list
+      ? { ok: true, result: (pack.libraryItems ?? pack.library ?? []).map(item => item.name || item.id || '(unnamed)') }
+      : await dispatch('importLibrary', { pack });
   } else if (sub === 'library') {
     out = await dispatch('searchLibrary', { query: rest.join(' ') });
   } else if (sub === 'render' || sub === 'preview') {
@@ -531,6 +549,18 @@ Capture notes (Space in the app grabs text or a screen region; works without the
       ...(Number.isFinite(pdfPageNum) ? { pdfPage: pdfPageNum } : {}),
       ...(flags.theme === 'light' || flags.theme === 'dark' ? { theme: flags.theme } : {}),
     };
+    // 3D scenes: several steps or views become one sheet, so motion and hidden sides can be checked at once.
+    const list = (flag) => String(flag).split(',').map(v => v.trim()).filter(Boolean);
+    const scene = {
+      ...(flags.frame !== undefined ? { frames: list(flags.frame).map(Number) } : {}),
+      ...(flags.view ? { views: list(flags.view).flatMap(v => v === 'all' ? ['saved', 'top', 'front', 'side'] : [v]) } : {}),
+      ...(flags.set ? { sliders: Object.fromEntries(list(flags.set).map(pair => {
+        const [id, value] = pair.split('=');
+        return [id, Number(value)];
+      })) } : {}),
+      ...(flags.live ? { live: true } : {}),
+    };
+    if (Object.keys(scene).length) args.scene = scene;
     out = item ? await dispatch('previewLibrary', { id: item }) : await dispatch('renderBlock', args);
     if (out.ok && out.result?.dataURL?.startsWith('data:image/png;base64,')) {
       const b64 = out.result.dataURL.slice('data:image/png;base64,'.length);

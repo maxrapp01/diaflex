@@ -1,3 +1,6 @@
+import { useNest } from './NestMenu';
+import { useCanvasDrill } from './useCanvasDrill';
+import { isCanvas } from '../utils/sketchTabs';
 import { useDiagramDrawing } from './useDiagramDrawing';
 import { CanvasToolbar } from './CanvasToolbar';
 import { useTabKeys } from './CanvasTabs';
@@ -68,7 +71,6 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
     canRedo,
     undo,
     redo,
-    openPage,
     createAndLinkDrillDown,
     hoveredLinkPageId,
     setHoveredLinkPageId,
@@ -354,13 +356,12 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
     setFitTrigger((n) => n + 1);
   };
 
-  const handleDrillDown = useCallback(
-    (targetPageId: string, newPane: boolean) => {
-      if (inLightbox) closeLightbox();
-      openPage(targetPageId, { newPane, sourcePaneId: paneId });
-    },
-    [closeLightbox, inLightbox, openPage, paneId]
-  );
+  const canvasTargets = useMemo(() => new Map(pageList.flatMap(page => {
+    const first = page.blocks[0];
+    return isCanvas(first) ? [[page.id, first.type] as const] : [];
+  })), [pageList]);
+  const nest = useNest(pageId, paneId, block.id, block.activeTab.id);
+  const handleDrillDown = useCanvasDrill(pageId, paneId, block, inLightbox);
 
   const workspaceRef = useRef<HTMLDivElement | null>(null);
 
@@ -455,6 +456,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
           fitTrigger={fitTrigger}
           zoomControl={zoomControl}
           pageNames={pageNames}
+          canvasTargets={canvasTargets}
           openDrillLinkMap={openDrillLinkMap}
           hoveredLinkPageId={hoveredLinkPageId}
           onHoverLinkPage={setHoveredLinkPageId}
@@ -472,7 +474,13 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
             onDrillDown={handleDrillDown}
             onCreateAndLinkDrillDown={(target, opts) => {
               if (inLightbox) closeLightbox();
-              createAndLinkDrillDown(pageId, block.id, target, { ...opts, sourcePaneId: paneId, tabId: block.activeTab.id });
+              if (opts?.destination && opts.destination !== 'diagram') {
+                const label = target.kind === 'node' ? block.diagram.nodes.find(n => n.id === target.id)?.label
+                  : block.diagram.subgraphs.find(g => g.id === target.id)?.title;
+                nest(target.id, label?.replace(/\n/g, ' ').trim() || target.id, opts.destination);
+              } else {
+                createAndLinkDrillDown(pageId, block.id, target, { ...opts, sourcePaneId: paneId, tabId: block.activeTab.id });
+              }
               setSelection({ kind: 'none' });
             }}
             onDuplicateSelected={duplicateSelected}

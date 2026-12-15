@@ -22,8 +22,9 @@ export function createSeedWorkspace(): WorkspaceState {
         {
           id: 'blk-gram-intro',
           type: 'markdown',
-          content:
-            'Diaflex keeps two things apart. **Shape** says what kind of thing a node is (process, store, decision, event). **Color** is a free second axis: each diagram picks one question for color to answer (who owns it? which layer? how healthy?) and states it in its color key. See [[Shapes]], [[Arrows & Flow]] and [[Colors & Subgraphs]].\n\nDouble-click any node or subgraph with `↘` to drill down. **Double-click any text to edit it** right here, including single table cells.',
+          content: `**Try the map.** Keep this pane pinned (**Pin as sticky pane**) and double-click anywhere on **Shapes**. Or Cmd/Ctrl-click the box for a one-time split. Hover either the box or the new pane’s header or edges. The matching outlines turn solid.
+
+**Click a corner icon once.** Branches open a diagram, a pen opens a sketch and a cube opens a 3D scene. The ↘ on **Colors & Subgraphs** opens the whole page. When a canvas fills the pane, click the current breadcrumb in the header to see the rest of the page.`,
         },
         {
           id: 'blk-gram-map',
@@ -114,34 +115,37 @@ export function createSeedWorkspace(): WorkspaceState {
         {
           id: 'blk-gram-keys',
           type: 'markdown',
-          content: `### Writing with an AI
-Every page is plain Markdown, every diagram is plain Mermaid, and every **Sketch** (Excalidraw) has a compact AI-friendly JSON view. **Out:** the download icon on a page copies it as Markdown; \`</>\` on a diagram or sketch shows its source. **In:** paste the answer into any text block. \`\`\`mermaid flowcharts and \`\`\`excalidraw fences turn into live blocks when you leave the block.
+          content: `### Read the picture
 
-For **Excalidraw sketches**, \`</>\` opens the compact JSON drawer: you can paste either a full skeleton (\`{ "elements": [...] }\`) or an in-place patch (\`{ "add": [...], "update": [...], "remove": [...] }\`) and press \`Cmd/Ctrl + Enter\` to update the canvas without losing hand-drawn strokes or pasted images. When running \`pnpm dev\`, local AI agents can also inspect and update pages, diagrams, and sketches live in place via \`/__diaflex/command\` (see \`.agents/skills/diaflex/SKILL.md\`).
+[[Shapes]] tell you what each thing is. [[Arrows & Flow]] show how the parts interact. [[Colors & Subgraphs]] explain the local key and boundaries. Connection numbers and outlines pair open panes independently of that key.
 
-A few comments carry what Mermaid itself cannot (GitHub, Obsidian and Mermaid Live ignore them):
+**Try a whole group.** In [[pg-order|Order Platform]], Cmd/Ctrl-click the **Data Layer** group title. Its border and blank background work too. To go two levels deep, follow **Order Engine** and then **Payment Saga**. In the **Diagram path** in the header, click **Order Engine** to return one level.
 
-\`\`\`mermaid
-%% @legend blue Orders team
-%% @drill api_gw API Gateway
-%% @pos api_gw 238,134 176x56
-%% @sg sg_edge 214,52 224x220 color=orange dashed
-\`\`\`
+**Where am I?** Open **Context** beside the path to see connected diagrams, sketches and 3D scenes. Ordinary page links stay on the canvas. Tab and Shift+Tab cycle panes. F toggles pinning. T toggles the active pane as the target for middle-click links. The ↖ label goes back to the source. If that source is offscreen, click its directional cue, then **Back to reading**.
 
-| Comment | Says |
+### Make a branch
+
+In **Edit**, select a node or group and choose its **Drill-Down Page**. For a new destination on a node, choose **Create drill-down page**. Put the diagram, sketch or 3D scene first on the child page to open it in focus. Begin with the step the reader just opened, then put notes and sources below. In text, a link such as \`[[Page Title]]\` works too. Clicking a missing page link creates a child.
+
+The \`</>\` drawer shows the [Mermaid flowchart](https://mermaid.js.org/syntax/flowchart.html). These Diaflex comments come from the order example.
+
+| Comment | Effect |
 | --- | --- |
-| \`%% @legend <color> <meaning>\` | What a color means in this diagram |
-| \`%% @drill <node or subgraph> <page>\` | Double-clicking it opens that page (title or id) |
-| \`%% @pos\` / \`%% @sg\` | Exact position and size; leave them out and auto-layout takes over |
+| \`%% @drill api_gw pg-api-gw\` | Link the entire API Gateway node |
+| \`%% @drill sg_data pg-data-layer\` | Link the Data Layer group |
+| \`%% @legend blue Orders team\` | Explain a color |
+| \`%% @pos\` / \`%% @sg\` | Save node or group geometry. Omit for automatic layout. |
 
-In text, \`[[Page Title]]\` links to a page. If the page does not exist yet the link is dashed, and clicking it creates the page underneath this one.
+### Work with an AI
 
-### Quick Controls
-- **Double-click text:** edit it in place · **double-click a table cell:** edit just that cell (\`Tab\` moves on, hover the table for \`+\` row / column)
-- **\`View\` / \`Edit\` (\`Cmd/Ctrl + E\`):** View is safe for reading and panning; Edit lets you drag nodes and add blocks
-- **Double-click a node or subgraph with \`↘\`:** drill down · **\`Cmd/Ctrl + Click\`:** drill down in a split pane; the new pane gets a dashed outline in the color of the node it came from
-- **Scroll on a diagram:** zoom · **drag:** pan · **\`Shift + Drag\`** (Edit): box-select · **\`0\`:** fit · **\`E\`:** full screen
-- **\`Cmd/Ctrl + Z\`** / **\`Shift + Z\`:** undo / redo · **\`Cmd/Ctrl + [ / ]\`:** pane back / forward · **\`Cmd/Ctrl + K\`:** command palette`,
+Use **Export → Copy .md** for editable source. Paste a fenced \`mermaid\` flowchart or \`excalidraw\` drawing into a text block and leave it to create a canvas. [[pg-sketch-ai|AI Co-Drawing]] shows how to patch a sketch without replacing existing strokes or images. During \`pnpm dev\`, agents can edit in place using \`.agents/skills/diaflex/SKILL.md\` and \`/__diaflex/command\`.
+
+### Quick controls
+
+- Double-click text or a table cell to edit it. Tab advances to the next cell.
+- Cmd/Ctrl + E toggles View and Edit. In Edit, drag to move a node or Shift-drag to select a group.
+- Click a diagram to activate it. Drag the background to pan, scroll to zoom, press 0 to fit or E to expand.
+- Cmd/Ctrl + Z undoes a change. Add Shift to redo. Cmd/Ctrl + [ or ] moves through pane history. Cmd/Ctrl + K opens search.`,
         },
       ],
     },
@@ -386,7 +390,9 @@ A subgraph is a container in any of the same eight colors, so it follows the sam
 | [[subgraph:blue]] | \`color=blue\` | A group that is the key's blue |
 | [[subgraph:red-dashed]] | \`color=red dashed\` | A looser group that is the key's red |
 
-A subgraph can be a drill-down too: select it in Edit mode and choose **Open as its own page** to copy what is inside into a child page, or **Collapse into one node** to move it there and leave a single linked node behind.`,
+**Try a linked subgraph.** Open [[pg-order|Order Platform]] and Cmd/Ctrl-click the **Data Layer** title or empty area inside its frame. Hover the child’s numbered badge to trace the whole group. Nodes inside still have their own targets.
+
+In **Edit**, select a group and choose an existing **Drill-Down Page**. For an unlinked group, **Open as its own page** copies its contents into a child diagram. **Collapse into one node** moves the detail there and leaves a linked subprocess. Gray neighbors show where the flow enters or leaves.`,
         },
       ],
     },
@@ -403,8 +409,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
         {
           id: 'blk-order-md',
           type: 'markdown',
-          content:
-            'Level 1 system map. Color shows the **owning team** (see the key on the diagram). **Double-click** `API Gateway`, `Order Engine`, or the `Data Layer` subgraph to drill down, or follow a link: [[API Gateway]] · [[Order Engine]] · [[Data Layer]]. Hold `Cmd/Ctrl` while clicking to open side-by-side.',
+          content: `**Try three branches.** Double-click the [[API Gateway]] or [[Order Engine]] box, or the title of the [[Data Layer]] group. Click the branching icon once to open the diagram in focus. Click its current breadcrumb to see the caption. Pin this pane or Cmd/Ctrl-click a branch to keep both diagrams visible. Hover the matching number in the child header to trace its source. Node colors show team ownership.`,
         },
         {
           id: 'blk-order-diag',
@@ -533,12 +538,6 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
       updatedAt: NOW,
       blocks: [
         {
-          id: 'blk-gw-md',
-          type: 'markdown',
-          content:
-            'Level 2 ingress pipeline inside `Edge / DMZ`. Enforces JWT verification, token-bucket rate limiting, and upstream routing to the [[Order Engine]]. Here color shows **what happens to the request**.',
-        },
-        {
           id: 'blk-gw-diag',
           type: 'diagram',
           title: 'L2: Request Guard & Routing',
@@ -566,6 +565,12 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
             ],
           },
         },
+        {
+          id: 'blk-gw-md',
+          type: 'markdown',
+          content:
+            'Level 2 ingress pipeline inside `Edge / DMZ`. Enforces JWT verification, token-bucket rate limiting, and upstream routing to the [[Order Engine]]. Here color shows **what happens to the request**.',
+        },
       ],
     },
 
@@ -578,12 +583,6 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
       createdAt: NOW,
       updatedAt: NOW,
       blocks: [
-        {
-          id: 'blk-oe-md',
-          type: 'markdown',
-          content:
-            'Level 2 checkout orchestration. Drill down one level deeper into the [[Payment Saga]] (`↘`) to inspect retry & compensation paths. Here color shows **which steps need a person**.',
-        },
         {
           id: 'blk-oe-diag',
           type: 'diagram',
@@ -610,6 +609,12 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
             ],
           },
         },
+        {
+          id: 'blk-oe-md',
+          type: 'markdown',
+          content:
+            'Level 2 checkout orchestration. Open the [[Payment Saga]] diagram to see when inventory is released. Here color shows **which steps need a person**.',
+        },
       ],
     },
 
@@ -622,12 +627,6 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
       createdAt: NOW,
       updatedAt: NOW,
       blocks: [
-        {
-          id: 'blk-ps-md',
-          type: 'markdown',
-          content:
-            'Level 3 distributed saga coordinating inventory reservation and external Stripe capture with automatic rollback. Color shows **whose code it is**; the failure path is already told by the `--x` arrows, so color does not repeat it.',
-        },
         {
           id: 'blk-ps-diag',
           type: 'diagram',
@@ -655,6 +654,12 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
             ],
           },
         },
+        {
+          id: 'blk-ps-md',
+          type: 'markdown',
+          content:
+            'Level 3 distributed saga coordinating inventory reservation and external Stripe capture with automatic rollback. Color shows **whose code it is**; the failure path is already told by the `--x` arrows, so color does not repeat it.',
+        },
       ],
     },
 
@@ -668,12 +673,6 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
       updatedAt: NOW,
       blocks: [
         {
-          id: 'blk-dl-md',
-          type: 'markdown',
-          content:
-            'Level 2 persistence & streaming topology linked directly from the `Data Layer` subgraph of the [[Order Platform]]. Color shows the **kind of workload**.',
-        },
-        {
           id: 'blk-dl-diag',
           type: 'diagram',
           title: 'L2: OLTP, Cache & Analytics Pipeline',
@@ -685,9 +684,9 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
               { id: 'pg_primary', label: 'Postgres Primary', shape: 'cylinder', color: 'blue', x: 36, y: 74, width: 162, height: 68 },
               { id: 'redis', label: 'Redis Cache', shape: 'cylinder', color: 'blue', x: 36, y: 196, width: 162, height: 68 },
               { id: 'cdc', label: 'Debezium CDC', shape: 'parallelogram', color: 'teal', x: 274, y: 82, width: 164, height: 52 },
-              { id: 'kafka', label: 'Kafka Topics', shape: 'circle', color: 'teal', x: 504, y: 64, width: 92, height: 92 },
-              { id: 'dbt', label: 'Warehouse ETL', shape: 'trapezoid-alt', color: 'orange', x: 660, y: 82, width: 166, height: 52 },
-              { id: 'bq', label: 'Analytics Store', shape: 'cylinder', color: 'orange', x: 668, y: 196, width: 150, height: 68 },
+              { id: 'kafka', label: 'Kafka Topics', shape: 'circle', color: 'teal', x: 532, y: 54, width: 112, height: 112 },
+              { id: 'dbt', label: 'Warehouse ETL', shape: 'trapezoid-alt', color: 'orange', x: 774, y: 82, width: 166, height: 52 },
+              { id: 'bq', label: 'Analytics Store', shape: 'cylinder', color: 'orange', x: 782, y: 196, width: 150, height: 68 },
             ],
             edges: [
               { id: 'edl1', source: 'pg_primary', target: 'cdc', kind: 'thick', label: 'WAL' },
@@ -697,6 +696,12 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
               { id: 'edl5', source: 'redis', target: 'pg_primary', kind: 'circle', label: 'read-through' },
             ],
           },
+        },
+        {
+          id: 'blk-dl-md',
+          type: 'markdown',
+          content:
+            'Level 2 persistence & streaming topology linked directly from the `Data Layer` subgraph of the [[Order Platform]]. Color shows the **kind of workload**.',
         },
       ],
     },
@@ -713,8 +718,9 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
         {
           id: 'blk-sk-intro',
           type: 'markdown',
-          content:
-            'Diaflex pairs **Markdown** (prose, code, tables) and **Mermaid Diagrams** (structured flows with drill-downs) with **Excalidraw Sketches**: freeform whiteboards for spatial intuition, memory layouts, math drawings, and annotated screenshots.\n\nExplore [[Freeform Sketching]], [[Images & Annotations]], and [[AI Co-Drawing]], or double-click the sketch below (or press `Cmd/Ctrl + E`) to draw live.',
+          content: `**Try a nested sketch.** Pin this pane with **Pin as sticky pane**, then double-click **Freeform Sketching** or click its pen icon. Cmd/Ctrl-click the box for a one-time split. Hover the box or the other pane’s header or edges to highlight both ends.
+
+The sketch opens in focus. Click the current breadcrumb to read the full [[Freeform Sketching]] guide. The ↘ links open [[Images & Annotations]] and [[AI Co-Drawing]] as full pages.`,
         },
         {
           id: 'blk-sk-map',
@@ -722,7 +728,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
           title: 'Sketches Guide Index',
           diagram: {
             direction: 'LR',
-            legend: { blue: 'Guide page (double-click to drill down)', teal: 'Export / storage output' },
+            legend: { blue: 'Guide (double-click or use icon)', teal: 'Export / storage output' },
             subgraphs: [
               {
                 id: 'sg_sk_guides',
@@ -811,12 +817,13 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
         {
           id: 'blk-sk-controls',
           type: 'markdown',
-          content: `### Quick Sketch Controls
-- **View mode** renders a lightweight cached SVG preview (so pages with many sketches stay fast and follow Light/Dark mode)
-- **Double-click any sketch** (or toggle **Edit** with \`Cmd/Ctrl + E\`) to mount the live Excalidraw canvas
-- **\`</>\` button** opens the compact AI-friendly JSON source drawer (accepts both full JSON and \`{ add, update, remove }\` patches)
-- **Expand (\`E\`)** pops the sketch into a full-screen lightbox · **Split / Focus** buttons work just like diagrams
-- **Download icon** saves a standalone \`.excalidraw.svg\` that renders in GitHub/Obsidian *and* stays editable`,
+          content: `### Try the drawing above
+
+In **View**, Cmd/Ctrl-click the ↘ on the blue **Mermaid Diagram** shape to open Visual Grammar beside the drawing. Hover the linked shape or the other pane’s header or edges to see the connection. Click the ↖ label there to return to the source. Double-click a linked shape to drill down, or double-click empty space to enter **Edit**.
+
+- To unpack one shape, press Space, pick it, press Enter and choose **Draw → Nest** or **Diagram → Nest**. Send the request to an agent. One unlinked shape can carry the child link. Corner icons show the destination type just as they do on diagrams. Use a new tab for another view of the same idea.
+- Cmd/Ctrl + E toggles the live editor and the SVG preview. Expand with E or use Focus or Split to give the drawing room.
+- Open \`</>\` for compact JSON or an \`{ add, update, remove }\` patch. Download the editable SVG to share the drawing.`,
         },
       ],
     },
@@ -831,16 +838,16 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
       updatedAt: NOW,
       blocks: [
         {
-          id: 'blk-skc-intro',
-          type: 'markdown',
-          content:
-            'Use a **Mermaid Diagram** when your idea is a directed graph of steps or services. Switch to an **Excalidraw Sketch** whenever free spatial layout explains the concept faster: stack/heap memory layouts, geometry/math proofs, timelines, UI wireframes, or rough intuition sketches.\n\nIn **Edit** mode, you get Excalidraw\'s full canvas: hand-drawn shapes, bound labels (double-click any box), snapping arrows, freehand pen, frames, grouping, and undo/redo.',
-        },
-        {
           id: 'blk-skc-demo',
           type: 'sketch',
           title: 'Example: Call Stack & Heap Memory Layout',
           sketch: makeMemoryLayoutSketch(),
+        },
+        {
+          id: 'blk-skc-intro',
+          type: 'markdown',
+          content:
+            'Use a **Mermaid Diagram** when your idea is a directed graph of steps or services. Switch to an **Excalidraw Sketch** whenever free spatial layout explains the concept faster: stack/heap memory layouts, geometry/math proofs, timelines, UI wireframes, or rough intuition sketches.\n\nIn **Edit** mode, you get Excalidraw\'s full canvas: hand-drawn shapes, bound labels (double-click any box), snapping arrows, freehand pen, frames, grouping, and undo/redo.',
         },
         {
           id: 'blk-skc-keys',
@@ -853,7 +860,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
 | \`Double-click shape\` | Add or edit text bound inside the shape or arrow |
 | \`Space + Drag\` | Pan the canvas · \`Cmd/Ctrl + Scroll\`: zoom |
 | \`Alt + Drag\` | Duplicate selected elements · \`Cmd/Ctrl + G\`: group |
-| \`Link field\` | Set an element link to \`[[Page Title]]\` or \`diaflex://page-id\` to jump to a Diaflex page |`,
+| \`Link field\` | Set an element link to \`[[Page Title]]\` or \`diaflex://page-id\` to link a page. In View, click the shape’s ↘ or Cmd/Ctrl-click it for a split. |`,
         },
       ],
     },
@@ -886,7 +893,7 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
 | --- | --- |
 | **Download icon on sketch** | Exports \`<title>.excalidraw.svg\` with embedded scene + images (renders anywhere and re-imports cleanly) |
 | **Export Tree (.zip)** | Writes \`./assets/<sketch>.excalidraw.svg\` files and links them from Markdown via \`![Title](./assets/...)\` |
-| **Copy / Download Page .md** | Emits compact AI-friendly \`\`\`excalidraw JSON fences |
+| **Copy / Download Page .md** | Includes compact \`excalidraw\` JSON fences |
 | **JSON Backup** | Bundles workspace pages + all IndexedDB \`sketchFiles\` for a lossless backup |
 | **Import** | Accepts \`.md\`, \`.mmd\`, \`.excalidraw\`, \`.excalidraw.svg\`, and \`.json\` backups |`,
         },
@@ -917,10 +924,14 @@ A subgraph can be a drill-down too: select it in Edit mode and choose **Open as 
         {
           id: 'blk-ska-ref',
           type: 'markdown',
-          content: `### Two ways to co-draw with an AI
+          content: `### Nest a detail where it belongs
+
+Pick one free shape with Space, press Enter and choose **Draw → Nest**. Ask for a close-up of that step. Send the request to an agent to link the child to that shape on this tab. An existing link is kept. To link an existing page, use a patch such as \`{"update":[{"id":"ai_you","link":"diaflex://pg-sketch-canvas"}]}\` in the source drawer. In View, click the new corner icon.
+
+### Two ways to co-draw with an AI
 
 1. **Live in place (while \`pnpm dev\` is open):** Your AI agent uses \`.agents/skills/diaflex/SKILL.md\` to read \`/__diaflex/page\` and call \`POST /__diaflex/command\` (\`createPage\`, \`upsertDiagram\`, \`upsertSketch\`, \`patchSketch\`, \`addImageToSketch\`) so changes appear live on screen as you talk.
-2. **Copy / paste anywhere:** Click \`</>\` on any sketch to copy its compact JSON, or paste a \`\`\`excalidraw fence into any Markdown block.
+2. **Copy / paste anywhere:** Click \`</>\` on any sketch to copy its compact JSON, or paste a fenced \`excalidraw\` block into Markdown.
 
 ### In-place patch format (preserves your drawings & pasted images)
 Paste this into a sketch's \`</>\` drawer (or let your AI send it via \`patchSketch\`):

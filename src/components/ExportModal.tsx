@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Copy, Download, FolderArchive, RotateCcw, Upload, X } from 'lucide-react';
 import {
   exportPageToMarkdown,
+  pageDownload,
   exportPortablePage,
   exportWorkspaceToZip,
   slugifyFilename,
@@ -119,9 +120,15 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     }
   };
 
-  const handleDownloadMd = () => {
+  const handleDownloadMd = async () => {
     if (!page) return;
-    downloadBlob(new Blob([markdown], { type: 'text/markdown;charset=utf-8' }), `${slugifyFilename(page.title)}.md`);
+    setZipError('');
+    try {
+      const text = await pageDownload(page,state.pages,{includeLayoutComments,includeStyles,colorKey:state.colorKey});
+      downloadBlob(new Blob([text], { type: 'text/markdown;charset=utf-8' }), `${slugifyFilename(page.title)}.md`);
+    } catch (error) {
+      setZipError(error instanceof Error ? error.message : 'Could not render the page.');
+    }
   };
 
   const handleDownloadZip = async (target: 'page' | 'tree') => {
@@ -269,12 +276,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {copied ? <Check size={14} /> : <Copy size={14} />}
           {copied ? 'Copied' : 'Copy .md'}
         </button>
-        <button type="button" className="btn" onClick={handleDownloadMd}>
+        <button type="button" className="btn" title="Embed 3D previews as PNG data URLs. Copy .md keeps the editable source." onClick={handleDownloadMd}>
           <Download size={14} /> Page .md
         </button>
         {!page?.pdf && (
           <button type="button" className="btn" disabled={!!zipping} onClick={() => handleDownloadZip('page')}
-            title="One Markdown page with Mermaid diagrams and PNG images for sketches and annotated diagrams">
+            title="One Markdown page with Mermaid diagrams and PNG images for sketches, 3D scenes and annotated diagrams">
             <FolderArchive size={14} /> {zipping === 'page' ? 'Building ZIP…' : 'Page + images (.zip)'}
           </button>
         )}

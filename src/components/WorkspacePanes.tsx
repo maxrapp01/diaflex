@@ -129,6 +129,13 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
       for (const blk of flattenLeafBlocks(page.blocks)) {
         if (!isCanvas(blk)) continue;
         for (const tab of listCanvasTabs(blk)) {
+          if ('scene' in tab) {
+            for (const o of tab.scene.objects) if (o.drillDownPageId) add(o.drillDownPageId, {
+              parentPageId: page.id, parentPageTitle: page.title, blockId: blk.id, tabId: tab.id,
+              sourceKind: 'scene', sourceId: o.id, sourceLabel: o.label || o.id, color: 'var(--accent)',
+            });
+            continue;
+          }
           if ('sketch' in tab) {
             for (const el of tab.sketch.elements) {
               if (el.isDeleted || typeof el.link !== 'string') continue;

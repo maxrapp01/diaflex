@@ -44,6 +44,9 @@ export const ColumnsBlockView: React.FC<ColumnsBlockViewProps> = ({
     [colCount, block.ratios]
   );
 
+  const leftPercent = Math.round(ratios[0] * 100);
+  const splits = [30, 40, 50, 60, 70];
+
   const gridTemplateColumns = useMemo(() => {
     const parts: string[] = [];
     for (let i = 0; i < ratios.length; i++) {
@@ -95,6 +98,24 @@ export const ColumnsBlockView: React.FC<ColumnsBlockViewProps> = ({
           <div className="columns-block-bar-left">
             <Columns2 size={12} style={{ color: 'var(--text-muted)' }} />
             <span>{colCount} columns</span>
+            {colCount === 2 && (
+              <select
+                className="insert-pill"
+                aria-label="Column widths"
+                value={leftPercent}
+                onChange={(e) => {
+                  const left = Number(e.target.value);
+                  setColumnsRatios(pageId, block.id, [left, 100 - left]);
+                }}
+              >
+                {!splits.includes(leftPercent) && (
+                  <option value={leftPercent}>{leftPercent}/{100 - leftPercent}</option>
+                )}
+                {splits.map((left) => (
+                  <option key={left} value={left}>{left}/{100 - left}</option>
+                ))}
+              </select>
+            )}
           </div>
           <div className="columns-block-bar-actions">
             {colCount < 3 && (
@@ -216,6 +237,13 @@ export const ColumnsBlockView: React.FC<ColumnsBlockViewProps> = ({
                     onClick={() => addBlockToColumn(pageId, block.id, colIdx, 'sketch')}
                   >
                     <Plus size={10} /> Sketch
+                  </button>
+                  <button
+                    type="button"
+                    className="insert-pill"
+                    onClick={() => addBlockToColumn(pageId, block.id, colIdx, 'scene')}
+                  >
+                    <Plus size={10} /> 3D
                   </button>
                   <button
                     type="button"

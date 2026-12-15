@@ -67,7 +67,7 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
   stroke,
   strokeWidth = 1.6,
 }) => {
-  const common = { fill, stroke, strokeWidth, vectorEffect: 'non-scaling-stroke' as const };
+  const common = { fill, stroke, strokeWidth };
 
   switch (shape) {
     case 'rect':

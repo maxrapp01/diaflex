@@ -2,11 +2,12 @@ import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 // Native top layer keeps a menu inside its editor (blur, dialog, keyboard)
 // while escaping the pane and canvas overflow clips.
-export function Popover({ label, button, children, className = '' }: {
+export function Popover({ label, button, children, className = '', align = 'end' }: {
   label: string;
   button: ReactNode;
   children: ReactNode;
   className?: string;
+  align?: 'start' | 'end';
 }) {
   const id = useId();
   const panel = useRef<HTMLDivElement>(null);
@@ -20,7 +21,7 @@ export function Popover({ label, button, children, className = '' }: {
       const below = innerHeight - r.bottom;
       el.style.maxHeight = Math.max(50, Math.max(r.top, below) - 14) + 'px';
       el.style.top = (below >= el.offsetHeight + 8 || below >= r.top ? r.bottom + 4 : r.top - el.offsetHeight - 4) + 'px';
-      el.style.left = Math.max(6, Math.min(innerWidth - el.offsetWidth - 6, r.right - el.offsetWidth)) + 'px';
+      el.style.left = Math.max(6, Math.min(innerWidth - el.offsetWidth - 6, align === 'start' ? r.left : r.right - el.offsetWidth)) + 'px';
     };
     place();
     el.querySelector<HTMLElement>('input,button:not(:disabled)')?.focus({ preventScroll: true });
@@ -34,7 +35,7 @@ export function Popover({ label, button, children, className = '' }: {
       window.removeEventListener('scroll', close, true);
       window.removeEventListener('resize', place);
     };
-  }, [open]);
+  }, [open, align]);
 
   return <>
     <button ref={trigger} type="button" className="icon-btn" title={label} aria-label={label}

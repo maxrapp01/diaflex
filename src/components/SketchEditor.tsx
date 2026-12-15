@@ -1,3 +1,7 @@
+import { useNest } from './NestMenu';
+import { drillIcon } from './drillIcons';
+import { useCanvasDrill } from './useCanvasDrill';
+import { CanvasMinimap } from './CanvasMinimap';
 import { useRevealShape } from './ConnectionCue';
 import { parseSketchLink } from '../utils/pageLinkClicks';
 import { CanvasToolbar } from './CanvasToolbar';
@@ -7,6 +11,7 @@ import { createPortal } from 'react-dom';
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Code2,
+  Map as MapIcon,
   Download,
   PenTool,
   Pencil,
@@ -72,9 +77,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
     setHoveredLinkPageId,
     updateSketchBlockMeta,
     updateSketchData,
-    openPage,
     openLightbox,
-    closeLightbox,
   } = useWorkspace();
   const onTabKey = useTabKeys(block);
   const { activeTab, sketch: activeSketch } = block;
@@ -100,6 +103,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
   const [showCode, setShowCode] = useState(false);
 
   // Interactive pan / zoom state in View mode (synced seamlessly with Edit mode camera!)
+  const [showMinimap, setShowMinimap] = useState(focused);
   const [view, setView] = useState({ x: 0, y: 0, zoom: 1 });
   const viewRef = useRef(view);
   viewRef.current = view;
@@ -418,15 +422,16 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
     [activeTabId, block.id, pageId, updateSketchData]
   );
 
+  const nest = useNest(pageId, paneId, block.id, activeTabId);
+  const drill = useCanvasDrill(pageId, paneId, block, inLightbox);
   const handleOpenPageLink = useCallback(
     (ref: string, newPane: boolean): boolean => {
       const target = state.pages[ref] ?? resolvePageRef(state.pages, ref, pageId);
       if (!target) return false;
-      if (inLightbox) closeLightbox();
-      openPage(target.id, { newPane, sourcePaneId: paneId });
+      drill(target.id, newPane);
       return true;
     },
-    [closeLightbox, inLightbox, openPage, pageId, paneId, state.pages]
+    [drill, pageId, state.pages]
   );
 
   const handleDownloadSvg = useCallback(async () => {
@@ -483,6 +488,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
           fit={!editMode && elementCount ? () => { userMovedRef.current = false; fitView(); } : undefined}
           zoom={!editMode && elementCount ? zoomBy : undefined}
           view={[
+            { label: 'Minimap', icon: MapIcon, run: () => setShowMinimap(v => !v), active: showMinimap, disabled: editMode },
             { label: 'Excalidraw source', icon: Code2, run: () => setShowCode(v => !v), active: showCode },
             { label: 'Download editable SVG', icon: Download, run: handleDownloadSvg, disabled: !elementCount },
           ]}
@@ -511,6 +517,10 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
               initialViewport={initialEditViewport}
               onViewportChange={handleEditViewportChange}
               onChange={handleSketchChange}
+              onNest={(pickedId, title, kind) => {
+                if (inLightbox) onCloseLightbox?.();
+                nest(pickedId, title, kind);
+              }}
               onOpenPageLink={handleOpenPageLink}
             />
           </Suspense>
@@ -548,7 +558,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
               <div
                 className="sketch-transform-layer"
                 style={{
-                  transform: `translate(${view.x}px, ${view.y}px)`,
+                  transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})`,
                 }}
               >
                 <img
@@ -559,8 +569,8 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
                   data-origin-y={preview.originY}
                   data-scene-width={preview.width}
                   style={{
-                    width: `${preview.width * view.zoom}px`,
-                    height: `${preview.height * view.zoom}px`,
+                    width: `${preview.width}px`,
+                    height: `${preview.height}px`,
                   }}
                   alt={activeTab.title || block.title || 'Sketch preview'}
                   draggable={false}
@@ -568,23 +578,28 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
                 {links.map(({ id, target, x, y, width, height, angle }) => {
                   const link = openDrillLinkMap?.[target.id];
                   const hot = link && hoveredLinkPageId === target.id;
-                  return <div key={id} data-sketch-id={id} className={'sketch-link' + (link ? ' is-open' : '') + (hot ? ' is-hot' : '')}
-                    style={{ left: (x - preview.originX) * view.zoom, top: (y - preview.originY) * view.zoom,
-                      width: width * view.zoom, height: height * view.zoom, transform: 'rotate(' + angle + 'rad)',
-                      '--link-color': link?.color ?? 'var(--accent)' } as React.CSSProperties}>
-                    <button type="button" data-page-link={target.id} className="sketch-link-target"
+                  const Icon = drillIcon(target.blocks[0]?.type);
+                  const activate = (e: React.MouseEvent) => {
+                    e.stopPropagation();
+                    handleOpenPageLink(target.id, e.metaKey || e.ctrlKey);
+                  };
+                  return <div key={id} data-sketch-id={id} data-page-link={target.id}
+                    className={'sketch-link' + (link ? ' is-open' : '') + (hot ? ' is-hot' : '')}
+                    style={{ left: x - preview.originX, top: y - preview.originY,
+                      width, height, transform: 'rotate(' + angle + 'rad)',
+                      '--link-color': link?.color ?? 'var(--accent)' } as React.CSSProperties}
+                    title={target.title + ' (Double-click to open, Cmd/Ctrl-click to open beside)'}
+                    onMouseEnter={() => link && setHoveredLinkPageId(target.id)}
+                    onMouseLeave={() => link && setHoveredLinkPageId(null)}
+                    onDoubleClick={activate}
+                    onClick={e => { if (e.metaKey || e.ctrlKey) activate(e); }}>
+                    <button type="button" className="sketch-link-target"
                       style={{ transform: `translate(50%, -50%) rotate(${-angle}rad)` }}
-                      title={target.title + ' (Cmd+click to open beside)'} aria-label={'Open ' + target.title}
-                      onMouseEnter={() => setHoveredLinkPageId(target.id)}
-                      onMouseLeave={() => setHoveredLinkPageId(null)}
+                      title={target.title + ' (Cmd/Ctrl-click to open beside)'} aria-label={'Open ' + target.title}
                       onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}
-                      onClick={e => {
-                        e.stopPropagation();
-                        setHoveredLinkPageId(null);
-                        handleOpenPageLink(target.id, e.metaKey || e.ctrlKey);
-                      }}>
-                      <span className="drill-link-badge" style={{ transform: `scale(${Math.min(1, view.zoom)})` }}>
-                        {link?.index} ↘
+                      onClick={activate}>
+                      <span className="drill-link-badge">
+                        {link?.index}<Icon size={13} />
                       </span>
                     </button>
                   </div>;
@@ -594,6 +609,14 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
               <div className="sketch-loading">
                 <span>Unable to render preview (switch to Edit mode)</span>
               </div>
+            )}
+
+            {showMinimap && preview && (
+              <CanvasMinimap bounds={{ minX: 0, minY: 0, w: preview.width, h: preview.height }} view={view}
+                move={next => { userMovedRef.current = true; setView(next); }}
+                fit={() => { userMovedRef.current = false; fitView(); }}>
+                <image href={preview.url} width={preview.width} height={preview.height} />
+              </CanvasMinimap>
             )}
 
             {/* Compact Bottom-Left HUD (matches DiagramCanvas) */}
@@ -607,8 +630,8 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
 
             <div className="sketch-preview-hint">
               {wheelZoomEnabled
-                ? 'Drag to pan · Scroll to zoom · Double-click to edit'
-                : 'Click to wheel-zoom · Drag to pan · Double-click to edit'}
+                ? 'Drag to pan · Scroll to zoom · Double-click empty space to edit'
+                : 'Click to wheel-zoom · Drag to pan · Double-click empty space to edit'}
             </div>
           </div>
         )}

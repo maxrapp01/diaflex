@@ -17,6 +17,7 @@ import { serializeDiagramToMermaid, type DiagramLayoutMeta } from './serializer'
 import { hydrateSketchInput, serializeSketchCompactJson } from '../utils/sketchCodec';
 import { extractReferencedFileIds, renderSketchToPngDataUrl, renderSketchToSvgString } from '../utils/sketchExport';
 import { renderDiagramToPngDataUrl } from '../utils/diagramExport';
+import { readScene } from '../scene/scene';
 import { newSketchTabId, isCanvas, listCanvasTabs } from '../utils/sketchTabs';
 
 export interface MarkdownExportOptions {
@@ -26,7 +27,7 @@ export interface MarkdownExportOptions {
   includeStyles: boolean;
   /** Workspace default colour key, written into each diagram as @legend lines */
   colorKey?: ColorKey;
-  /** Optional relative asset paths for sketch blocks (used by ZIP export for .excalidraw.svg files) */
+  /** Reading copies can supply paths or inline images for sketches and 3D scenes. */
   sketchAssetPaths?: Record<string, string>;
 }
 
@@ -75,7 +76,7 @@ function exportLeafBlockToMarkdown(
   }
   const parts: string[] = [];
   for (const [i, tab] of listCanvasTabs(block).entries()) {
-    const kind = 'diagram' in tab ? 'diagram' : 'sketch';
+    const kind = 'scene' in tab ? 'scene' : 'diagram' in tab ? 'diagram' : 'sketch';
     const title = i ? tab.title.trim() || 'Tab' : block.title.trim();
     const asset = options.sketchAssetPaths?.[i ? tab.id : block.id];
     if (asset) {
@@ -84,7 +85,9 @@ function exportLeafBlockToMarkdown(
     }
     if (title) parts.push(`<!-- ${kind}${i ? '-tab' : ''}: ${title} -->`);
     if (!i && block.mainTabTitle?.trim()) parts.push(`<!-- ${kind}-main-tab: ${block.mainTabTitle.trim()} -->`);
-    if ('diagram' in tab) {
+    if ('scene' in tab) {
+      parts.push('```scene\n' + JSON.stringify(tab.scene, null, 2) + '\n```');
+    } else if ('diagram' in tab) {
       const mmd = serializeDiagramToMermaid(tab.diagram, {
         includeStyles: options.includeStyles,
         includePositions: options.includeLayoutComments,
@@ -159,6 +162,20 @@ function portableText(markdown: string, pages: Record<string, PageItem>, pageId:
   }).join('').trim();
 }
 
+// A standalone download has no assets folder. Keep source Markdown for clipboard and CLI.
+export async function pageDownload(page: PageItem, pages: Record<string, PageItem>, options: MarkdownExportOptions) {
+  const sketchAssetPaths: Record<string, string> = {};
+  for (const block of flattenLeafBlocks(page.blocks)) {
+    if (!isCanvas(block)) continue;
+    for (const [i, tab] of listCanvasTabs(block).entries()) {
+      if (!('scene' in tab)) continue;
+      const { renderScene } = await import('../scene/geometry');
+      sketchAssetPaths[i ? tab.id : block.id] = renderScene(tab.scene, 'light', pages).dataURL;
+    }
+  }
+  return exportPageToMarkdown(page, pages, { ...options, sketchAssetPaths });
+}
+
 /** Reading copy for ordinary Markdown viewers. The editable exports stay separate. */
 export async function exportPortablePage(
   page: PageItem,
@@ -195,9 +212,11 @@ export async function exportPortablePage(
       }
 
       // Preserve the drawing's placement when another viewer would reflow the graph.
-      const image = 'sketch' in tab
+      const image = 'scene' in tab
+        ? (await import('../scene/geometry')).renderScene(tab.scene, 'light', pages)
+        : 'sketch' in tab
         ? await renderSketchToPngDataUrl(tab.sketch, 'light')
-        : await renderDiagramToPngDataUrl(tab.diagram, 'light', options.colorKey);
+        : await renderDiagramToPngDataUrl(tab.diagram, 'light', options.colorKey, pages);
       if (!image) continue;
       if (!image.dataURL.startsWith('data:image/png;base64,')) {
         throw new Error(`Could not render "${title}" as a PNG.`);
@@ -245,6 +264,18 @@ export async function exportWorkspaceToZip(
       for (const blk of flattenLeafBlocks(page.blocks)) {
         if (!isCanvas(blk)) continue;
         for (const [i, tab] of listCanvasTabs(blk).entries()) {
+          if ('scene' in tab) {
+            const rendered = (await import('../scene/geometry')).renderScene(tab.scene, 'light', pages);
+            const stem = slugifyFilename((hasChildren ? '' : base + '-') + (tab.title || 'scene'));
+            let asset = stem, n = 2;
+            while (usedAssetNames.has(asset)) asset = stem + '-' + n++;
+            usedAssetNames.add(asset);
+            const folder = targetFolder.folder('assets')!;
+            folder.file(asset + '.png', rendered.dataURL.split(',')[1], { base64: true });
+            folder.file(asset + '.scene.json', JSON.stringify(tab.scene, null, 2));
+            sketchAssetPaths[i ? tab.id : blk.id] = './assets/' + asset + '.png';
+            continue;
+          }
           if (!('sketch' in tab)) continue;
           const rendered = await renderSketchToSvgString(tab.sketch, 'light', {
             embedScene: true,
@@ -296,7 +327,7 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
   // Optional <!-- diagram|sketch: Title --> before (or <!-- sketch-tab: Title --> for a follow-up tab of the
   // previous sketch), optional <!-- sketch-main-tab: Title -->, optional legacy <!-- diaflex:layout {...} --> after
   const fenceRegex =
-    /(?:<!--\s*(diagram|sketch|sketch-tab|diagram-tab):\s*([^\n]+?)\s*-->\s*\r?\n)?(?:<!--\s*(?:diagram|sketch)-main-tab:\s*([^\n]+?)\s*-->\s*\r?\n)?```(mermaid|excalidraw|sketch)[^\S\n]*\r?\n([\s\S]*?)```(?:\s*\r?\n<!--\s*diaflex:layout\s+(\{[\s\S]*?\})\s*-->)?/g;
+    /(?:<!--\s*(diagram|sketch|sketch-tab|diagram-tab|scene|scene-tab):\s*([^\n]+?)\s*-->\s*\r?\n)?(?:<!--\s*(?:diagram|sketch|scene)-main-tab:\s*([^\n]+?)\s*-->\s*\r?\n)?```(mermaid|excalidraw|sketch|scene)[^\S\n]*\r?\n([\s\S]*?)```(?:\s*\r?\n<!--\s*diaflex:layout\s+(\{[\s\S]*?\})\s*-->)?/g;
 
   let textStart = 0;
   let diagramCount = 0;
@@ -314,7 +345,21 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
     const lang = match[4].toLowerCase();
     const fenceBody = match[5];
 
-    if (lang === 'mermaid') {
+    if (lang === 'scene') {
+      let scene;
+      try { scene = readScene(JSON.parse(fenceBody)); }
+      catch { continue; } // Leave malformed source intact for editing.
+      const between = body.slice(textStart, match.index);
+      const prev = blocks.at(-1);
+      const title = commentTitle || '3D scene';
+      if (commentKind === 'scene-tab' && isCanvas(prev) && !between.trim()) {
+        prev.tabs = [...(prev.tabs ?? []), { id: newSketchTabId(), title, scene }];
+      } else {
+        pushText(between);
+        blocks.push({ id: blockId(), type: 'scene', title, mainTabTitle, scene });
+      }
+      textStart = fenceRegex.lastIndex;
+    } else if (lang === 'mermaid') {
       if (!FLOWCHART_HEADER.test(fenceBody)) continue; // not a flowchart: leave it in the text
 
       const between = body.slice(textStart, match.index);

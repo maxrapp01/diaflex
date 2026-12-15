@@ -1,13 +1,16 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { PenTool, Plus, Workflow, X } from 'lucide-react';
+import { Box, PenTool, Plus, Workflow, X } from 'lucide-react';
 import { useWorkspace } from '../store/workspaceStore';
 import { MAIN_SKETCH_TAB_ID, type CanvasView } from '../utils/sketchTabs';
 
-export function CanvasTabs({ block, pageId }: { block: CanvasView; pageId: string }) {
-  const { editMode, updateDiagramBlockMeta, setActiveSketchTab, renameSketchTab, deleteSketchTab } = useWorkspace();
+export function CanvasTabs({ block, pageId, focused }: { block: CanvasView; pageId: string; focused?: boolean }) {
+  const { state, editMode, updateDiagramBlockMeta, setActiveSketchTab, renameSketchTab, deleteSketchTab } = useWorkspace();
   const [renaming, setRenaming] = useState<string>();
   const [draft, setDraft] = useState('');
   const strip = useRef<HTMLDivElement>(null);
+  const pageTitle = state.pages[pageId]?.title;
+  const prefix = pageTitle + ' · ';
+  const shortTitle = block.title.startsWith(prefix) ? block.title.slice(prefix.length) : block.title;
   const active = block.activeTab.id;
   const tabs = block.allTabs;
   useEffect(() => {
@@ -28,14 +31,16 @@ export function CanvasTabs({ block, pageId }: { block: CanvasView; pageId: strin
   return <>
     {tabs.length === 1 ? editMode ? (
       <input className="diagram-title-input" value={block.title}
-        aria-label={block.type === 'diagram' ? 'Diagram title' : 'Sketch title'}
+        aria-label={block.type === 'diagram' ? 'Diagram title' : block.type === 'scene' ? 'Scene title' : 'Sketch title'}
         onChange={(e) => updateDiagramBlockMeta(pageId, block.id, { title: e.target.value })} />
     ) : (
-      <span className="diagram-title-static" title={block.title}>{block.title}</span>
+      <span className="diagram-title-static" title={block.title}>
+        {focused ? (shortTitle === pageTitle ? '' : shortTitle) : block.title}
+      </span>
     ) : (
       <div className="sketch-tabs" role="tablist" aria-label="Canvas tabs" ref={strip}>
         {tabs.map((tab) => {
-          const Icon = 'diagram' in tab ? Workflow : PenTool;
+          const Icon = 'diagram' in tab ? Workflow : 'scene' in tab ? Box : PenTool;
           if (renaming === tab.id) {
             const commit = () => {
               renameSketchTab(pageId, block.id, tab.id, draft);
@@ -51,7 +56,7 @@ export function CanvasTabs({ block, pageId }: { block: CanvasView; pageId: strin
           }
           return <div key={tab.id} role="tab" aria-selected={tab.id === active} tabIndex={0}
             className={`sketch-tab${tab.id === active ? ' active' : ''}${tab.id === MAIN_SKETCH_TAB_ID ? ' is-main' : ''}`}
-            title={`${tab.title} · ${'diagram' in tab ? 'Mermaid' : 'Excalidraw'} · double-click to rename · [ ] to switch`}
+            title={`${tab.title} · ${'diagram' in tab ? 'Mermaid' : 'scene' in tab ? '3D' : 'Excalidraw'} · double-click to rename · [ ] to switch`}
             onClick={() => setActiveSketchTab(block.id, tab.id)}
             onKeyDown={(e) => {
               if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -78,10 +83,10 @@ export function CanvasTabs({ block, pageId }: { block: CanvasView; pageId: strin
 
 export function AddTabButtons({pageId, blockId}: {pageId: string; blockId: string}) {
   const { addSketchTab } = useWorkspace();
-  return <>{(['sketch', 'diagram'] as const).map((type) => {
-      const Icon = type === 'diagram' ? Workflow : PenTool;
+  return <>{(['sketch', 'diagram', 'scene'] as const).map((type) => {
+      const Icon = type === 'diagram' ? Workflow : type === 'scene' ? Box : PenTool;
       return <button key={type} type="button" className="sketch-tab-add"
-        title={type === 'diagram' ? 'Add a Mermaid diagram tab' : 'Add an Excalidraw drawing tab'}
+        title={type === 'scene' ? 'Add a 3D tab' : type === 'diagram' ? 'Add a Mermaid diagram tab' : 'Add an Excalidraw drawing tab'}
         aria-label={`Add a ${type} tab`} onClick={() => addSketchTab(pageId, blockId, { type })}>
         <Plus size={11} /><Icon size={14} />
       </button>;

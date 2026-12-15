@@ -6,7 +6,7 @@
 
 export type BlockSelectionSnapshot =
   | { kind: 'diagram'; selectionKind: 'nodes' | 'edge' | 'subgraph'; ids: string[] }
-  | { kind: 'sketch'; ids: string[] };
+  | { kind: 'sketch' | 'scene'; ids: string[] };
 
 export interface PdfViewSnapshot {
   pageId: string;
@@ -44,12 +44,12 @@ export function reportDiagramSelection(
   lastInteractedBlockId = blockId;
 }
 
-export function reportSketchSelection(blockId: string, selectedElementIds: string[]): void {
+export function reportSketchSelection(blockId: string, selectedElementIds: string[], kind: 'sketch' | 'scene' = 'sketch'): void {
   if (selectedElementIds.length === 0) {
     selections.delete(blockId);
     return;
   }
-  selections.set(blockId, { kind: 'sketch', ids: selectedElementIds });
+  selections.set(blockId, { kind, ids: selectedElementIds });
   lastInteractedBlockId = blockId;
 }
 

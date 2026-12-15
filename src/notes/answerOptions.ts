@@ -11,7 +11,7 @@ export const reworks: Option[] = [
 
 export function answerOptions(anchor: NoteAnchor | null, mode: NoteIntentMode): Option[] {
   const block = !!anchor?.blockId && anchor.blockType !== 'pdf';
-  const canvas = block && (anchor.blockType === 'diagram' || anchor.blockType === 'sketch');
+  const canvas = block && (anchor.blockType === 'scene' || anchor.blockType === 'diagram' || anchor.blockType === 'sketch');
   const options: Option[] = [];
   if (mode === 'write') {
     if (canvas && !anchor.inColumn) options.push({ variant: 'beside', label: 'Beside' });
@@ -21,9 +21,9 @@ export function answerOptions(anchor: NoteAnchor | null, mode: NoteIntentMode): 
   }
   if (block && (mode === 'draw' || mode === 'diagram')) {
     const sourceMode = anchor.blockType === 'diagram' ? 'diagram' : 'draw';
-    if (canvas && mode === sourceMode) {
+    if (canvas && anchor.blockType !== 'scene' && mode === sourceMode) {
       options.push({ variant: 'extend', label: 'Extend' });
-    } else if (canvas && mode === 'draw') {
+    } else if (canvas && anchor.blockType === 'diagram' && mode === 'draw') {
       options.push({ variant: 'overlay', label: 'On diagram', hint: 'Add a drawing you can hide' });
     }
     // The existing note protocol uses new-tab for a new visual below prose too.

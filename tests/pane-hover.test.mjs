@@ -1,0 +1,164 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { createServer } from 'vite';
+
+// Run with Playwright and its Chromium browser installed, or point NODE_PATH at their node_modules.
+const require = createRequire(import.meta.url);
+let chromium;
+try { ({ chromium } = require('playwright')); }
+catch (error) { if (error.code !== 'MODULE_NOT_FOUND') throw error; }
+
+async function openBrowser(t) {
+  // No bridge plugin, so the browser uses only its private localStorage.
+  const server = await createServer({
+    configFile: false, cacheDir: 'node_modules/.vite-hover-test',
+    server: { host: '127.0.0.1', port: 0, hmr: false },
+  });
+  t.after(() => server.close());
+  await server.listen();
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
+  page.setDefaultTimeout(5000);
+  return { page, url: server.resolvedUrls.local[0] };
+}
+
+test('a nested page highlights its source only over connection targets', {
+  skip: !chromium && 'requires Playwright',
+}, async (t) => {
+  const { page, url } = await openBrowser(t);
+  await page.addInitScript(() => {
+    const makePage = (id, parentId, content) => ({
+      id, title: id, parentId, order: 0, updatedAt: 1,
+      blocks: [{ id: 'blk-' + id, type: 'markdown', content }],
+    });
+    localStorage.setItem('diaflex.workspace.v3', JSON.stringify({
+      pages: {
+        parent: makePage('parent', null, 'See [[child|details]]'),
+        child: makePage('child', 'parent', 'Reading here'),
+      },
+      panes: [{ id: 'a', pageId: 'parent' }, { id: 'b', pageId: 'child' }],
+      shelf: [], layoutMode: 'cols-2',
+    }));
+  });
+  await page.goto(url);
+  const child = page.locator('.pane-shell.is-drill-child');
+  const outline = child.locator('.pane-link-outline');
+  const source = page.locator('a.md-page-link.is-open');
+  const body = child.locator('.pane-body');
+  async function check(hot) {
+    for (const target of [outline, source]) {
+      assert.equal(await target.evaluate(el => el.classList.contains('is-hot')), hot, String(target));
+    }
+  }
+  await source.hover();
+  await check(true);
+  await body.hover();
+  await check(false);
+  for (const selector of ['.drill-link-badge', '.drill-origin-chip', '.pane-header']) {
+    await child.locator(selector).hover();
+    await check(true);
+    await child.getByText('Reading here').hover();
+    await check(false);
+  }
+  const box = await outline.boundingBox();
+  await page.mouse.move(box.x + 6, box.y + 160);
+  await check(true);
+  await body.click();
+  await check(false);
+  assert.equal(await child.evaluate(el => el.classList.contains('is-active')), true);
+  await child.locator('.drill-origin-chip').click();
+  assert.equal(await child.evaluate(el => el.classList.contains('is-active')), false);
+});
+
+test('diagram links open the nested canvas and trace back to the whole node', {
+  skip: !chromium && 'requires Playwright',
+}, async (t) => {
+  const { page, url } = await openBrowser(t);
+  await page.addInitScript(() => {
+    const node = (id, x, drillDownPageId) => ({
+      id, label: id, x, y: 30, width: 140, height: 60, color: 'blue', shape: 'rect', drillDownPageId,
+    });
+    const graph = (id, nodes) => ({
+      id, title: id, type: 'diagram', diagram: { direction: 'LR', nodes, edges: [], subgraphs: [] },
+    });
+    const make = (id, blocks) => ({ id, title: id, parentId: id === 'root' ? null : 'root', blocks, order: 0, updatedAt: 1 });
+    localStorage.setItem('diaflex.workspace.v3', JSON.stringify({
+      pages: {
+        root: make('root', [graph('Overview', [node('Storage', 30, 'child'), node('Info', 240, 'notes'), node('Draw', 460, 'drawing')])]),
+        child: make('child', [graph('Storage types', [node('Files', 30, 'notes'), node('Data', 680, 'drawing')]), { type: 'markdown', id: 'more', content: 'Further reading' }]),
+        drawing: make('drawing', [{ id: 'sk', title: 'Drawing', type: 'sketch', sketch: {
+          elements: [{ id: 'rect', type: 'rectangle', link: 'diaflex://child', x: 0, y: 0, width: 900, height: 350, version: 1 }],
+        } }]),
+        notes: make('notes', [{ type: 'markdown', id: 'text', content: 'Some notes' }]),
+      },
+      panes: [{ id: 'a', pageId: 'root' }], shelf: [], layoutMode: 'single',
+    }));
+  });
+  await page.goto(url);
+  const source = page.locator('[data-node-id="Storage"]');
+  await page.locator('[data-drill-kind="diagram"]').click({ modifiers: ['ControlOrMeta'] });
+  const child = page.locator('.pane-shell[data-page-id="child"]');
+  await child.locator('.pane-header.has-block .diagram-trail').waitFor();
+  await child.locator('[data-node-id="Files"]').waitFor();
+  await source.hover();
+  await child.locator('.pane-link-outline.is-hot').waitFor();
+  await child.locator('.pane-header').hover();
+  await source.locator('.drill-halo.is-hot').waitFor();
+  await child.getByRole('button', { name: 'Context', exact: true }).click();
+  await child.locator('.context-tree').waitFor();
+  assert.deepEqual(await child.locator('.context-child').allInnerTexts(), ['drawing']);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Tab');
+  await page.locator('.pane-shell.is-active[data-page-id="root"]:focus').waitFor();
+  await page.keyboard.press('Shift+Tab');
+  await page.locator('.pane-shell.is-active[data-page-id="child"]:focus').waitFor();
+  await child.evaluate(el => Promise.all(el.getAnimations().map(anim => anim.finished)));
+  assert.equal(await child.evaluate(el => getComputedStyle(el).outlineColor), 'rgba(0, 0, 0, 0)');
+  await page.keyboard.press('t');
+  await page.locator('.pane-shell.is-target[data-page-id="child"]').waitFor();
+  await page.keyboard.press('t');
+  await page.locator('.pane-shell.is-target').waitFor({ state: 'detached' });
+  await page.keyboard.press('f');
+  await page.locator('.pane-shell.is-sticky[data-page-id="child"]').waitFor();
+  await page.keyboard.press('Alt+p');
+  await page.locator('.pane-shell.is-sticky').waitFor({ state: 'detached' });
+  const filter = page.getByPlaceholder('Filter pages...');
+  await filter.fill('');
+  await filter.press('t');
+  await filter.press('f');
+  assert.equal(await filter.inputValue(), 'tf');
+  assert.equal(await page.locator('.pane-shell.is-target').count(), 0);
+  await filter.press('Tab');
+  assert.equal(await page.locator('.pane-shell.is-sticky').count(), 0);
+  assert.equal(await child.evaluate(el => el.classList.contains('is-active')), true);
+  const map = child.locator('.canvas-minimap');
+  const files = child.locator('[data-node-id="Files"]');
+  const before = await files.boundingBox();
+  await map.click({ position: { x: 15, y: 40 } });
+  assert.ok((await files.boundingBox()).x > before.x + 30);
+  await map.dblclick();
+  assert.ok(Math.abs((await files.boundingBox()).x - before.x) < 1);
+  await child.locator('.crumb-btn.current').click();
+  await child.getByText('Further reading').waitFor();
+  await child.locator('[data-drill-kind="page"]').click();
+  await page.getByText('Some notes').waitFor();
+  await page.locator('[data-page-id="root"] [data-drill-kind="sketch"]').click();
+  const sketch = page.locator('.sketch-viewport');
+  const sketchMap = sketch.locator('.canvas-minimap');
+  const image = sketch.locator('.sketch-canvas-img');
+  await sketchMap.waitFor();
+  const start = await image.boundingBox();
+  const rect = await sketchMap.boundingBox();
+  await page.mouse.move(rect.x + 68, rect.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + 100, rect.y + 40, { steps: 4 });
+  await page.mouse.up();
+  assert.ok((await image.boundingBox()).x < start.x - 30);
+  await sketchMap.dblclick();
+  assert.ok(Math.abs((await image.boundingBox()).x - start.x) < 1);
+  await sketch.locator('[data-sketch-id="rect"]').dblclick();
+  await child.locator('.pane-header.has-block').waitFor();
+  assert.deepEqual(await child.locator('.trail-step').allTextContents(), ['root', 'drawing']);
+});

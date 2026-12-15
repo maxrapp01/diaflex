@@ -1,5 +1,9 @@
+import hljs from 'highlight.js/lib/common';
+import dockerfile from 'highlight.js/lib/languages/dockerfile';
 import { isTableStart, splitTableRow } from './markdownTable';
 import { wikiLinkRegex } from './pageLinks';
+
+hljs.registerLanguage('dockerfile', dockerfile);
 
 function escapeHtml(text: string): string {
   return text
@@ -148,17 +152,22 @@ export function markdownToHtml(markdown: string, options: MarkdownRenderOptions 
     }
 
     // Fenced code block
-    const fence = line.match(/^```(\w*)\s*$/);
+    const fence = line.match(/^```([\w+#-]*)\s*$/);
     if (fence) {
       const lang = fence[1] ? ` class="lang-${escapeHtml(fence[1])}"` : '';
       const buf: string[] = [];
       i++;
       while (i < lines.length && !lines[i].startsWith('```')) {
-        buf.push(escapeHtml(lines[i]));
+        buf.push(lines[i]);
         i++;
       }
       i++; // skip closing fence
-      out.push(`<pre><code${lang}>${buf.join('\n')}</code></pre>`);
+      const source = buf.join('\n');
+      const language = fence[1].toLowerCase();
+      const code = language && hljs.getLanguage(language)
+        ? hljs.highlight(source, { language }).value
+        : escapeHtml(source);
+      out.push(`<pre><code${lang}>${code}</code></pre>`);
       continue;
     }
 

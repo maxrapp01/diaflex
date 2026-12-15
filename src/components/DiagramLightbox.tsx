@@ -1,4 +1,5 @@
-import { canvasView } from '../utils/sketchTabs';
+import { SceneEditor } from '../scene/SceneEditor';
+import { isCanvas, canvasView } from '../utils/sketchTabs';
 import React, { useEffect, useRef } from 'react';
 import { useWorkspace } from '../store/workspaceStore';
 import { findBlockById } from '../utils/pageBlocks';
@@ -16,7 +17,7 @@ export const DiagramLightbox: React.FC = () => {
 
   const page = lightboxTarget ? state.pages[lightboxTarget.pageId] : undefined;
   const rawBlock = page && lightboxTarget ? findBlockById(page.blocks, lightboxTarget.blockId) : undefined;
-  const block = rawBlock && (rawBlock.type === 'diagram' || rawBlock.type === 'sketch') ? canvasView(rawBlock, activeSketchTabs[rawBlock.id]) : undefined;
+  const block = isCanvas(rawBlock) ? canvasView(rawBlock, activeSketchTabs[rawBlock.id]) : undefined;
 
   const isOpen = Boolean(lightboxTarget && page && block);
 
@@ -76,14 +77,17 @@ export const DiagramLightbox: React.FC = () => {
       className="diagram-lightbox"
       data-page-id={lightboxTarget?.pageId}
       data-block-id={lightboxTarget?.blockId}
-      aria-label={block?.title || (block?.type === 'sketch' ? 'Sketch' : 'Diagram')}
+      aria-label={block?.title || (block?.type === 'sketch' ? 'Sketch' : block?.type === 'scene' ? '3D scene' : 'Diagram')}
       {...({ closedby: 'any' } as Record<string, string>)}
     >
-      {page && block && (block.type === 'diagram' || block.type === 'sketch') && lightboxTarget && (
+      {page && block && lightboxTarget && (
         <>
           {/* No separate header: the diagram/sketch toolbar (title, tools, close) is the top row */}
           <div className="lightbox-body">
-            {block.type === 'diagram' ? (
+            {block.type === 'scene' ? (
+              <SceneEditor pageId={page.id} block={block} paneId={lightboxTarget.paneId} focused
+                onToggleFocus={() => dialogRef.current?.close()} onCloseLightbox={() => dialogRef.current?.close()} />
+            ) : block.type === 'diagram' ? (
               <DiagramEditor
                 key={block.id + block.activeTab.id}
                 pageId={page.id}

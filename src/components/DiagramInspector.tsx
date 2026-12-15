@@ -1,9 +1,9 @@
+import { NestMenu, type NestKind } from './NestMenu';
 import React from 'react';
 import {
   ArrowDownRight,
   ArrowLeftRight,
   Copy,
-  FilePlus,
   Group,
   Maximize2,
   Shrink,
@@ -26,7 +26,7 @@ interface DiagramInspectorProps {
   onDrillDown: (pageId: string, newPane: boolean) => void;
   onCreateAndLinkDrillDown: (
     target: { kind: 'node'; id: string } | { kind: 'subgraph'; id: string },
-    opts?: { newPane?: boolean; collapse?: boolean }
+    opts?: { newPane?: boolean; collapse?: boolean; destination?: NestKind }
   ) => void;
   onDuplicateSelected: () => void;
 }
@@ -197,14 +197,7 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
                 </button>
               </>
             ) : (
-              <button
-                type="button"
-                className="btn btn-sm"
-                style={{ width: '100%' }}
-                onClick={() => onCreateAndLinkDrillDown({ kind: 'node', id: node.id })}
-              >
-                <FilePlus size={13} /> Create drill-down page
-              </button>
+              <NestMenu onChoose={destination => onCreateAndLinkDrillDown({ kind: 'node', id: node.id }, { destination })} />
             )}
           </div>
         </div>
@@ -533,14 +526,7 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
               </>
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 5, width: '100%' }}>
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  title="Creates a child page whose diagram starts as a copy of everything in this subgraph, and links the subgraph to it"
-                  onClick={() => onCreateAndLinkDrillDown({ kind: 'subgraph', id: sg.id })}
-                >
-                  <FilePlus size={13} /> Open as its own page
-                </button>
+                <NestMenu onChoose={destination => onCreateAndLinkDrillDown({ kind: 'subgraph', id: sg.id }, { destination })} />
                 <button
                   type="button"
                   className="btn btn-sm"

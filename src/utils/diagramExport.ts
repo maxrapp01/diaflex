@@ -1,7 +1,8 @@
+import { drillPath } from './drillPath';
 import { overlayImages, placeImages, type OverlayImage } from './overlayImages';
 import { COLOR_MAP, EDGE_MAP, effectiveLegend } from '../grammar/visualGrammar';
 import { getShapePortOffset, type PortName } from '../components/ShapeSvg';
-import type { ColorKey, ColorName, DiagramData, DiagramNode, NodeShape } from '../types/model';
+import type { ColorKey, ColorName, DiagramData, DiagramNode, NodeShape, PageItem } from '../types/model';
 
 function escXml(str: string): string {
   return str
@@ -153,7 +154,8 @@ export function renderDiagramToSvgString(
   diagram: DiagramData,
   theme: 'light' | 'dark' = 'light',
   workspaceColorKey?: ColorKey,
-  drawings: OverlayImage[] = []
+  drawings: OverlayImage[] = [],
+  pages?: Record<string, PageItem>
 ): { svg: string; width: number; height: number } | null {
   if (diagram.nodes.length === 0 && diagram.subgraphs.length === 0) return null;
 
@@ -257,11 +259,20 @@ export function renderDiagramToSvgString(
     }
     return d;
   };
+  const badges: string[] = [];
+  function badge(id: string, x: number, y: number, stroke: string) {
+    const kind = pages?.[id]?.blocks[0]?.type;
+    const icon = drillPath(kind);
+    badges.push(`<g transform="translate(${x},${y})" stroke="${stroke}" stroke-width="1.3" stroke-linejoin="round">
+      <rect width="16" height="16" rx="4" fill="${pillBg}"/><path d="${icon}" fill="none"/></g>`);
+  }
+
   const sortedSgs = [...diagram.subgraphs].sort((a, b) => depthOf(a.id) - depthOf(b.id));
   for (const sg of sortedSgs) {
     const c = COLOR_MAP[sg.color] ?? COLOR_MAP.gray;
     const stroke = pickThemeColor(c.stroke, theme);
     const textCol = pickThemeColor(c.text, theme);
+    if (sg.drillDownPageId) badge(sg.drillDownPageId, sg.x + sg.width - 23, sg.y + 7, stroke);
     const dash = sg.dashed ? 'stroke-dasharray="6 4"' : '';
     const titleW = Math.min(sg.width - 20, Math.max(64, Math.round(sg.title.length * 7 + 18)));
     parts.push(
@@ -334,7 +345,7 @@ export function renderDiagramToSvgString(
     }
   }
 
-  const badges: string[] = [];
+
   // 3. Nodes
   for (const node of diagram.nodes) {
     const c = COLOR_MAP[node.color] ?? COLOR_MAP.gray;
@@ -351,12 +362,7 @@ export function renderDiagramToSvgString(
       )
       .join('');
 
-    if (node.drillDownPageId) badges.push(
-        `<g transform="translate(${node.x + node.width - 18}, ${node.y - 7})">` +
-        `<rect x="0" y="0" width="16" height="16" rx="4" fill="${pillBg}" stroke="${stroke}" stroke-width="1.2" />` +
-        `<text x="8" y="11.5" text-anchor="middle" font-family="${escXml(font)}" font-size="10" font-weight="700" fill="${stroke}">↘</text>` +
-        `</g>`
-    );
+    if (node.drillDownPageId) badge(node.drillDownPageId, node.x + node.width - 18, node.y - 7, stroke);
 
     parts.push(
       `<g transform="translate(${node.x}, ${node.y})">` +
@@ -382,10 +388,11 @@ export function renderDiagramToSvgString(
 export async function renderDiagramToPngDataUrl(
   diagram: DiagramData,
   theme: 'light' | 'dark' = 'light',
-  workspaceColorKey?: ColorKey
+  workspaceColorKey?: ColorKey,
+  pages?: Record<string, PageItem>
 ): Promise<{ dataURL: string; width: number; height: number } | null> {
   const drawings = placeImages(diagram, await overlayImages(diagram.overlays ?? [], theme));
-  const rendered = renderDiagramToSvgString(diagram, theme, workspaceColorKey, drawings);
+  const rendered = renderDiagramToSvgString(diagram, theme, workspaceColorKey, drawings, pages);
   if (!rendered) return null;
 
   const scale = 2;

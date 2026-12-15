@@ -4,6 +4,7 @@
  * a PDF text line) so the user can grab exact pieces instead of dragging rectangles.
  */
 
+import { scenePicks } from '../scene/picks';
 import type { PageItem, WorkspaceState } from '../types/model';
 import { findBlockById } from '../utils/pageBlocks';
 import { isCanvas, getSketchTabData } from '../utils/sketchTabs';
@@ -165,6 +166,12 @@ export function pickAt(input: PickInput, x: number, y: number): PickTarget | nul
     if (el.closest('.capture-overlay, .ask-popup, .note-toasts')) continue;
     if (!el.closest('.app-shell, dialog.diagram-lightbox')) continue;
     if (el.closest('.pane-header, .pane-toolbar, .canvas-hud, .diagram-toolbar, .sketch-tabs')) continue;
+
+    if (el instanceof HTMLCanvasElement && scenePicks.has(el)) {
+      const hit = scenePicks.get(el)!(x, y);
+      if (hit) return { ...hit, rect: clipTo(hit.rect, clipFor(el)), label: '3D object' };
+      return blockFallback(el);
+    }
 
     // Diagram node or edge (labels are pointer-events: none, so test them by geometry below)
     const node = el.closest<SVGGElement>('[data-node-id]');

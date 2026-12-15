@@ -152,9 +152,9 @@ export function sketchToCompactDocument(sketch: SketchData): CompactSketchDocume
       if (endBinding?.elementId && byId.has(endBinding.elementId)) {
         out.end = { id: endBinding.elementId };
       }
-      // Include points if unbound or multi-point bent line/arrow
+      // A free endpoint cannot be reconstructed from the other binding.
       const pts = Array.isArray(el.points) ? (el.points as number[][]) : [];
-      if ((!out.start && !out.end) || pts.length > 2) {
+      if (!out.start || !out.end || pts.length > 2) {
         out.points = pts.map((p) => [r(p[0]) ?? 0, r(p[1]) ?? 0]);
       }
       if (type === 'arrow') {
