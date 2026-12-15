@@ -67,6 +67,11 @@ For “map this” or **Diagram → Mappings** (`diagram/map`, also older `write
 3. Give each concept one home. Follow Storage → Parallel file system → 3FS. Storage can also link directly to the same 3FS page as an example. Use the existing page ID for cross-links to lessons or other subjects. Preserve the reader’s edits and verify every route before retiring a redundant block. Check block links in the workspace and capture history first.
 4. Use the native links below, render every changed canvas and inspect the PNGs. For captures, record the most relevant destination with `pnpm diaflex done <noteId> --page-id <id> --block <id> --tab <id>`.
 
+### Notes ("add to notes")
+
+1. `pnpm diaflex notes-index` prints the Notes page ID, the next number and one line per note (title, ID, index cue). Scan it for the same idea under another name; update that page instead of adding a duplicate.
+2. `pnpm diaflex add-note --title "Primary and replicas · Who accepts writes?" --cue "One copy takes writes, the others follow." < note.md` numbers the title, creates the child in the background, appends one bullet `- [[pg-...|15. Primary and replicas]] · cue` to the index and reads both back. `--short` sets the index label (default: the title before ` · `). `--dry-run` writes nothing. It refuses with `DUPLICATE`, `EMPTY_BODY`, `NO_INDEX` or `NO_NOTES_PAGE` and warns about unresolved `[[...]]` links, em-dashes and similar notes. Fix warnings with `cmd updateMarkdown` on the new page.
+
 ### Link the actual concept
 
 - For depth, reuse an existing page or create a child under the page being explained. For a visual link to open in focus, put a **top-level diagram, sketch or 3D scene first** on its destination page. Start with the concept or example from the parent, then place prose and sources below. A text block or columns first gives a full-page destination. Use a sibling tab for an alternate view.

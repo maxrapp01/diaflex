@@ -28,6 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { catalog, loadPack } from './libraryCatalog.mjs';
 import * as notes from './notesStore.mjs';
+import * as noteIndex from './notesIndex.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BRIDGE_DIR = path.join(ROOT, '.diaflex-bridge');
@@ -443,6 +444,8 @@ Commands:
   pnpm diaflex tab [title|id] [--page <ref> --block <id>]   read one tab without switching
   pnpm diaflex pages
   pnpm diaflex mappings                 show the Mappings tree and diagram block IDs
+  pnpm diaflex notes-index [--parent <id>]   Notes page ID, next number, one line per note (title, ID, index cue)
+  pnpm diaflex add-note --title "<title>" [--short "<index label>"] [--cue "<one line>"] [--parent <id>] [--dry-run]   Markdown on stdin: numbered child of Notes plus one index bullet, in the background
   pnpm diaflex cmd moveBlock '{"pageRef":"pg-...","blockId":"blk-...","direction":"up"}'  move one top-level block up or down
   pnpm diaflex page [pageIdOrTitle]
   pnpm diaflex markdown [pageIdOrTitle]
@@ -484,6 +487,68 @@ Capture notes (Space in the app grabs text or a screen region; works without the
   pnpm diaflex done <id...> [--page <title>] [--page-id <id>] [--block <id>] [--tab <t>] [--summary <text>]
   pnpm diaflex requeue <id...>           put notes back in the queue for later
   pnpm diaflex send <id...> [--mode each|overview|concise] [--to <sessionId>]`;
+
+// ---------------------------------------------------------------------------
+// Notes page ("add to notes"): numbered children of the pinned Notes page plus one index bullet each
+// ---------------------------------------------------------------------------
+
+async function call(action, args) {
+  const res = await dispatch(action, args);
+  if (!res?.ok) throw new noteIndex.NoteError('BRIDGE', `${action} failed: ${res?.error ?? 'no response'}`);
+  return res.result;
+}
+
+async function runAddNote(sub, rest) {
+  const { flags } = parseFlags(rest);
+  const parent = typeof flags.parent === 'string' ? flags.parent : undefined;
+  const body = sub === 'add-note' ? await readStdin() : '';
+  try {
+    const { pages } = await call('listPages');
+    const found = noteIndex.findNotesRoot(pages, parent);
+    if (!found) throw new noteIndex.NoteError('NO_NOTES_PAGE', parent ? `no page ${parent}.` : 'no top-level page titled "Notes". Pass --parent <pageId>.');
+    const root = await call('getPage', { ref: found.id });
+    if (sub === 'notes-index') {
+      const { indexBlockId, next, lines } = noteIndex.describeNotes(pages, root);
+      return { ok: true, notesPageId: root.id, indexBlockId, next, notes: lines };
+    }
+    const plan = noteIndex.planNote({
+      pages, root, body,
+      title: typeof flags.title === 'string' ? flags.title : '',
+      short: typeof flags.short === 'string' ? flags.short : '',
+      cue: typeof flags.cue === 'string' ? flags.cue : '',
+    });
+    if (flags['dry-run']) {
+      return {
+        ok: true, dryRun: true, parentId: root.id, title: plan.title, indexBlockId: plan.block.id,
+        indexLine: noteIndex.formatIndexLine('pg-<new>', plan.label, plan.cue), warnings: plan.warnings,
+      };
+    }
+    const created = await call('createPage', { parent: root.id, title: plan.title, markdown: plan.markdown });
+    const line = noteIndex.formatIndexLine(created.pageId, plan.label, plan.cue);
+    let content;
+    try {
+      // Re-read right before writing so a concurrent edit to the index is not lost.
+      const fresh = await call('getPage', { ref: root.id });
+      const block = noteIndex.findIndexBlock(fresh.blocks);
+      if (!block) throw new noteIndex.NoteError('NO_INDEX', `the index block on ${root.id} disappeared.`);
+      content = noteIndex.appendIndexLine(block.content, line);
+      await call('updateMarkdown', { pageRef: root.id, blockId: block.id, content });
+    } catch (err) {
+      await dispatch('deletePage', { ref: created.pageId });
+      throw new noteIndex.NoteError('INDEX_WRITE', `${err.message} The new page ${created.pageId} was moved to Trash.`);
+    }
+    const after = await call('listPages');
+    const page = after.pages.find((p) => p.id === created.pageId);
+    const check = noteIndex.findIndexBlock((await call('getPage', { ref: root.id })).blocks);
+    const warnings = [...plan.warnings];
+    if (page?.parentId !== root.id) warnings.push(`Verify: ${created.pageId} is not a child of ${root.id}.`);
+    if (check?.content !== content) warnings.push('Verify: the index changed after this write; check it.');
+    return { ok: true, pageId: created.pageId, title: plan.title, parentId: root.id, indexBlockId: check?.id, indexLine: line, warnings };
+  } catch (err) {
+    if (err instanceof noteIndex.NoteError) return { ok: false, error: err.message };
+    throw err;
+  }
+}
 
 async function main() {
   const [, , rawSub, ...rest] = process.argv;
@@ -642,6 +707,8 @@ async function main() {
         tabId: note.anchor.sketchTabId, pickedId: note.capture.pickedId,
       },
     });
+  } else if (sub === 'notes-index' || sub === 'add-note') {
+    out = await runAddNote(sub, rest);
   } else if (sub === 'cmd') {
     const action = rest[0];
     if (!action) {
