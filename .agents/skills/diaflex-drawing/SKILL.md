@@ -38,6 +38,7 @@ Pick the picture from the idea, not from habit. Visual first: the drawing carrie
 2. Choose a shape that reveals that step. A sprawling, zoomable map suits related ideas with branches. A timeline suits hardware changing roles. A tiny close-up can explain a single operation. Reuse a layout when the same comparison helps. Give detail room to breathe or open a second view when it answers a distinct question.
 3. Give visual marks a job. Use symbols, recognizable objects, proportional shapes or a traced example when they make something easier to see. Explain meaningful colors locally. Avoid implying a relationship through alignment or repeated colors when none exists.
 4. When inspecting the render, hide the surrounding prose mentally. Can a newcomer follow one example, explain the key change and tell what stays the same? If the picture only names the stages, draw the missing action before finishing.
+5. **No unexplained values.** List the numbers, names and settings in the sketch. For each one the reader needs, show where it is set and what it means, or explain it right below or on a linked child. See “Say where each value comes from” in AGENTS.md.
 
 For example, to explain colocated training, keep the same four GPUs visible across time. Show how four attempts and their scores feed a shared update, how the GPUs change roles and how each replica receives the new weights. A reader should be able to tell whether a fifth GPU is needed.
 
