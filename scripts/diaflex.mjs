@@ -183,7 +183,7 @@ function printBatches(batches, { listening }) {
       ? {
           next: process.env.CODEX_THREAD_ID
             ? 'Keep the Codex subscription running across sends. Do not start a second listener.'
-            : 'After answering, run `pnpm diaflex wait` in the background again.',
+            : 'After answering, run `pnpm diaflex wait` in the background again (it keeps this chat\'s name).',
         }
       : {}),
   };
@@ -304,7 +304,9 @@ async function runNotesCommand(sub, rest) {
   if (sub === 'wait') {
     const sid = sessionId();
     const timeoutSec = flags.timeout ? Number(flags.timeout) : 0;
-    notes.registerListener(ROOT, sid, process.pid, flags.name);
+    // A restart without --name keeps the name this session listened under before.
+    const name = typeof flags.name === 'string' ? flags.name : notes.readListener(ROOT, sid)?.name;
+    notes.registerListener(ROOT, sid, process.pid, name);
     const stopListening = () => {
       notes.removeListener(ROOT, sid);
       process.exit(0);
@@ -418,7 +420,7 @@ async function runNotesCommand(sub, rest) {
       if (!rec || notes.isPidAlive(rec.pid)) return;
       const reason =
         'This session listens for Diaflex notes, but the listener is not running. ' +
-        'Before ending the turn, run `pnpm diaflex wait` with run_in_background: true' +
+        'Before ending the turn, run `pnpm diaflex wait` with run_in_background: true (it keeps this chat\'s name)' +
         (pendingCount > 0 ? ` (${pendingCount} note(s) are already waiting, it will return them at once).` : '.') +
         ' To stop listening instead, run `pnpm diaflex unlisten`.';
       console.log(JSON.stringify({ decision: 'block', reason }));
@@ -432,12 +434,7 @@ async function runNotesCommand(sub, rest) {
 
 const NOTES_COMMANDS = new Set(['notes', 'note', 'inbox', 'listeners', 'subscribe', 'wait', 'unlisten', 'done', 'requeue', 'send', 'hook']);
 
-async function main() {
-  const [, , rawSub, ...rest] = process.argv;
-  const sub = rawSub === '--' ? rest.shift() : rawSub;
-
-  if (!sub || sub === 'help' || sub === '--help' || sub === '-h') {
-    console.log(`Diaflex Live CLI
+const HELP = `Diaflex Live CLI
 
 Commands:
   pnpm diaflex health
@@ -477,8 +474,8 @@ Diagrams, sketches and 3D scenes accept mixed tabs. Get blockId from context --b
 Capture notes (Space in the app grabs text or a screen region; works without the dev server):
   pnpm diaflex inbox [--peek]            claim and print notes the user sent to AI
   pnpm diaflex listeners                 show active chats and identify this session
-  pnpm diaflex subscribe [--name <chat>] notify this Codex thread when a note is sent
-  pnpm diaflex wait [--name <chat>] [--timeout <sec>] wait for notes for this session
+  pnpm diaflex subscribe [--name <chat>] Codex only: wake this thread on each send (needs CODEX_THREAD_ID)
+  pnpm diaflex wait [--name <chat>] [--timeout <sec>] any agent: block until notes arrive, claim them, exit (run in background; reuses the last name)
   pnpm diaflex unlisten                  stop listening in this session
   pnpm diaflex notes [--all|--status <s>] list the queue (queued, sent, working, done)
   pnpm diaflex note <id>                 one note in full
@@ -486,7 +483,21 @@ Capture notes (Space in the app grabs text or a screen region; works without the
   pnpm diaflex nest <id> --title <title>  read Markdown from stdin, create a child and link it from this capture
   pnpm diaflex done <id...> [--page <title>] [--page-id <id>] [--block <id>] [--tab <t>] [--summary <text>]
   pnpm diaflex requeue <id...>           put notes back in the queue for later
-  pnpm diaflex send <id...> [--mode each|overview|concise] [--to <sessionId>]`);
+  pnpm diaflex send <id...> [--mode each|overview|concise] [--to <sessionId>]`;
+
+async function main() {
+  const [, , rawSub, ...rest] = process.argv;
+  const sub = rawSub === '--' ? rest.shift() : rawSub;
+
+  if (!sub || sub === 'help' || sub === '--help' || sub === '-h') {
+    console.log(HELP);
+    return;
+  }
+
+  // `<command> --help` must never run the command (wait would register a listener and block, inbox would claim notes).
+  if (rest.some((a) => a === '--help' || a === '-h')) {
+    const lines = HELP.split('\n').filter((l) => l.startsWith(`  pnpm diaflex ${sub} `) || l === `  pnpm diaflex ${sub}`);
+    console.log(lines.length ? `${lines.join('\n')}\n\nRun \`pnpm diaflex help\` for all commands.` : HELP);
     return;
   }
 

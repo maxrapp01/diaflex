@@ -348,11 +348,11 @@ After answering a note, always run `pnpm diaflex done` with where the answer is,
 
 ### Listening for "Send to AI" without polling
 
-- **Codex.** Once the user opts in, follow the listen skill. Start `pnpm diaflex subscribe` in the background. It uses filesystem events and `codex queue --thread "$CODEX_THREAD_ID" --resume`. Each notification asks this thread to claim sent notes with `pnpm diaflex inbox`. The process stays up across sends. Leave it running until `pnpm diaflex unlisten`. A successful queue operation can still warn that the local daemon could not resume the chat. Check its output before claiming a wake-up worked.
+Only after the user opts in (`/listen` or asking you to listen). Follow the listen skill.
 
-For other hosts that support background completion notifications, use the one-shot listener below.
+- **Any agent with background commands:** run `pnpm diaflex wait --name "<chat name>"` in the background. It watches local files at zero cost, then claims the sent notes, prints them and exits. Answer, then start `pnpm diaflex wait` again (the name is kept).
+- **Claude Code:** `run_in_background: true`. The `.claude/settings.json` Stop hook will not let a turn end while an opted-in listener is down, and a UserPromptSubmit hook mentions unclaimed sent notes. `pnpm diaflex unlisten` opts out.
+- **Codex:** `pnpm diaflex subscribe --name "<chat name>"` in the background instead. It uses `codex queue --thread "$CODEX_THREAD_ID" --resume`, stays up across sends and asks the thread to run `pnpm diaflex inbox`. A successful queue can still warn that the local daemon could not resume the chat: check its output.
+- **No background wake-ups:** run `pnpm diaflex inbox` at the start of each turn and whenever the user mentions their notes. Set `DIAFLEX_SESSION_ID` if the tool exposes no session id.
 
-`pnpm diaflex wait` blocks at zero cost (it only watches local files) until the user sends a note, then claims it, prints it and exits. Only start it when the user ran `/listen` or asked you to listen; then keep it running as a **background** command:
-
-- **Claude Code:** run `pnpm diaflex wait` with `run_in_background: true`. When the user hits Send the command exits and you are woken with the note. Answer it, then start `pnpm diaflex wait` in the background again. The repo's `.claude/settings.json` Stop hook enforces this: once a session has listened, it will not let the turn end while the listener is down, and a UserPromptSubmit hook mentions unclaimed sent notes on every prompt. `pnpm diaflex unlisten` opts the session out.
-- **Agents without background wake-ups** (including Codex without `queue --resume`): after `/listen`, run `pnpm diaflex inbox` at the start of each turn, and whenever the user mentions their notes or questions. Also check `pnpm diaflex notes` for working notes already claimed by your background listener.
+Also check `pnpm diaflex notes` for working notes already claimed by an earlier one-shot listener.

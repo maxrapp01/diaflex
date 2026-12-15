@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,4 +33,16 @@ test('a live subscription wakes for sends, leaves claims to the agent and surviv
   assert.deepEqual(calls, ['test-thread', 'test-thread']);
   stop();
   assert.equal(readListener(root, 'test-thread'), null);
+});
+
+test('--help after a command prints usage and never starts a listener or claims notes', () => {
+  const sid = `test-help-${process.pid}`;
+  const env = { ...process.env, DIAFLEX_SESSION_ID: sid };
+  for (const key of ['CLAUDE_CODE_SESSION_ID', 'CODEX_THREAD_ID', 'CODEX_SESSION_ID']) delete env[key];
+  const root = join(import.meta.dirname, '..');
+  for (const args of [['wait', '--help'], ['wait', '--name', 'x', '-h'], ['inbox', '--help'], ['subscribe', '--help']]) {
+    const out = execFileSync('node', [join(root, 'scripts/diaflex.mjs'), ...args], { env, timeout: 5000, encoding: 'utf8' });
+    assert.match(out, new RegExp(`pnpm diaflex ${args[0]} `));
+  }
+  assert.equal(readListener(root, sid), null);
 });
