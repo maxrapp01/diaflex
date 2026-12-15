@@ -60,7 +60,7 @@ If `connectedTabs` is `0` or `pnpm dev` is not running, fall back to Section 4 (
 
 ### Mappings
 
-For “map this” or **Diagram → Mappings** (`diagram/map`, also older `write/map` captures), map the selected term even when the prompt is blank. Use normal pages, Markdown and editable Mermaid diagrams. Keep Notes separate.
+For “map this” or **Diagram → Mappings** (`diagram/map`, also older `write/map` captures), map the selected term even when the prompt is blank. Core concepts carry the structure, and tools or products hang off them as examples. Use normal pages, Markdown and editable Mermaid diagrams. Keep Notes separate.
 
 1. Run `pnpm diaflex mappings` to see page and block IDs. Use `pnpm diaflex page <id>` to inspect nearby diagrams for the term and synonyms. Check Archive and Trash before recreating a missing root.
 2. Keep **one overview** on the pinned page. While there is just one subject its diagram can be the overview. Once there are several, give each a branch into its own diagram. Extend the closest diagram with short, named relationships. Keep the example and sources there. Never repeat the child diagram under the overview.
