@@ -1,3 +1,4 @@
+import { MappingOverview, ShowOverview } from './mappings/Overview';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FileText } from 'lucide-react';
 import { ColorKeyModal } from './components/ColorKeyModal';
@@ -38,6 +39,17 @@ const DiaflexShell: React.FC = () => {
     goBackPane,
     goForwardPane,
   } = useWorkspace();
+  const [overview, setOverview] = useState(false);
+  useEffect(() => {
+    const followOverview = () => {
+      if (location.hash !== '#mappings') return;
+      history.replaceState(history.state, '', location.pathname + location.search);
+      setOverview(true);
+    };
+    followOverview();
+    window.addEventListener('hashchange', followOverview);
+    return () => window.removeEventListener('hashchange', followOverview);
+  }, []);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [exportState, setExportState] = useState<{ open: boolean; pageId?: string }>({ open: false });
   const [colorKeyOpen, setColorKeyOpen] = useState(false);
@@ -297,10 +309,13 @@ const DiaflexShell: React.FC = () => {
         onImportFiles={(parentId) => triggerImport(parentId)}
       />
 
-      <WorkspacePanes
-        onExportPage={(pageId) => setExportState({ open: true, pageId })}
-        onOpenCommandPalette={() => setCmdOpen(true)}
-      />
+      <ShowOverview.Provider value={() => setOverview(true)}>
+        <WorkspacePanes
+          onExportPage={(pageId) => setExportState({ open: true, pageId })}
+          onOpenCommandPalette={() => setCmdOpen(true)}
+        />
+      </ShowOverview.Provider>
+      {overview && <MappingOverview close={() => setOverview(false)} />}
 
       <DiagramLightbox />
 

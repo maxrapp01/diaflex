@@ -1,3 +1,4 @@
+import { isMappings, OverviewButton } from '../mappings/Overview';
 import { CanvasContext } from './CanvasContext';
 import { ConnectionCue } from './ConnectionCue';
 import { Popover } from './Popover';
@@ -434,6 +435,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
         {focusedBlock && <div className="pane-header-block" ref={setToolbarHost} />}
 
         <div className="pane-header-actions">
+          {path[0] && isMappings(path[0].title) && <OverviewButton />}
           {focusedBlock ? (
             <Popover label="Pane actions" button={isTarget ? <Crosshair size={15} color="var(--accent)" /> : <MoreVertical size={15} />}>
               <button aria-keyshortcuts="t" onClick={() => setTargetPane(isTarget ? null : pane.id)}><Crosshair size={14} />{isTarget ? 'Unset target' : 'Set target pane'} <kbd>T</kbd></button>

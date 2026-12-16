@@ -13,6 +13,7 @@
     "@excalidraw/excalidraw": "^0.18.1",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
+    "d3-force": "^3.0.1",
     "dompurify": "^3.2.6",
     "highlight.js": "^11.12.0",
     "jszip": "^3.10.1",
@@ -24,6 +25,7 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@types/d3-force": "^3.0.10",
     "@types/dompurify": "^3.2.0",
     "@types/react": "^19.1.4",
     "@types/react-dom": "^19.1.5",

@@ -60,6 +60,10 @@ If `connectedTabs` is `0` or `pnpm dev` is not running, fall back to Section 4 (
 
 ### Mappings
 
+Use **Overview** in the pane header on Mappings or any nested page, including a focused diagram. The direct link is [Mappings overview](http://localhost:5173/#mappings) on the default dev server. Drag to pan, scroll to zoom, click to trace connections or double-click to focus. Press **/** to find a concept and **Enter** to jump to it. The details panel opens the original diagram tab or linked page. **0** fits the graph from the canvas. **Esc** clears search or selection, then returns to the same panes.
+
+The overview reads every diagram tab in the Mappings tree, including columns, and updates automatically as diagrams change. Solid lines show diagram edges, dotted lines show group membership and dashed lines connect nested entries. Links to lessons outside Mappings open the lesson without importing its diagrams. Keep authoring the small index and nested diagrams below. There is no second graph to maintain.
+
 For “map this” or **Diagram → Mappings** (`diagram/map`, also older `write/map` captures), map the selected term even when the prompt is blank. The purpose is to tie a tool or term to the core concept it really is: core concepts carry the structure, and tools or products hang off them as examples. Use normal pages, Markdown and editable Mermaid diagrams. Keep Notes separate.
 
 1. Run `pnpm diaflex mappings` to see page and block IDs. Use `pnpm diaflex page <id>` to inspect nearby diagrams for the term and synonyms. Check Archive and Trash before recreating a missing root.
