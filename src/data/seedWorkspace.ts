@@ -1,7 +1,7 @@
 import type { PageItem, WorkspaceState } from '../types/model';
+import { GUIDE_ID, guidePages, spiralSketch } from './guidePages';
 import {
   makeAiCodrawSketch,
-  makeBlocksOverviewSketch,
   makeImageAnnotationSketch,
   makeMemoryLayoutSketch,
 } from './seedSketches';
@@ -10,10 +10,11 @@ const NOW = 1764060000000;
 
 export function createSeedWorkspace(): WorkspaceState {
   const pages: Record<string, PageItem> = {
+    ...structuredClone(guidePages),
     'pg-grammar': {
       id: 'pg-grammar',
       title: 'Visual Grammar',
-      parentId: null,
+      parentId: GUIDE_ID,
       order: 0,
       icon: 'compass',
       createdAt: NOW,
@@ -125,9 +126,13 @@ export function createSeedWorkspace(): WorkspaceState {
 
 ### Make a branch
 
-In **Edit**, select a node or group and choose its **Drill-Down Page**. For a new destination on a node, choose **Create drill-down page**. Put the diagram, sketch or 3D scene first on the child page to open it in focus. Begin with the step the reader just opened, then put notes and sources below. In text, a link such as \`[[Page Title]]\` works too. Clicking a missing page link creates a child.
+In **Edit**, select a node or group. Under **Drill-Down Page**, pick an existing page or use **Nest** on an unlinked item to create a diagram, sketch, 3D scene or text page. A canvas at the top of the destination opens in focus. Text first opens the full page.
 
-The \`</>\` drawer shows the [Mermaid flowchart](https://mermaid.js.org/syntax/flowchart.html). These Diaflex comments come from the order example.
+**Want another view of the same idea?** Use **Add → Sketch tab** or **Add → 3D tab** on the diagram. In View, click the canvas and press [ or ] to switch tabs. For instance, a diagram can show the order of steps while a 3D tab shows a path through space.
+
+In text, a link such as \`[[Shapes]]\` works too. Clicking a missing page link creates a child.
+
+**View → Mermaid source** shows the [Mermaid flowchart](https://mermaid.js.org/syntax/flowchart.html). Use these Diaflex comments to control links, colors and layout.
 
 | Comment | Effect |
 | --- | --- |
@@ -138,7 +143,7 @@ The \`</>\` drawer shows the [Mermaid flowchart](https://mermaid.js.org/syntax/f
 
 ### Work with an AI
 
-Use **Export → Copy .md** for editable source. Paste a fenced \`mermaid\` flowchart or \`excalidraw\` drawing into a text block and leave it to create a canvas. [[pg-sketch-ai|AI Co-Drawing]] shows how to patch a sketch without replacing existing strokes or images. During \`pnpm dev\`, agents can edit in place using \`.agents/skills/diaflex/SKILL.md\` and \`/__diaflex/command\`.
+Use **Export → Copy .md** for editable source, including 3D scenes. Downloading Markdown embeds a still image for each 3D scene. Paste a fenced \`mermaid\` flowchart or \`excalidraw\` drawing into a text block and leave it to create a canvas. [[pg-sketch-ai|AI Co-Drawing]] shows how to patch a sketch without replacing existing strokes or images. During \`pnpm dev\`, agents can edit in place using \`.agents/skills/diaflex/SKILL.md\` and \`/__diaflex/command\`.
 
 ### Quick controls
 
@@ -196,7 +201,9 @@ Use **Export → Copy .md** for editable source. Paste a fenced \`mermaid\` flow
         {
           id: 'blk-shapes-table',
           type: 'markdown',
-          content: `| Visual | Shape | Role | Mermaid Syntax | Convention | Semantic Meaning |
+          content: `The outline suggests a role. A cylinder can mean a database, a diamond a decision. The corner icon tells you what opens, so any shape can lead to a diagram, sketch, 3D scene or page.
+
+| Visual | Shape | Role | Mermaid Syntax | Convention | Semantic Meaning |
 | --- | --- | --- | --- | --- | --- |
 | [[shape:rect]] | Rectangle | **Process** | \`id["Label"]\` | ISO 5807 Process | Compute step, service, handler, or transformation |
 | [[shape:rounded]] | Rounded rectangle | **Activity** | \`id("Label")\` | UML Activity | Lifecycle state, screen, or soft action |
@@ -272,7 +279,9 @@ Use **Export → Copy .md** for editable source. Paste a fenced \`mermaid\` flow
         {
           id: 'blk-arrows-table',
           type: 'markdown',
-          content: `| Visual | Connector | Mermaid Token | Meaning |
+          content: `Diaflex suggests these meanings. Mermaid draws the line style you choose. For example, a dashed arrow can show an asynchronous message, but a label like \`order queued\` tells the reader what happened.
+
+| Visual | Connector | Mermaid Token | Meaning |
 | --- | --- | --- | --- |
 | [[arrow:solid]] | **Sync Flow** | \`-->\` | Blocking call, direct dependency, primary control path |
 | [[arrow:dashed]] | **Async / Event** | \`-.->\` | Fire-and-forget event, queue message, or optional path |
@@ -299,7 +308,7 @@ Use **Export → Copy .md** for editable source. Paste a fenced \`mermaid\` flow
           id: 'blk-colors-intro',
           type: 'markdown',
           content:
-'Colors have plain names and **no built-in meaning**. The shape already says what kind of thing a node is, so color is free to answer one *other* question. Write the answer in the color key (palette icon on the diagram toolbar).\n\n**The workspace has a default key** (*Color key* at the bottom of the sidebar) that every diagram inherits, so blue means the same thing from page to page. A diagram can override any single color in its own key when it needs a different question; the rest keep the workspace meaning. Red, green and yellow already read as status to most people, so prefer teal, orange, blue and purple for teams, layers and categories.\n\n> If a color always shows up with the same shape (every database teal, every decision yellow) it is repeating the shape. Drop it, or pick a different question.',
+'Colors have plain names and **no built-in meaning**. The shape already says what kind of thing a node is, so color is free to answer one *other* question. Use **View → Color key** to show or hide the key. In **Edit**, type a meaning beside a swatch on the canvas.\n\n**The workspace has a default key** (*Color key* at the bottom of the sidebar) that every diagram inherits, so blue means the same thing from page to page. A diagram can override any single color in its own key when it needs a different question; the rest keep the workspace meaning. Red, green and yellow already read as status to most people, so prefer teal, orange, blue and purple for teams, layers and categories.\n\n> If a color always shows up with the same shape (every database teal, every decision yellow) it is repeating the shape. Drop it, or pick a different question.',
         },
         {
           id: 'blk-colors-nodes-diag',
@@ -392,7 +401,7 @@ A subgraph is a container in any of the same eight colors, so it follows the sam
 
 **Try a linked subgraph.** Open [[pg-order|Order Platform]] and Cmd/Ctrl-click the **Data Layer** title or empty area inside its frame. Hover the child’s numbered badge to trace the whole group. Nodes inside still have their own targets.
 
-In **Edit**, select a group and choose an existing **Drill-Down Page**. For an unlinked group, **Open as its own page** copies its contents into a child diagram. **Collapse into one node** moves the detail there and leaves a linked subprocess. Gray neighbors show where the flow enters or leaves.`,
+In **Edit**, select a group and choose an existing **Drill-Down Page**. For an unlinked group, **Nest → Diagram** copies its contents into a child diagram. **Collapse into one node** moves the detail there and leaves a linked subprocess. Gray neighbors show where the flow enters or leaves.`,
         },
       ],
     },
@@ -709,7 +718,7 @@ In **Edit**, select a group and choose an existing **Drill-Down Page**. For an u
     'pg-sketches': {
       id: 'pg-sketches',
       title: 'Sketches & Whiteboards',
-      parentId: null,
+      parentId: GUIDE_ID,
       order: 1,
       icon: 'pen-tool',
       createdAt: NOW,
@@ -720,7 +729,9 @@ In **Edit**, select a group and choose an existing **Drill-Down Page**. For an u
           type: 'markdown',
           content: `**Try a nested sketch.** Pin this pane with **Pin as sticky pane**, then double-click **Freeform Sketching** or click its pen icon. Cmd/Ctrl-click the box for a one-time split. Hover the box or the other pane’s header or edges to highlight both ends.
 
-The sketch opens in focus. Click the current breadcrumb to read the full [[Freeform Sketching]] guide. The ↘ links open [[Images & Annotations]] and [[AI Co-Drawing]] as full pages.`,
+The sketch opens in focus. Click the current breadcrumb to read the full [[Freeform Sketching]] guide. The ↘ links open [[Images & Annotations]] and [[AI Co-Drawing]] as full pages.
+
+Try [[pg-aaa7b6d1|Drawing overlays]] to hide and reveal a worked example on a diagram.`,
         },
         {
           id: 'blk-sk-map',
@@ -812,18 +823,18 @@ The sketch opens in focus. Click the current breadcrumb to read the full [[Freef
           id: 'blk-sk-demo',
           type: 'sketch',
           title: 'Live Excalidraw Canvas: When to use each block',
-          sketch: makeBlocksOverviewSketch(),
+          sketch: structuredClone(spiralSketch),
         },
         {
           id: 'blk-sk-controls',
           type: 'markdown',
           content: `### Try the drawing above
 
-In **View**, Cmd/Ctrl-click the ↘ on the blue **Mermaid Diagram** shape to open Visual Grammar beside the drawing. Hover the linked shape or the other pane’s header or edges to see the connection. Click the ↖ label there to return to the source. Double-click a linked shape to drill down, or double-click empty space to enter **Edit**.
+**Why does the sketch show only one circle?** In View, Cmd/Ctrl-click the purple **3D Scene** corner icon to open [[pg-ce474050|3D Scenes]] beside it. Look straight down, then tilt the camera to see the two turns separate.
 
-- To unpack one shape, press Space, pick it, press Enter and choose **Draw → Nest** or **Diagram → Nest**. Send the request to an agent. One unlinked shape can carry the child link. Corner icons show the destination type just as they do on diagrams. Use a new tab for another view of the same idea.
-- Cmd/Ctrl + E toggles the live editor and the SVG preview. Expand with E or use Focus or Split to give the drawing room.
-- Open \`</>\` for compact JSON or an \`{ add, update, remove }\` patch. Download the editable SVG to share the drawing.`,
+- **Follow a link.** Click a corner icon or double-click a linked shape. The green heading opens a sketch. The blue heading opens Visual Grammar. Hover a linked shape or the other pane’s header to highlight the pair.
+- **Make a link.** In Edit, select one unlinked shape and choose **Nest**. Choose Diagram, Sketch, 3D scene or Page. For a different view of the same example, add a tab instead.
+- **Share.** Open the sketch menu and choose **Download editable SVG**.`,
         },
       ],
     },
@@ -846,8 +857,11 @@ In **View**, Cmd/Ctrl-click the ↘ on the blue **Mermaid Diagram** shape to ope
         {
           id: 'blk-skc-intro',
           type: 'markdown',
-          content:
-            'Use a **Mermaid Diagram** when your idea is a directed graph of steps or services. Switch to an **Excalidraw Sketch** whenever free spatial layout explains the concept faster: stack/heap memory layouts, geometry/math proofs, timelines, UI wireframes, or rough intuition sketches.\n\nIn **Edit** mode, you get Excalidraw\'s full canvas: hand-drawn shapes, bound labels (double-click any box), snapping arrows, freehand pen, frames, grouping, and undo/redo.',
+          content: `**Try moving the heap object.** In Edit, drag the green box and watch the connector follow. Double-click a box to change its label.
+
+Use a sketch when placement matters. Use a diagram to trace a decision, or a 3D scene when changing the viewing angle reveals something.
+
+**Reuse a drawing.** Select the shapes, open **Library** and use **+** to save the selection. For an existing collection, use the library menu to import a library file. Drag a saved item onto the canvas to edit a copy.`,
         },
         {
           id: 'blk-skc-keys',
@@ -856,11 +870,11 @@ In **View**, Cmd/Ctrl-click the ↘ on the blue **Mermaid Diagram** shape to ope
 | --- | --- |
 | \`1\` – \`8\` | Select, Rectangle, Diamond, Ellipse, Arrow, Line, Freedraw Pen, Text |
 | \`9\` / \`Cmd+V\` | Insert or paste an image directly onto the canvas |
-| \`0\` | Eraser (stroke-level erase) |
+| \`0\` | Eraser |
 | \`Double-click shape\` | Add or edit text bound inside the shape or arrow |
 | \`Space + Drag\` | Pan the canvas · \`Cmd/Ctrl + Scroll\`: zoom |
 | \`Alt + Drag\` | Duplicate selected elements · \`Cmd/Ctrl + G\`: group |
-| \`Link field\` | Set an element link to \`[[Page Title]]\` or \`diaflex://page-id\` to link a page. In View, click the shape’s ↘ or Cmd/Ctrl-click it for a split. |`,
+| **Nest** | Select one unlinked shape and choose the type of child to create. In View, Cmd/Ctrl-click its corner icon to open it beside the sketch. |`,
         },
       ],
     },
@@ -877,8 +891,9 @@ In **View**, Cmd/Ctrl-click the ↘ on the blue **Mermaid Diagram** shape to ope
         {
           id: 'blk-ski-intro',
           type: 'markdown',
-          content:
-            'One of the highest-leverage learning workflows in Excalidraw is **pasting a screenshot, lecture slide, or textbook figure** directly onto a sketch (`Cmd/Ctrl + V` in Edit mode, or tool `9`) and drawing arrows, highlights, and notes right on top of it.\n\nDiaflex stores binary image blobs in **IndexedDB** (`diaflex.sketch-files.v1`) rather than `localStorage`, so pasted images stay fast and never hit the 5 MB browser storage cap.',
+          content: `**Try a screenshot.** In Edit, paste a figure with Cmd/Ctrl + V or press 9 to insert an image. Draw an arrow to the part you want explained. The arrow remains editable separately from the image.
+
+**Taking it elsewhere?** Choose **Download editable SVG** to carry the drawing and pasted image together. A compact JSON snippet alone can reference image files that exist only in your workspace.`,
         },
         {
           id: 'blk-ski-demo',
@@ -912,8 +927,9 @@ In **View**, Cmd/Ctrl-click the ↘ on the blue **Mermaid Diagram** shape to ope
         {
           id: 'blk-ska-intro',
           type: 'markdown',
-          content:
-            'Raw Excalidraw JSON has ~30 internal fields per element (`seed`, `versionNonce`, `boundElements`, `containerId`…), which makes it noisy for AI models. Diaflex solves this with a **Compact AI Sketch codec** + **in-place patching** + a **live dev bridge** + a workspace agent skill (`.agents/skills/diaflex/SKILL.md`).',
+          content: `**Ask for a small change.** Try “Highlight the green box and draw a second arrow from it to the original sketch.” The agent can read this tab and change just those elements using their IDs.
+
+An agent can also reuse your sketch library, draw new shapes or add a 3D scene as a separate tab. For a close-up attached to one shape, use Nest.`,
         },
         {
           id: 'blk-ska-demo',
@@ -955,10 +971,11 @@ Paste this into a sketch's \`</>\` drawer (or let your AI send it via \`patchSke
 
   return {
     pages,
+    pinnedPageIds: [GUIDE_ID],
     panes: [
       {
         id: 'pane-grammar',
-        pageId: 'pg-grammar',
+        pageId: GUIDE_ID,
         sticky: true,
         width: 460,
       },
@@ -974,8 +991,7 @@ Paste this into a sketch's \`</>\` drawer (or let your AI send it via \`patchSke
     splitColRatio: 0.38,
     splitRowRatio: 0.5,
     expandedPageIds: {
-      'pg-grammar': true,
-      'pg-sketches': true,
+      [GUIDE_ID]: true,
       'pg-order': true,
       'pg-order-engine': true,
     },

@@ -292,66 +292,6 @@ function buildScene(spec: {
   };
 }
 
-/** Root page demo: how Markdown, Diagrams, and Sketches complement each other. */
-export function makeBlocksOverviewSketch(): SketchData {
-  return buildScene({
-    texts: [
-      { id: 'ov_title', x: 300, y: 10, text: 'Three ways to capture an idea in Diaflex', fontSize: 20 },
-    ],
-    boxes: [
-      {
-        id: 'ov_md',
-        x: 24,
-        y: 76,
-        width: 212,
-        height: 114,
-        backgroundColor: '#e9ecef',
-        strokeColor: '#495057',
-        label: 'Markdown\nProse, code, tables\n& [[wiki links]]',
-      },
-      {
-        id: 'ov_diag',
-        link: 'diaflex://pg-grammar',
-        x: 396,
-        y: 76,
-        width: 212,
-        height: 114,
-        backgroundColor: '#a5d8ff',
-        strokeColor: '#1971c2',
-        label: 'Mermaid Diagram\nStructured flows\n& drill-down pages',
-      },
-      {
-        id: 'ov_sketch',
-        x: 788,
-        y: 76,
-        width: 224,
-        height: 114,
-        backgroundColor: '#b2f2bb',
-        strokeColor: '#2f9e44',
-        label: 'Excalidraw Sketch\nFreeform intuition,\nmath & pasted images',
-      },
-      {
-        id: 'ov_tip',
-        type: 'ellipse',
-        x: 768,
-        y: 262,
-        width: 264,
-        height: 76,
-        backgroundColor: '#ffec99',
-        strokeColor: '#e67700',
-        strokeStyle: 'dashed',
-        fontSize: 14,
-        label: 'Double-click or press\nCmd+E to edit live!',
-      },
-    ],
-    arrows: [
-      { id: 'ov_a1', from: 'ov_md', to: 'ov_diag', label: 'structure', strokeColor: '#495057' },
-      { id: 'ov_a2', from: 'ov_diag', to: 'ov_sketch', label: 'sketch freely', strokeColor: '#1971c2' },
-      { id: 'ov_a3', from: 'ov_tip', to: 'ov_sketch', strokeStyle: 'dashed', strokeColor: '#e67700' },
-    ],
-  });
-}
-
 /** Subpage 1 demo: Stack vs Heap memory layout (a classic sketch that doesn't fit a flowchart). */
 export function makeMemoryLayoutSketch(): SketchData {
   return buildScene({

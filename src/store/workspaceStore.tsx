@@ -6,6 +6,7 @@ import { flipPanes, type FlipAxis } from '../utils/paneFlip';
 import { linkCanvasPick, linkHighlight, type NestSource } from '../notes/nest';
 import { planPaneDrop } from '../utils/paneDrop';
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { GUIDE_ID, guidePages } from '../data/guidePages';
 import { createSeedWorkspace } from '../data/seedWorkspace';
 import { normalizeColorKey, normalizePages, stripInheritedLegend } from '../grammar/visualGrammar';
 import { hydrateParsedSketchBlocks, splitMarkdownIntoBlocks } from '../mermaid/markdown';
@@ -47,13 +48,11 @@ const STORAGE_KEY = 'diaflex.workspace.v3';
 export const SIDEBAR_WIDTH = { min: 128, default: 232, max: 440 };
 const clampSidebarWidth = (width: number) => Math.max(SIDEBAR_WIDTH.min, Math.min(SIDEBAR_WIDTH.max, width));
 const AUTO_ZOOM_KEY = 'diaflex.auto-zoom.v1';
-const SKETCHES_GUIDE_MIGRATION_KEY = 'diaflex.seeded.sketches-guide.v1';
 const SERVER_SYNC_MIGRATED_KEY = 'diaflex.server-sync-migrated.v1';
 const CLIENT_ID =
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
     : `tab_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-const SKETCHES_GUIDE_IDS = ['pg-sketches', 'pg-sketch-canvas', 'pg-sketch-images', 'pg-sketch-ai'] as const;
 
 const LAYOUT_SLOT_COUNT: Record<PaneLayoutMode, number> = {
   single: 1,
@@ -352,23 +351,25 @@ function parseAndMigrateState(parsed: Partial<WorkspaceState>): WorkspaceState |
       };
     }
   }
-  // One-time injection of the new Sketches & Whiteboards guide folder into existing workspaces
+  // Upgrade the original built-in tutorials in place. Never restore shelved pages.
   const expanded = { ...(parsed.expandedPageIds ?? {}) };
-  let injectedSketchesGuide = false;
-  if (!parsed.shelf && !localStorage.getItem(SKETCHES_GUIDE_MIGRATION_KEY)) {
-    for (const gid of SKETCHES_GUIDE_IDS) {
-      if (!migratedPages[gid] && seed.pages[gid]) {
-        migratedPages[gid] = seed.pages[gid];
-        injectedSketchesGuide = true;
+  const pins = Array.isArray(parsed.pinnedPageIds) ? [...parsed.pinnedPageIds] : [];
+  const legacyGuide = ['pg-grammar', 'pg-sketches'].some(id =>
+    parsed.pages?.[id]?.parentId === null && migratedPages[id]?.parentId === GUIDE_ID
+  );
+  if (legacyGuide && !migratedPages[GUIDE_ID]) {
+    if (parsed.shelf?.some(item => item.pages[GUIDE_ID])) {
+      for (const page of Object.values(migratedPages)) {
+        if (page.parentId === GUIDE_ID) page.parentId = null;
       }
-    }
-    if (injectedSketchesGuide) {
-      expanded['pg-sketches'] = true;
-    }
-    try {
-      localStorage.setItem(SKETCHES_GUIDE_MIGRATION_KEY, '1');
-    } catch {
-      // ignore storage errors
+    } else {
+      for (const id of Object.keys(guidePages)) {
+        const page = seed.pages[id];
+        if (page.parentId && page.parentId !== GUIDE_ID && !migratedPages[page.parentId]) continue;
+        if (!parsed.shelf?.some(item => item.pages[id])) migratedPages[id] ??= page;
+      }
+      expanded[GUIDE_ID] = true;
+      pins.unshift(GUIDE_ID);
     }
   }
 
@@ -391,7 +392,7 @@ function parseAndMigrateState(parsed: Partial<WorkspaceState>): WorkspaceState |
     sidebarCollapsed: parsed.sidebarCollapsed ?? false,
     // Saved before the workspace key existed: start from the built-in default
     colorKey: 'colorKey' in parsed ? normalizeColorKey(parsed.colorKey) : seed.colorKey,
-    pinnedPageIds: Array.isArray(parsed.pinnedPageIds) ? [...new Set(parsed.pinnedPageIds)].filter(topLevel) : [],
+    pinnedPageIds: [...new Set(pins)].filter(topLevel),
     targetPaneId: panes.some((p) => p.id === parsed.targetPaneId) ? parsed.targetPaneId! : null,
   };
 }
