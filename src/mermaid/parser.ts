@@ -10,6 +10,7 @@ import type {
   NodeShape,
 } from '../types/model';
 import { readOverlay, replaceOverlay } from '../utils/diagramOverlays';
+import { layoutSequence, sequenceSource } from './sequence';
 import { autoLayoutDiagram } from './layout';
 import type { DiagramLayoutMeta } from './serializer';
 
@@ -139,6 +140,20 @@ export function parseMermaidToDiagram(
   layoutMeta?: DiagramLayoutMeta
 ): ParseResult {
   const warnings: string[] = [];
+  if (/^\s*(?:%%[^\n]*\n\s*)*sequenceDiagram\b/.test(source)) {
+    const seq = sequenceSource(source, warnings);
+    const prior = existing?.sequence ? existing : undefined;
+    const parsed = parseMermaidToDiagram(seq.declarations, prior, layoutMeta);
+    const placed = new Set(prior?.nodes.map(n => n.id));
+    for (const match of source.matchAll(/^\s*%%\s*@pos\s+(\w+)/gmi)) placed.add(match[1]);
+    const nodes = parsed.diagram.nodes;
+    const diagram = layoutSequence({
+      ...parsed.diagram, sequence: { autonumber: seq.autonumber }, edges: seq.edges,
+      nodes: nodes.map(n => ({ ...n, width: Math.max(n.width, 168), height: Math.max(n.height, 56) })),
+    });
+    diagram.nodes = diagram.nodes.map((n, i) => placed.has(n.id) || layoutMeta?.nodes?.[n.id] ? nodes[i] : n);
+    return { diagram, warnings: [...warnings, ...parsed.warnings] };
+  }
   let direction: FlowDirection = existing?.direction ?? 'LR';
 
   const existingNodeMap = new Map((existing?.nodes ?? []).map((n) => [n.id, n]));
@@ -154,18 +169,32 @@ export function parseMermaidToDiagram(
   const inlinePos = new Map<string, { x: number; y: number; w?: number; h?: number }>();
   const inlineSg = new Map<string, { x: number; y: number; w?: number; h?: number; color?: ColorName; dashed?: boolean }>();
   const drawings: string[] = [];
+  const actors = new Set<string>();
   const inlineDrill = new Map<string, string>();
   const legend: Partial<Record<ColorName, string>> = {};
   let sawLegend = false;
   // Once a source states any @drill line, the stated set is authoritative (deleting a line unlinks)
   let sawDrill = false;
 
+  const laneIds = new Set<string>();
   const rawLines = source.split(/\r?\n/);
 
   // First pass: collect %% @pos / %% @sg / %% @drill directives anywhere in the Mermaid source
   for (const rawLine of rawLines) {
     const trimmed = rawLine.trim();
     if (!trimmed.startsWith('%%')) continue;
+
+    const lane = trimmed.match(/^%%\s*@lane\s+([a-zA-Z0-9_]+)$/i);
+    if (lane) {
+      laneIds.add(lane[1]);
+      continue;
+    }
+
+    const actor = trimmed.match(/^%%\s*@actor\s+([a-zA-Z0-9_]+)$/i);
+    if (actor) {
+      actors.add(actor[1]);
+      continue;
+    }
 
     const drawing = trimmed.match(/^%%\s*@overlay\s+(.+)$/i);
     if (drawing) {
@@ -226,6 +255,7 @@ export function parseMermaidToDiagram(
   }
 
   const ensureNode = (parsed: ParsedNodeToken, currentSgId?: string): DiagramNode => {
+    if (actors.has(parsed.id)) parsed.shape = 'actor';
     const prev = nodesMap.get(parsed.id);
     if (prev) {
       if (parsed.label !== undefined) prev.label = parsed.label;
@@ -311,6 +341,7 @@ export function parseMermaidToDiagram(
       subgraphsMap.set(sgId, {
         id: sgId,
         title,
+        lane: !parentId && laneIds.has(sgId) || undefined,
         color: dirSg?.color ?? normalizeColor(meta?.color) ?? metaLegacy?.color ?? old?.color ?? 'gray',
         dashed: (dirSg?.dashed ?? meta?.dashed ?? metaLegacy?.dashed ?? old?.dashed) || undefined,
         x: dirSg?.x ?? meta?.x ?? old?.x ?? NaN,
@@ -408,6 +439,10 @@ export function parseMermaidToDiagram(
   const nodes = Array.from(nodesMap.values());
   const subgraphs = Array.from(subgraphsMap.values());
 
+  for (const id of laneIds) {
+    const sg = subgraphsMap.get(id);
+    if (!sg || sg.parentId) warnings.push(`@lane ${id} requires a top-level subgraph`);
+  }
   const needsFullLayout = nodes.every((n) => Number.isNaN(n.x) || Number.isNaN(n.y));
   let result: DiagramData = {
     direction,

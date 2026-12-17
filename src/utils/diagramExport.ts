@@ -1,3 +1,5 @@
+import { sequenceGeometry } from '../mermaid/sequence';
+import { actorLayout, actorPath } from '../grammar/actor';
 import { drillPath } from './drillPath';
 import { overlayImages, placeImages, type OverlayImage } from './overlayImages';
 import { COLOR_MAP, EDGE_MAP, effectiveLegend } from '../grammar/visualGrammar';
@@ -82,6 +84,8 @@ function shapeSvgMarkup(
 ): string {
   const attrs = `fill="${fill}" stroke="${stroke}" stroke-width="${sw}"`;
   switch (shape) {
+    case 'actor':
+      return `<rect width="${w}" height="${h}" rx="8" ${attrs} /><path d="${actorPath}" transform="${actorLayout(w, h).transform}" fill="none" stroke="${stroke}" stroke-width="1.9" stroke-linecap="round" />`;
     case 'rect':
       return `<rect x="0" y="0" width="${w}" height="${h}" rx="3" ${attrs} />`;
     case 'rounded':
@@ -163,6 +167,7 @@ export function renderDiagramToSvgString(
   let minY = Infinity;
   let maxX = -Infinity;
   let maxY = -Infinity;
+  const sequence = sequenceGeometry(diagram);
 
   for (const n of diagram.nodes) {
     minX = Math.min(minX, n.x);
@@ -170,7 +175,7 @@ export function renderDiagramToSvgString(
     maxX = Math.max(maxX, n.x + n.width);
     maxY = Math.max(maxY, n.y + n.height);
   }
-  for (const s of [...diagram.subgraphs, ...drawings]) {
+  for (const s of [...diagram.subgraphs, ...drawings, ...(sequence ? [sequence.bounds] : [])]) {
     minX = Math.min(minX, s.x);
     minY = Math.min(minY, s.y);
     maxX = Math.max(maxX, s.x + s.width);
@@ -278,12 +283,14 @@ export function renderDiagramToSvgString(
     parts.push(
       `<g transform="translate(${sg.x}, ${sg.y})">` +
         `<rect x="0" y="0" width="${sg.width}" height="${sg.height}" rx="10" fill="${stroke}" fill-opacity="${theme === 'dark' ? '0.09' : '0.06'}" stroke="${stroke}" stroke-width="1.4" ${dash} />` +
+        (sg.lane ? `<path d="M0 34 H${sg.width}" stroke="${stroke}" stroke-opacity="0.6" />` : '') +
         `<rect x="10" y="8" width="${titleW}" height="22" rx="5" fill="${stroke}" fill-opacity="${theme === 'dark' ? '0.22' : '0.14'}" />` +
         `<text x="18" y="22.5" font-family="${escXml(font)}" font-size="11.5" font-weight="600" fill="${textCol}">${escXml(sg.title)}</text>` +
         `</g>`
     );
   }
 
+  if (sequence) parts.push(`<path d="${sequence.lifelines}" stroke="${edgeStroke}" fill="none" stroke-dasharray="5 5"/>`);
   // 2. Edges (defer label pills until after nodes so no crossing arrow or node clips a label)
   const nodeMap = new Map(diagram.nodes.map((n) => [n.id, n]));
   const edgeLabelParts: string[] = [];
@@ -299,7 +306,7 @@ export function renderDiagramToSvgString(
     const off2 = getShapePortOffset(tgt.shape, tgt.width, tgt.height, tp);
     const p1 = { x: src.x + off1.x, y: src.y + off1.y };
     const p2 = { x: tgt.x + off2.x, y: tgt.y + off2.y };
-    const { d, midX, midY } = buildEdgePath(p1, p2, sp, tp);
+    const { d, midX, midY } = sequence?.messages.get(edge.id) ?? buildEdgePath(p1, p2, sp, tp);
 
     const dash = spec.strokeDasharray ? `stroke-dasharray="${spec.strokeDasharray}"` : '';
     const mStart = spec.startMarker === 'arrow' ? 'marker-start="url(#dg-arrow)"' : '';
@@ -318,13 +325,13 @@ export function renderDiagramToSvgString(
     );
 
     if (edge.label?.trim()) {
-      const lbl = edge.label.trim();
+      const lbl = sequence?.messages.get(edge.id)?.label ?? edge.label.trim();
       const dx = Math.abs(p2.x - p1.x);
       const dy = Math.abs(p2.y - p1.y);
       const span = Math.hypot(dx, dy);
       const singleW = Math.max(36, Math.round(lbl.length * 6.8 + 14));
       let lines = [lbl];
-      if (dx > dy && span < 116 && singleW > span - 8 && lbl.includes(' ')) {
+      if (!sequence && dx > dy && span < 116 && singleW > span - 8 && lbl.includes(' ')) {
         const words = lbl.split(/\s+/);
         const half = Math.ceil(words.length / 2);
         lines = [words.slice(0, half).join(' '), words.slice(half).join(' ')];
@@ -352,13 +359,14 @@ export function renderDiagramToSvgString(
     const fill = pickThemeColor(c.fill, theme);
     const stroke = pickThemeColor(c.stroke, theme);
     const textCol = pickThemeColor(c.text, theme);
+    const actorInset = node.shape === 'actor' ? actorLayout(node.width, node.height).offset : 0;
     const lines = node.label.split('\n');
     const lineH = 15.5;
     const startY = node.height / 2 - ((lines.length - 1) * lineH) / 2 + 4.5;
     const tspans = lines
       .map(
         (line, i) =>
-          `<tspan x="${node.width / 2}" y="${Math.round((startY + i * lineH) * 10) / 10}">${escXml(line)}</tspan>`
+          `<tspan x="${(node.width + actorInset) / 2}" y="${Math.round((startY + i * lineH) * 10) / 10}">${escXml(line)}</tspan>`
       )
       .join('');
 

@@ -312,13 +312,13 @@ export async function exportWorkspaceToZip(
   return zip.generateAsync({ type: 'blob' });
 }
 
-const FLOWCHART_HEADER = /^\s*(?:%%[^\n]*\n\s*)*(?:flowchart|graph)\s+(?:TD|TB|LR|BT|RL)\b/i;
+const DIAGRAM_HEADER = /^\s*(?:%%[^\n]*\n\s*)*(?:(?:flowchart|graph)\s+(?:TD|TB|LR|BT|RL)|sequenceDiagram)\b/i;
 
 const blockId = () => `blk-${crypto.randomUUID().slice(0, 8)}`;
 
 /**
  * Splits Markdown into text blocks, live diagram blocks, and live sketch blocks:
- * - ```mermaid fences holding a flowchart become DiagramBlocks (optionally titled by `<!-- diagram: Title -->`).
+ * - ```mermaid fences holding a flowchart or sequence become DiagramBlocks (optionally titled by `<!-- diagram: Title -->`).
  * - ```excalidraw fences holding valid JSON become SketchBlocks (optionally titled by `<!-- sketch: Title -->`).
  * Other fences stay in the text as code.
  */
@@ -360,15 +360,11 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
       }
       textStart = fenceRegex.lastIndex;
     } else if (lang === 'mermaid') {
-      if (!FLOWCHART_HEADER.test(fenceBody)) continue; // not a flowchart: leave it in the text
+      if (!DIAGRAM_HEADER.test(fenceBody)) continue;
 
       const between = body.slice(textStart, match.index);
       const prev = blocks[blocks.length - 1];
       const isTab = commentKind === 'diagram-tab' && isCanvas(prev) && !between.trim();
-      if (!isTab) {
-        pushText(between);
-        diagramCount++;
-      }
       let meta: DiagramLayoutMeta | undefined;
       if (match[6]) {
         try {
@@ -377,7 +373,12 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
           meta = undefined;
         }
       }
-      const { diagram } = parseMermaidToDiagram(fenceBody, undefined, meta);
+      const { diagram, warnings } = parseMermaidToDiagram(fenceBody, undefined, meta);
+      if (diagram.sequence && warnings.length) continue; // Keep unsupported Mermaid intact as text.
+      if (!isTab) {
+        pushText(between);
+        diagramCount++;
+      }
       if (isTab && isCanvas(prev)) {
         const title = commentTitle || `Tab ${(prev.tabs?.length ?? 0) + 2}`;
         prev.tabs = [...(prev.tabs ?? []), { id: newSketchTabId(), title, diagram }];
@@ -461,7 +462,7 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
 /**
  * Splits Markdown into text blocks, live diagram blocks, live sketch blocks, and multi-column rows:
  * - `<!-- columns --> ... <!-- col --> ... <!-- /columns -->` becomes a ColumnsBlock
- * - ```mermaid flowchart fences become DiagramBlocks
+ * - ```mermaid flowchart or sequence fences become DiagramBlocks
  * - ```excalidraw / ```sketch JSON fences become SketchBlocks
  */
 export function splitMarkdownIntoBlocks(body: string): PageBlock[] {
@@ -541,7 +542,7 @@ export async function hydrateParsedSketchBlocks(blocks: PageBlock[]): Promise<Pa
 
 /**
  * Imports a .md or .mmd file into structured Diaflex PageBlocks: a leading `# Title` names
- * the page, flowchart fences become diagrams, everything else stays text.
+ * the page, flowchart or sequence fences become diagrams, everything else stays text.
  */
 export function importMarkdownToBlocks(
   rawText: string,
@@ -550,8 +551,11 @@ export function importMarkdownToBlocks(
   const trimmed = rawText.trim();
 
   // A raw .mmd file: Mermaid without Markdown around it
-  if (FLOWCHART_HEADER.test(trimmed)) {
-    const { diagram } = parseMermaidToDiagram(trimmed);
+  if (DIAGRAM_HEADER.test(trimmed)) {
+    const { diagram, warnings } = parseMermaidToDiagram(trimmed);
+    if (diagram.sequence && warnings.length) {
+      return { title: fallbackTitle, blocks: [{ id: blockId(), type: 'markdown', content: rawText }] };
+    }
     return { title: fallbackTitle, blocks: [{ id: blockId(), type: 'diagram', title: fallbackTitle, diagram }] };
   }
 

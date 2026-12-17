@@ -1,3 +1,4 @@
+import { actorLayout, actorPath } from '../grammar/actor';
 import React from 'react';
 import type { NodeShape } from '../types/model';
 
@@ -56,7 +57,7 @@ interface ShapeSvgProps {
 }
 
 /**
- * Renders exact crisp vector SVG geometry for all 14 Mermaid flowchart shapes
+ * Renders exact crisp vector SVG geometry for all supported flowchart shapes
  * inside a local (0, 0, width, height) coordinate box.
  */
 export const ShapeSvg: React.FC<ShapeSvgProps> = ({
@@ -70,6 +71,14 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
   const common = { fill, stroke, strokeWidth };
 
   switch (shape) {
+    case 'actor':
+      return (
+        <g>
+          <rect width={w} height={h} rx={8} {...common} />
+          <path d={actorPath} transform={actorLayout(w, h).transform} fill="none" stroke={stroke} strokeWidth={1.9} strokeLinecap="round" />
+        </g>
+      );
+
     case 'rect':
       return <rect x={0} y={0} width={w} height={h} rx={3} {...common} />;
 
@@ -173,7 +182,11 @@ export const ShapeSvg: React.FC<ShapeSvgProps> = ({
 };
 
 export const ShapeMiniIcon: React.FC<{ shape: NodeShape }> = ({ shape }) => (
-  <svg width={18} height={14} viewBox="-1 -1 20 16" style={{ flexShrink: 0 }}>
+  shape === 'actor' ? (
+    <svg width={18} height={14} viewBox="0 0 24 24" style={{ flexShrink: 0 }}>
+      <path d={actorPath} fill="none" stroke="currentColor" strokeWidth={2} />
+    </svg>
+  ) : <svg width={18} height={14} viewBox="-1 -1 20 16" style={{ flexShrink: 0 }}>
     <ShapeSvg
       shape={shape}
       width={18}

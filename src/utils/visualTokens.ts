@@ -1,3 +1,4 @@
+import { actorPath } from '../grammar/actor';
 import { COLOR_MAP, EDGE_MAP, SHAPE_MAP, legacySubgraphRole, normalizeColor, subgraphStyle } from '../grammar/visualGrammar';
 import type { ColorName, EdgeKind, NodeShape } from '../types/model';
 
@@ -31,6 +32,9 @@ function buildShapeSvgNode(shape: NodeShape): SVGSVGElement {
   const sw = 1.6;
 
   switch (shape) {
+    case 'actor':
+      svg.appendChild(svgEl('path', { d: actorPath, transform: 'translate(5 -1)', fill: 'none', stroke, 'stroke-width': sw }));
+      break;
     case 'rect':
       svg.appendChild(svgEl('rect', { x: 0, y: 1, width: w, height: h - 2, rx: 2.5, fill, stroke, 'stroke-width': sw }));
       break;

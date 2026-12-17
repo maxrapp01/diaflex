@@ -1,6 +1,7 @@
 export type NodeShape =
   | 'rect'
   | 'rounded'
+  | 'actor'
   | 'stadium'
   | 'subroutine'
   | 'cylinder'
@@ -69,6 +70,7 @@ export interface DiagramEdge {
 }
 
 export interface DiagramSubgraph {
+  lane?: boolean;
   id: string;
   title: string;
   color: ColorName;
@@ -89,6 +91,7 @@ export interface DiagramOverlay {
 }
 
 export interface DiagramData {
+  sequence?: { autonumber: boolean };
   overlays?: DiagramOverlay[];
   direction: FlowDirection;
   nodes: DiagramNode[];

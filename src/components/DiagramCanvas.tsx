@@ -1,3 +1,5 @@
+import { sequenceGeometry } from '../mermaid/sequence';
+import { actorLayout } from '../grammar/actor';
 import { drillIcon } from './drillIcons';
 import { CanvasMinimap } from './CanvasMinimap';
 import { useRevealShape } from './ConnectionCue';
@@ -331,6 +333,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
     [selection]
   );
 
+  const sequence = useMemo(() => sequenceGeometry(diagram), [diagram]);
   const nodeMap = useMemo(() => new Map(diagram.nodes.map((n) => [n.id, n])), [diagram.nodes]);
 
   const sortedSubgraphs = useMemo(() => {
@@ -381,7 +384,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
       maxX = Math.max(maxX, n.x + n.width);
       maxY = Math.max(maxY, n.y + n.height);
     }
-    for (const s of [...diagram.subgraphs, ...drawings]) {
+    for (const s of [...diagram.subgraphs, ...drawings, ...(sequence ? [sequence.bounds] : [])]) {
       minX = Math.min(minX, s.x);
       minY = Math.min(minY, s.y);
       maxX = Math.max(maxX, s.x + s.width);
@@ -395,7 +398,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
     const x = Math.round((rect.width - bw * zoom) / 2 - minX * zoom);
     const y = Math.round((rect.height - bh * zoom) / 2 - minY * zoom);
     setView({ x, y, zoom });
-  }, [diagram.nodes, diagram.subgraphs, drawings]);
+  }, [diagram.nodes, diagram.subgraphs, drawings, sequence]);
 
   // Auto-fit on mount, diagram switch, and pane/canvas resize until the user manually pans or zooms
   const userMovedRef = useRef(false);
@@ -755,7 +758,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
       setConnecting(null);
       const hitNode = diagram.nodes.find(
         (n) =>
-          n.id !== drag.sourceId &&
+          (diagram.sequence || n.id !== drag.sourceId) &&
           pt.x >= n.x - 10 &&
           pt.x <= n.x + n.width + 10 &&
           pt.y >= n.y - 10 &&
@@ -1016,7 +1019,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
       maxX = Math.max(maxX, n.x + n.width);
       maxY = Math.max(maxY, n.y + n.height);
     }
-    for (const s of [...diagram.subgraphs, ...drawings]) {
+    for (const s of [...diagram.subgraphs, ...drawings, ...(sequence ? [sequence.bounds] : [])]) {
       minX = Math.min(minX, s.x);
       minY = Math.min(minY, s.y);
       maxX = Math.max(maxX, s.x + s.width);
@@ -1028,7 +1031,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
       w: Math.max(200, maxX - minX + 80),
       h: Math.max(140, maxY - minY + 80),
     };
-  }, [showMinimap, diagram.nodes, diagram.subgraphs, drawings]);
+  }, [showMinimap, diagram.nodes, diagram.subgraphs, drawings, sequence]);
 
   return (
     <div
@@ -1173,6 +1176,9 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                   style={{ cursor: editable ? 'move' : sg.drillDownPageId ? 'pointer' : 'grab' }}
                 />
 
+                {sg.lane && (
+                  <path d={`M0 34 H${sg.width}`} stroke={spec.stroke} strokeOpacity={0.6} pointerEvents="none" />
+                )}
                 {/* Subgraph Header Label */}
                 <foreignObject x={8} y={6} width={Math.max(80, sg.width - (drillTitle ? 48 : 16))} height={26}>
                   {editingSgId === sg.id ? (
@@ -1260,6 +1266,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
             );
           })}
 
+          {sequence && <path d={sequence.lifelines} fill="none" stroke="var(--edge-stroke)" strokeDasharray="5 5" pointerEvents="none" />}
           {/* 2. Edges (paths only; label pills render in a top layer after nodes so no arrow or node clips them) */}
           {diagram.edges.map((edge: DiagramEdge) => {
             const src = nodeMap.get(edge.source);
@@ -1272,7 +1279,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
             const tp = edge.targetPort ?? autoPorts.tp;
             const p1 = getPortPoint(src, sp);
             const p2 = getPortPoint(tgt, tp);
-            const { d } = buildEdgePath(p1, p2, sp, tp);
+            const { d } = sequence?.messages.get(edge.id) ?? buildEdgePath(p1, p2, sp, tp);
             const isSel = selection.kind === 'edge' && selection.id === edge.id;
             const strokeColor =
               edge.kind === 'cross' && !isSel
@@ -1386,6 +1393,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                 : node.shape === 'diamond' || node.shape === 'hexagon' || node.shape === 'parallelogram' || node.shape === 'parallelogram-alt'
                 ? 18
                 : 8;
+            const actorInset = node.shape === 'actor' ? actorLayout(node.width, node.height).offset : 0;
             const padTop = node.shape === 'cylinder' ? 14 : 4;
 
             return (
@@ -1455,9 +1463,9 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
 
                 {/* Node Label or Inline Rename Input */}
                 <foreignObject
-                  x={padX}
+                  x={padX + actorInset}
                   y={padTop}
-                  width={Math.max(24, node.width - padX * 2)}
+                  width={Math.max(24, node.width - padX * 2 - actorInset)}
                   height={Math.max(20, node.height - padTop - 4)}
                 >
                   <div
@@ -1579,12 +1587,12 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
             const tp = edge.targetPort ?? autoPorts.tp;
             const p1 = getPortPoint(src, sp);
             const p2 = getPortPoint(tgt, tp);
-            const { midX, midY } = buildEdgePath(p1, p2, sp, tp);
+            const { midX, midY } = sequence?.messages.get(edge.id) ?? buildEdgePath(p1, p2, sp, tp);
             const dx = Math.abs(p2.x - p1.x);
             const dy = Math.abs(p2.y - p1.y);
             const span = Math.hypot(dx, dy);
             const isSel = selection.kind === 'edge' && selection.id === edge.id;
-            const isTightHorizontal = dx > dy && span < 116;
+            const isTightHorizontal = !sequence && dx > dy && span < 116;
             const wrapMaxW = isTightHorizontal ? Math.max(50, Math.round(span - 8)) : undefined;
 
             if (editingEdgeId === edge.id) {
@@ -1663,7 +1671,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                       overflowWrap: 'anywhere',
                     }}
                   >
-                    {edge.label}
+                    {sequence?.messages.get(edge.id)?.label ?? edge.label}
                   </span>
                 </div>
               </foreignObject>
@@ -1769,6 +1777,12 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
           move={next => { userMovedRef.current = true; setView(next); }}
           fit={() => { userMovedRef.current = false; fitView(); }}>
             {drawings.map(d => <image key={d.anchor} {...d} />)}
+            {sequence && (
+              <g fill="none" stroke="var(--edge-stroke)" strokeWidth={5}>
+                <path d={sequence.lifelines} opacity={0.5} />
+                {Array.from(sequence.messages, ([id, message]) => <path key={id} d={message.d} />)}
+              </g>
+            )}
             {diagram.subgraphs.map((s) => (
               <rect
                 key={s.id}

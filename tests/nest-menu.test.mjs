@@ -19,8 +19,9 @@ async function openBrowser(t) {
   await server.listen();
   const browser = await chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1600, height: 900 } });
-  page.setDefaultTimeout(10000);
+  const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+  context.setDefaultTimeout(10000);
+  const page = await context.newPage();
   return { page, url: server.resolvedUrls.local[0] };
 }
 
@@ -77,4 +78,34 @@ test('Nest links a diagram node to a sketch and a fresh sketch shape to a 3D sce
   await page.waitForFunction(() => window.diaflex);
   assert.equal((await block(sketchId)).compact.elements[0].link, shape.link);
   assert.deepEqual(errors, []);
+});
+
+test('canvas tab survives reload, explicit links override it and browser tabs stay independent', {
+  skip: !chromium && 'requires Playwright',
+}, async (t) => {
+  const { page, url } = await openBrowser(t);
+  await page.addInitScript(() => {
+    const diagram = { direction: 'LR', nodes: [], edges: [], subgraphs: [] };
+    const blocks = [{ id: 'canvas', type: 'diagram', title: 'Design', diagram,
+      tabs: [{ id: 'brain', title: 'Brainstorm', diagram }] }];
+    localStorage.setItem('diaflex.workspace.v3', JSON.stringify({
+      pages: { root: { id: 'root', title: 'root', parentId: null, order: 0, updatedAt: 1, blocks } },
+      panes: [{ id: 'a', pageId: 'root' }], shelf: [], layoutMode: 'single',
+    }));
+  });
+  const selected = p => p.locator('.sketch-tab.active .sketch-tab-label').innerText();
+  await page.goto(url);
+  await page.getByRole('tab', { name: /Brainstorm/ }).click();
+  assert.equal(await selected(page), 'Brainstorm');
+  await page.reload();
+  assert.equal(await selected(page), 'Brainstorm');
+
+  const other = await page.context().newPage();
+  await other.goto(url);
+  assert.equal(await selected(other), 'Design');
+  await page.goto(url + '#canvas=root&block=canvas&tab=main');
+  await page.waitForURL(url);
+  await page.locator('.sketch-tab.active.is-main').waitFor();
+  await page.reload();
+  assert.equal(await selected(page), 'Design');
 });

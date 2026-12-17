@@ -84,6 +84,7 @@ Mix freely: one canvas can hold a big picture plus a small zoom-in, a caption wi
 
 Principles distilled from the user's picks (newest first). Each says why, so it transfers. Keep at most about 15: merge and rewrite rather than append.
 
+- **Make long sketches easy to follow while scrolling.** The seven testing questions blended together when packed into one view. For a walkthrough, give each step one focal point, a large number and a clear lead to the next step. Leave more space between steps than within them. Inspect the render at reading size with only part of the canvas visible. Can you find the start, follow 1 → 2 → 3 and tell which labels belong together? For independent topics, separate the clusters without implying a sequence. *(2026-12-16)*
 - **Be creative; the guide is a nudge, not a template.** All four TabPFN versions (metaphor scene, mechanism grids, worked example, wildcard plot) landed. Different kinds of picture, each grounded in real facts and numbers, matter more than any specific layout. *(2026-12-11)*
 - **Visual first, minimal text.** Pictures, vector arrows, bit rows, curves, stacked bars; equations only as small captions. A square, text-heavy sketch did much worse than a wide visual story strip. *(2026-12-05)*
 - **Layout follows the idea.** Wide strip, one big canvas with several drawings in different spots, a single focused picture or a comparison, whatever fits. No fixed square page and no always-four-equal-panels template. *(2026-12-05)*

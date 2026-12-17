@@ -43,6 +43,18 @@ export const SHAPE_SPECS: ShapeSpec[] = [
     defaultHeight: 54,
   },
   {
+    id: 'actor',
+    name: 'Actor',
+    geometry: 'Person card',
+    category: 'Core',
+    meaning: 'Person or role interacting with the system',
+    convention: 'Diaflex actor',
+    mermaidOpen: '["',
+    mermaidClose: '"]',
+    defaultWidth: 164,
+    defaultHeight: 58,
+  },
+  {
     id: 'stadium',
     name: 'Terminal',
     geometry: 'Stadium (pill)',

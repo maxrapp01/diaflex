@@ -1,3 +1,4 @@
+import { sequenceTokens } from '../mermaid/sequence';
 import { NestMenu, type NestKind } from './NestMenu';
 import React from 'react';
 import {
@@ -131,12 +132,12 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
             </span>
           </label>
           <div className="shape-grid">
-            {SHAPE_SPECS.map((s) => (
+            {SHAPE_SPECS.filter(s => !diagram.sequence || s.id === 'actor' || s.id === 'rect').map((s) => (
               <button
                 key={s.id}
                 type="button"
                 className={`shape-chip${node.shape === s.id ? ' active' : ''}`}
-                title={`${s.name} (${s.geometry}, ${s.mermaidOpen}…${s.mermaidClose}): ${s.meaning}`}
+                title={s.id === 'actor' ? 'Actor (%% @actor id): ' + s.meaning : `${s.name} (${s.geometry}, ${s.mermaidOpen}…${s.mermaidClose}): ${s.meaning}`}
                 onClick={() =>
                   patchNode({
                     shape: s.id as NodeShape,
@@ -286,7 +287,7 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
         <div className="inspector-field">
           <label className="inspector-label">Shape (all selected)</label>
           <div className="shape-grid">
-            {SHAPE_SPECS.map((s) => (
+            {SHAPE_SPECS.filter(s => !diagram.sequence || s.id === 'actor' || s.id === 'rect').map((s) => (
               <button
                 key={s.id}
                 type="button"
@@ -340,6 +341,14 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
     const edge = diagram.edges.find((e) => e.id === selection.id);
     if (!edge) return null;
 
+    const index = diagram.edges.indexOf(edge);
+    const move = (by: number) => onChange(prev => {
+      const edges = [...prev.edges];
+      const from = edges.findIndex(e => e.id === edge.id);
+      if (from < 0 || !edges[from + by]) return prev;
+      [edges[from], edges[from + by]] = [edges[from + by], edges[from]];
+      return { ...prev, edges };
+    });
     const patchEdge = (patch: Partial<typeof edge>) => {
       onChange((prev) => ({
         ...prev,
@@ -350,7 +359,7 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
     return (
       <aside className="diagram-inspector scroller">
         <div className="inspector-head">
-          <span>Edge</span>
+          <span>{diagram.sequence ? 'Message ' + (index + 1) : 'Edge'}</span>
           <div style={{ display: 'flex', gap: 2 }}>
             <button
               type="button"
@@ -387,10 +396,19 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
           />
         </div>
 
+        {diagram.sequence && (
+          <div className="inspector-field">
+            <label className="inspector-label">Message order</label>
+            <div style={{ display: 'flex', gap: 6 }}>
+              <button type="button" className="shape-chip" disabled={!index} onClick={() => move(-1)}>Earlier</button>
+              <button type="button" className="shape-chip" disabled={index === diagram.edges.length - 1} onClick={() => move(1)}>Later</button>
+            </div>
+          </div>
+        )}
         <div className="inspector-field">
           <label className="inspector-label">Connector Type</label>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            {EDGE_SPECS.map((spec) => (
+            {EDGE_SPECS.filter(spec => !diagram.sequence || sequenceTokens[spec.id]).map((spec) => (
               <button
                 key={spec.id}
                 type="button"
@@ -401,7 +419,7 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
               >
                 <span>{spec.name}</span>
                 <code style={{ fontFamily: 'var(--font-mono)', fontSize: 11, opacity: 0.8 }}>
-                  {spec.mermaidToken}
+                  {diagram.sequence ? sequenceTokens[spec.id] : spec.mermaidToken}
                 </code>
               </button>
             ))}
@@ -487,6 +505,13 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
             />
             Dashed border
           </label>
+          {!sg.parentId && (
+            <label className="inspector-check" title="Use Auto-layout to align lanes into rows (LR) or columns (TD)">
+              <input type="checkbox" checked={Boolean(sg.lane)}
+                onChange={e => patchSg({ lane: e.target.checked || undefined })} />
+              Swimlane
+            </label>
+          )}
         </div>
 
         <div className="inspector-field">

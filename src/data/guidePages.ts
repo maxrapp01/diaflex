@@ -18,7 +18,7 @@ export const guidePages: Record<string, PageItem> = {
 
 ## Choose a canvas
 
-- [[pg-grammar|Visual Grammar]] · Trace a flow and drill into a node.
+- [[pg-grammar|Visual Grammar]] · Compare message order with swimlanes, then drill into a node.
 - [[pg-sketches|Sketches & Whiteboards]] · Draw a worked example and annotate it.
 - [[pg-ce474050|3D Scenes]] · Rotate a spiral to see what a top view hides.
 

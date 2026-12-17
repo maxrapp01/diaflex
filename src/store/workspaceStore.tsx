@@ -47,6 +47,19 @@ import { MAIN_SKETCH_TAB_ID, newSketchTabId, withTabData, findCanvasTab, isCanva
 const STORAGE_KEY = 'diaflex.workspace.v3';
 export const SIDEBAR_WIDTH = { min: 128, default: 232, max: 440 };
 const clampSidebarWidth = (width: number) => Math.max(SIDEBAR_WIDTH.min, Math.min(SIDEBAR_WIDTH.max, width));
+const CANVAS_TABS_KEY = 'diaflex.canvas-tabs.v1';
+
+function restoreCanvasTabs(): Record<string, string> {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CANVAS_TABS_KEY) ?? '{}');
+    if (saved && typeof saved === 'object' && !Array.isArray(saved) &&
+        Object.values(saved).every(id => typeof id === 'string')) return saved;
+  } catch {
+    // Storage can be unavailable in private browsing.
+  }
+  return {};
+}
+
 const AUTO_ZOOM_KEY = 'diaflex.auto-zoom.v1';
 const SERVER_SYNC_MIGRATED_KEY = 'diaflex.server-sync-migrated.v1';
 const CLIENT_ID =
@@ -511,7 +524,7 @@ export interface WorkspaceContextValue {
   /** Replaces the drawing of one tab of a sketch block (the main tab when tabId is omitted) */
   updateScene: (pageId: string, blockId: string, tabId: string, scene: SceneBlock['scene']) => void;
   updateSketchData: (pageId: string, blockId: string, sketch: SketchData, recordHistory?: boolean, tabId?: string) => void;
-  /** Which tab each canvas block is showing (blockId -> tabId); not persisted */
+  /** Which tab each canvas block is showing (blockId -> tabId) in this browser tab */
   activeSketchTabs: Record<string, string>;
   setActiveSketchTab: (blockId: string, tabId: string) => void;
   /** Adds a tab to a canvas block, makes it the visible one, and returns its id */
@@ -635,7 +648,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   });
   const [armedCanvasId, setArmedCanvasId] = useState<string | null>(null);
-  const [activeSketchTabs, setActiveSketchTabs] = useState<Record<string, string>>({});
+  const [activeSketchTabs, setActiveSketchTabs] = useState(restoreCanvasTabs);
+  useLayoutEffect(() => {
+    // Keep this view preference out of shared workspace edits and undo history.
+    try {
+      sessionStorage.setItem(CANVAS_TABS_KEY, JSON.stringify(activeSketchTabs));
+    } catch {
+      // The in-memory selection still works when storage is disabled.
+    }
+  }, [activeSketchTabs]);
   const setActiveSketchTab = useCallback((blockId: string, tabId: string) => {
     setActiveSketchTabs((prev) => (prev[blockId] === tabId ? prev : { ...prev, [blockId]: tabId }));
   }, []);

@@ -1,3 +1,4 @@
+import { parseMermaidToDiagram } from '../mermaid/parser';
 import { useNest } from './NestMenu';
 import { useCanvasDrill } from './useCanvasDrill';
 import { isCanvas } from '../utils/sketchTabs';
@@ -12,6 +13,7 @@ import {
   Code2,
   Grid,
   Group,
+  Rows3,
   LayoutGrid,
   Layers,
   Map as MapIcon,
@@ -141,10 +143,10 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
         ...prev.nodes,
         {
           id,
-          label: 'New Node',
+          label: prev.sequence ? 'Participant' : 'New Node',
           shape: 'rect',
           color: 'gray',
-          x: Math.round(maxX + 48),
+          x: Math.round(maxX + (prev.sequence ? 134 : 48)),
           y: avgY,
           width: spec.defaultWidth,
           height: spec.defaultHeight,
@@ -154,7 +156,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
     setSelection({ kind: 'nodes', ids: [id] });
   }, [block.diagram.nodes, handleChange]);
 
-  const addSubgraph = useCallback(() => {
+  const addSubgraph = useCallback((lane = false) => {
     const sgId = `sg_${crypto.randomUUID().slice(0, 5)}`;
     const selNodes =
       selection.kind === 'nodes'
@@ -173,12 +175,13 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
           ...prev.subgraphs,
           {
             id: sgId,
-            title: 'Subgraph',
+            title: lane ? 'Swimlane' : 'Subgraph',
+            lane: lane || undefined,
             color: 'gray',
             x: Math.round(minX - 24),
-            y: Math.round(minY - 40),
+            y: Math.round(minY - (lane ? 54 : 40)),
             width: Math.max(200, Math.round(maxX - minX + 48)),
-            height: Math.max(140, Math.round(maxY - minY + 64)),
+            height: Math.max(140, Math.round(maxY - minY + (lane ? 82 : 64))),
           },
         ],
         nodes: prev.nodes.map((n) => (idSet.has(n.id) ? { ...n, subgraphId: sgId } : n)),
@@ -190,10 +193,13 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
           ...prev.subgraphs,
           {
             id: sgId,
-            title: 'Group',
+            title: lane ? 'Swimlane' : 'Group',
+            lane: lane || undefined,
             color: 'gray',
-            x: 48,
-            y: 48,
+            x: lane && ['TD', 'BT'].includes(prev.direction)
+              ? Math.max(48, ...prev.subgraphs.map(s => s.x + s.width + 16)) : 48,
+            y: lane && ['LR', 'RL'].includes(prev.direction)
+              ? Math.max(48, ...prev.subgraphs.map(s => s.y + s.height + 16)) : 48,
             width: 280,
             height: 200,
           },
@@ -410,11 +416,29 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
             </button>
           )}
           add={editMode ? [
-            { label: 'Node', icon: Plus, run: addNode },
-            { label: 'Subgraph', icon: Group, run: addSubgraph },
+            { label: block.diagram.sequence ? 'Participant' : 'Node', icon: Plus, run: addNode },
+            ...(!block.diagram.sequence ? [
+              { label: 'Subgraph', icon: Group, run: () => addSubgraph() },
+              { label: 'Swimlane', icon: Rows3, run: () => addSubgraph(true) },
+            ] : []),
+            ...(!block.diagram.nodes.length && !block.diagram.subgraphs.length && !block.diagram.sequence ? [{
+              label: 'Sequence diagram', icon: Rows3, run: () => {
+                const { diagram } = parseMermaidToDiagram(`sequenceDiagram
+  autonumber
+  actor U as User
+  participant S as Service
+  U->>S: Request
+  S-->>U: Response`);
+                handleChange(() => diagram);
+                setFitTrigger(n => n + 1);
+              },
+            }] : []),
           ] : []}
           layout={editMode ? [
-            { label: 'Direction · ' + block.diagram.direction, icon: Redo2, run: cycleDirection },
+            block.diagram.sequence
+              ? { label: 'Number messages', icon: Rows3, active: block.diagram.sequence.autonumber,
+                  run: () => handleChange(prev => ({ ...prev, sequence: { autonumber: !prev.sequence?.autonumber } })) }
+              : { label: 'Direction · ' + block.diagram.direction, icon: Redo2, run: cycleDirection },
             { label: 'Auto-layout', icon: LayoutGrid, run: runAutoLayout },
             { label: 'Snap to grid (G)', icon: Grid, run: () => setSnapToGrid(s => !s), active: snapToGrid },
             { label: 'Box select', icon: BoxSelect, run: () => setMarqueeMode(m => !m), active: marqueeMode },

@@ -1,3 +1,4 @@
+import { parseMermaidToDiagram } from '../mermaid/parser';
 import type { PageItem, WorkspaceState } from '../types/model';
 import { GUIDE_ID, guidePages, spiralSketch } from './guidePages';
 import {
@@ -58,7 +59,7 @@ export function createSeedWorkspace(): WorkspaceState {
               },
               {
                 id: 'shapes',
-                label: 'Shapes (14)',
+                label: 'Shapes (15)',
                 shape: 'subroutine',
                 color: 'blue',
                 x: 280,
@@ -120,6 +121,8 @@ export function createSeedWorkspace(): WorkspaceState {
 
 [[Shapes]] tell you what each thing is. [[Arrows & Flow]] show how the parts interact. [[Colors & Subgraphs]] explain the local key and boundaries. Connection numbers and outlines pair open panes independently of that key.
 
+**Follow one request two ways.** In [[pg-arrows|Arrows & Flow]], compare the **Sequence** and **Swimlanes** tabs. Find the employee in both. An **actor** shows who asks. A **terminal** marks where a process starts or ends.
+
 **Try a whole group.** In [[pg-order|Order Platform]], Cmd/Ctrl-click the **Data Layer** group title. Its border and blank background work too. To go two levels deep, follow **Order Engine** and then **Payment Saga**. In the **Diagram path** in the header, click **Order Engine** to return one level.
 
 **Where am I?** Open **Context** beside the path to see connected diagrams, sketches and 3D scenes. Ordinary page links stay on the canvas. Tab and Shift+Tab cycle panes. F toggles pinning. T toggles the active pane as the target for middle-click links. The ↖ label goes back to the source. If that source is offscreen, click its directional cue, then **Back to reading**.
@@ -167,14 +170,14 @@ Use **Export → Copy .md** for editable source, including 3D scenes. Downloadin
         {
           id: 'blk-shapes-diag',
           type: 'diagram',
-          title: 'All 14 Shapes (no color: shape alone says what it is)',
+          title: '15 shapes and their roles',
           diagram: {
             direction: 'LR',
             subgraphs: [
               { id: 'sg_core', title: 'Core', color: 'gray', x: 24, y: 24, width: 224, height: 344 },
               { id: 'sg_io', title: 'Data & I/O', color: 'gray', x: 274, y: 24, width: 224, height: 344 },
               { id: 'sg_ctrl', title: 'Control & Events', color: 'gray', x: 524, y: 24, width: 224, height: 420 },
-              { id: 'sg_ops', title: 'Operations', color: 'gray', x: 774, y: 24, width: 224, height: 280 },
+              { id: 'sg_ops', title: 'Operations', color: 'gray', x: 774, y: 24, width: 224, height: 358 },
             ],
             nodes: [
               { id: 's_rect', label: 'Process', shape: 'rect', color: 'gray', x: 52, y: 70, width: 168, height: 50, subgraphId: 'sg_core' },
@@ -191,9 +194,10 @@ Use **Export → Copy .md** for editable source, including 3D scenes. Downloadin
               { id: 's_cir', label: 'Event', shape: 'circle', color: 'gray', x: 590, y: 238, width: 88, height: 88, subgraphId: 'sg_ctrl' },
               { id: 's_dcir', label: 'Halt', shape: 'double-circle', color: 'gray', x: 588, y: 340, width: 92, height: 92, subgraphId: 'sg_ctrl' },
 
-              { id: 's_trap', label: 'Manual Review', shape: 'trapezoid', color: 'gray', x: 800, y: 74, width: 172, height: 52, subgraphId: 'sg_ops' },
-              { id: 's_trapa', label: 'Batch / ETL', shape: 'trapezoid-alt', color: 'gray', x: 800, y: 152, width: 172, height: 52, subgraphId: 'sg_ops' },
-              { id: 's_asym', label: 'Signal / Flag', shape: 'asymmetric', color: 'gray', x: 802, y: 230, width: 168, height: 50, subgraphId: 'sg_ops' },
+              { id: 's_actor', label: 'Employee', shape: 'actor', color: 'gray', x: 800, y: 70, width: 172, height: 58, subgraphId: 'sg_ops' },
+              { id: 's_trap', label: 'Manual Review', shape: 'trapezoid', color: 'gray', x: 800, y: 152, width: 172, height: 52, subgraphId: 'sg_ops' },
+              { id: 's_trapa', label: 'Batch / ETL', shape: 'trapezoid-alt', color: 'gray', x: 800, y: 230, width: 172, height: 52, subgraphId: 'sg_ops' },
+              { id: 's_asym', label: 'Signal / Flag', shape: 'asymmetric', color: 'gray', x: 802, y: 308, width: 168, height: 50, subgraphId: 'sg_ops' },
             ],
             edges: [],
           },
@@ -201,10 +205,11 @@ Use **Export → Copy .md** for editable source, including 3D scenes. Downloadin
         {
           id: 'blk-shapes-table',
           type: 'markdown',
-          content: `The outline suggests a role. A cylinder can mean a database, a diamond a decision. The corner icon tells you what opens, so any shape can lead to a diagram, sketch, 3D scene or page.
+          content: `In **Edit**, click a node and choose **Actor** under **Shape** for a person. A pill marks the start or end of a process, a circle marks an event, and a diamond marks a decision. The corner icon tells you what opens, so any shape can lead to a diagram, sketch, 3D scene or page.
 
 | Visual | Shape | Role | Mermaid Syntax | Convention | Semantic Meaning |
 | --- | --- | --- | --- | --- | --- |
+| [[shape:actor]] | Person card | **Actor** | \`id["Employee"]\` then \`%% @actor id\` on a new line | Diaflex | Person using a system, such as an employee |
 | [[shape:rect]] | Rectangle | **Process** | \`id["Label"]\` | ISO 5807 Process | Compute step, service, handler, or transformation |
 | [[shape:rounded]] | Rounded rectangle | **Activity** | \`id("Label")\` | UML Activity | Lifecycle state, screen, or soft action |
 | [[shape:stadium]] | Stadium (pill) | **Terminal** | \`id(["Label"])\` | ISO 5807 Terminator | Entry trigger or terminal end state |
@@ -236,6 +241,44 @@ Use **Export → Copy .md** for editable source, including 3D scenes. Downloadin
           id: 'blk-arrows-diag',
           type: 'diagram',
           title: 'Edge Vocabulary (8 Mermaid Connectors)',
+          tabs: [
+            {
+              id: 'tab-b253a608',
+              title: 'Sequence',
+              diagram: parseMermaidToDiagram(`sequenceDiagram
+  autonumber
+  actor Sam as Employee
+  participant Help as Assistant
+  participant Docs as Policy index
+  Sam->>Help: Can I expense a taxi?
+  Help->>Docs: Find rules Sam may read
+  Docs-->>Help: Travel policy, section 4
+  Help-->>Sam: Yes after 9 pm (section 4)`).diagram,
+            },
+            {
+              id: 'tab-1e7314b3',
+              title: 'Swimlanes',
+              diagram: parseMermaidToDiagram(`flowchart LR
+  subgraph staff ["Employee"]
+    ask["Ask about taxis"]
+    read["Read answer"]
+  end
+  subgraph assistant ["Assistant"]
+    check["Check access"]
+    cite["Cite section 4"]
+  end
+  subgraph index ["Policy index"]
+    find["Find taxi rule"]
+  end
+  ask --> check
+  check --> find
+  find --> cite
+  cite --> read
+  %% @lane staff
+  %% @lane assistant
+  %% @lane index`).diagram,
+            },
+          ],
           diagram: {
             direction: 'LR',
             subgraphs: [],
@@ -279,7 +322,24 @@ Use **Export → Copy .md** for editable source, including 3D scenes. Downloadin
         {
           id: 'blk-arrows-table',
           type: 'markdown',
-          content: `Diaflex suggests these meanings. Mermaid draws the line style you choose. For example, a dashed arrow can show an asynchronous message, but a label like \`order queued\` tells the reader what happened.
+          content: `### Who answered Sam’s question?
+
+**Sequence** shows when each message travels. Read from top to bottom. Each vertical line is one participant’s lifeline. Sam asks about taxis. The index returns a passage to the assistant, which replies to Sam. Dashed arrows mark replies here. The 9 pm rule and section number come from a fictional travel policy.
+
+**Swimlanes** show who does each step. Follow the same question left to right. Each time an arrow crosses a row, responsibility changes hands. The assistant checks access before the index looks up a rule.
+
+### Try it in Edit
+
+- **Sequence.** On an empty diagram, choose **Add → Sequence diagram**. Click a message arrow and choose **Earlier** or **Later** to move it. Toggle **Layout → Number messages** to see the order.
+- **Swimlanes.** In a flowchart, select the steps one person or service owns. Choose **Add → Swimlane**. Repeat for each owner, then use **Layout → Auto-layout**. Left-to-right flows get rows. Top-to-bottom flows get columns.
+
+**View → Mermaid source** shows the same instructions in text. In the sequence, \`actor Sam as Employee\` names the person. Compare \`Sam->>Help: Question\` with \`Help-->>Sam: Answer\`. In the flowchart, \`%% @lane staff\` on its own line turns the top-level \`staff\` subgraph into a Diaflex swimlane.
+
+[Mermaid sequences](https://mermaid.js.org/syntax/sequenceDiagram.html) · [Flowchart subgraphs](https://mermaid.js.org/syntax/flowchart.html#subgraphs)
+
+### Flowchart connector reference
+
+Diaflex suggests these meanings. Mermaid draws the line style you choose. For example, a dashed arrow can show an asynchronous message, but a label like \`order queued\` tells the reader what happened.
 
 | Visual | Connector | Mermaid Token | Meaning |
 | --- | --- | --- | --- |

@@ -31,6 +31,10 @@ export const MermaidCodeDrawer: React.FC<MermaidCodeDrawerProps> = ({ diagram, c
 
   const applyDraft = () => {
     const res = parseMermaidToDiagram(draft, diagram);
+    if (res.diagram.sequence && res.warnings.length) {
+      setWarnings(res.warnings);
+      return;
+    }
     const extra = onApply(res.diagram) ?? [];
     setWarnings([...res.warnings, ...extra]);
     setDirty(false);

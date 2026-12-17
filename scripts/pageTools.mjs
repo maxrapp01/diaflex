@@ -3,6 +3,7 @@
  * No bridge calls here, so they can be tested without a browser.
  */
 
+import { extractPageLinks } from '../src/utils/pageLinks.ts';
 import { findIndexBlock, nextNumber, parseIndex } from './notesIndex.mjs';
 
 const EM_DASH = '\u2014';
@@ -138,7 +139,7 @@ export function checkPage(page, pages, { parent } = {}) {
     const dashes = texts.reduce((n, t) => n + t.split(EM_DASH).length - 1, 0);
     if (dashes) problems.push(`${where}: ${dashes} em-dash${dashes > 1 ? 'es' : ''} (U+2014).`);
     if (s.type === 'markdown') {
-      for (const m of s.text.matchAll(/\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g)) link(where, m[1].trim(), 'link');
+      for (const { ref } of extractPageLinks(s.text)) link(where, ref, 'link');
     } else if (s.type === 'diagram') {
       for (const m of String(s.tab.mermaid ?? '').matchAll(/^\s*%%\s*@drill\s+(\S+)\s+(.+?)\s*$/gm)) {
         if (!mermaidHasId(s.tab.mermaid, m[1])) problems.push(`${where}: @drill ${m[1]} names no node or subgraph.`);

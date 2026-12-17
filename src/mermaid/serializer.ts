@@ -1,3 +1,4 @@
+import { sequenceTokens } from './sequence';
 import { COLOR_MAP, COLOR_NAMES, EDGE_MAP, SHAPE_MAP } from '../grammar/visualGrammar';
 import type { ColorKey, ColorName, DiagramData, DiagramNode, DiagramSubgraph } from '../types/model';
 
@@ -40,7 +41,7 @@ export interface SerializeOptions {
 }
 
 /**
- * Serializes a DiagramData structure into 100% standard Mermaid flowchart syntax
+ * Serializes a DiagramData structure into Mermaid flowchart or sequence syntax
  * compatible with GitHub, Obsidian, Notion, and Mermaid Live.
  */
 export function serializeDiagramToMermaid(
@@ -49,6 +50,93 @@ export function serializeDiagramToMermaid(
 ): string {
   const includeStyles = options.includeStyles ?? true;
   const includePositions = options.includePositions ?? false;
+  const lines = diagram.sequence ? sequenceLines(diagram) : flowchartLines(diagram, includeStyles);
+
+  // Colour key: what each colour means in this diagram (comments, so any renderer ignores them)
+  const usedColors = new Set<ColorName>([
+    ...diagram.nodes.map((n) => n.color),
+    ...diagram.subgraphs.map((s) => s.color),
+  ]);
+  const legendLines: string[] = [];
+  for (const color of COLOR_NAMES) {
+    const own = diagram.legend?.[color];
+    const inherited = usedColors.has(color) ? options.colorKey?.[color] : undefined;
+    const meaning = (own || inherited)?.replace(/\s+/g, ' ').trim();
+    if (meaning) legendLines.push(`  %% @legend ${color} ${meaning}`);
+  }
+  if (legendLines.length > 0) {
+    lines.push('');
+    lines.push(...legendLines);
+  }
+
+  // Emit AI- & human-readable spatial directives as standard Mermaid comments
+  if (includePositions && (diagram.nodes.length > 0 || diagram.subgraphs.length > 0)) {
+    const posLines: string[] = [];
+    for (const n of diagram.nodes) {
+      const id = sanitizeId(n.id);
+      posLines.push(
+        `  %% @pos ${id} ${Math.round(n.x)},${Math.round(n.y)} ${Math.round(n.width)}x${Math.round(n.height)}`
+      );
+    }
+    for (const sg of diagram.subgraphs) {
+      const id = sanitizeId(sg.id);
+      posLines.push(
+        `  %% @sg ${id} ${Math.round(sg.x)},${Math.round(sg.y)} ${Math.round(sg.width)}x${Math.round(sg.height)} color=${sg.color}${sg.dashed ? ' dashed' : ''}`
+      );
+    }
+    if (posLines.length > 0) {
+      lines.push('');
+      lines.push(...posLines);
+    }
+  }
+
+  for (const sg of diagram.subgraphs) {
+    if (sg.lane) lines.push(`  %% @lane ${sanitizeId(sg.id)}`);
+  }
+
+  // Drill-down links are content, not layout: always emitted. Target is a page id or a page title.
+  const drillLines: string[] = [];
+  for (const n of diagram.nodes) {
+    if (n.drillDownPageId) drillLines.push(`  %% @drill ${sanitizeId(n.id)} ${n.drillDownPageId}`);
+  }
+  for (const sg of diagram.subgraphs) {
+    if (sg.drillDownPageId) drillLines.push(`  %% @drill ${sanitizeId(sg.id)} ${sg.drillDownPageId}`);
+  }
+  if (drillLines.length > 0) {
+    lines.push('');
+    lines.push(...drillLines);
+  }
+
+  for (const layer of diagram.overlays ?? []) {
+    if (![...diagram.nodes, ...diagram.subgraphs].some(item => item.id === layer.anchor)) continue;
+    lines.push('  %% @overlay ' + JSON.stringify({ ...layer, anchor: sanitizeId(layer.anchor) }));
+  }
+  return lines.join('\n');
+}
+
+/** Legacy `<!-- diaflex:layout {...} -->` sidecar still accepted on import. */
+export interface DiagramLayoutMeta {
+  nodes: Record<string, { x: number; y: number; w: number; h: number; drill?: string; note?: string }>;
+  subgraphs: Record<string, { x: number; y: number; w: number; h: number; role?: string; color?: string; dashed?: boolean; drill?: string }>;
+}
+
+function sequenceLines(diagram: DiagramData): string[] {
+  const lines = ['sequenceDiagram'];
+  if (diagram.sequence?.autonumber) lines.push('  autonumber');
+  const escape = (s: string) => s.replace(/\r?\n/g, ' ').replaceAll(';', '#59;');
+  for (const node of diagram.nodes) {
+    const id = sanitizeId(node.id);
+    lines.push(`  ${node.shape === 'actor' ? 'actor' : 'participant'} ${id} as ${escape(node.label)}`);
+    if (node.color !== 'gray') lines.push(`  %% @participantColor ${id} ${node.color}`);
+  }
+  for (const edge of diagram.edges) {
+    const token = sequenceTokens[edge.kind] ?? '->>';
+    lines.push(`  ${sanitizeId(edge.source)}${token}${sanitizeId(edge.target)}: ${escape(edge.label ?? '')}`);
+  }
+  return lines;
+}
+
+function flowchartLines(diagram: DiagramData, includeStyles: boolean): string[] {
   const lines: string[] = [`flowchart ${diagram.direction || 'LR'}`];
 
   const subgraphsByParent = new Map<string | undefined, DiagramSubgraph[]>();
@@ -97,6 +185,11 @@ export function serializeDiagramToMermaid(
     emitSubgraph(rootSg, 1);
   }
 
+  // A plain Mermaid viewer sees a labelled rectangle.
+  for (const node of diagram.nodes) {
+    if (node.shape === 'actor') lines.push(`  %% @actor ${sanitizeId(node.id)}`);
+  }
+
   // Emit edges
   if (diagram.edges.length > 0) {
     lines.push('');
@@ -141,66 +234,5 @@ export function serializeDiagramToMermaid(
     }
   }
 
-  // Colour key: what each colour means in this diagram (comments, so any renderer ignores them)
-  const usedColors = new Set<ColorName>([
-    ...diagram.nodes.map((n) => n.color),
-    ...diagram.subgraphs.map((s) => s.color),
-  ]);
-  const legendLines: string[] = [];
-  for (const color of COLOR_NAMES) {
-    const own = diagram.legend?.[color];
-    const inherited = usedColors.has(color) ? options.colorKey?.[color] : undefined;
-    const meaning = (own || inherited)?.replace(/\s+/g, ' ').trim();
-    if (meaning) legendLines.push(`  %% @legend ${color} ${meaning}`);
-  }
-  if (legendLines.length > 0) {
-    lines.push('');
-    lines.push(...legendLines);
-  }
-
-  // Emit AI- & human-readable spatial directives as standard Mermaid comments
-  if (includePositions && (diagram.nodes.length > 0 || diagram.subgraphs.length > 0)) {
-    const posLines: string[] = [];
-    for (const n of diagram.nodes) {
-      const id = sanitizeId(n.id);
-      posLines.push(
-        `  %% @pos ${id} ${Math.round(n.x)},${Math.round(n.y)} ${Math.round(n.width)}x${Math.round(n.height)}`
-      );
-    }
-    for (const sg of diagram.subgraphs) {
-      const id = sanitizeId(sg.id);
-      posLines.push(
-        `  %% @sg ${id} ${Math.round(sg.x)},${Math.round(sg.y)} ${Math.round(sg.width)}x${Math.round(sg.height)} color=${sg.color}${sg.dashed ? ' dashed' : ''}`
-      );
-    }
-    if (posLines.length > 0) {
-      lines.push('');
-      lines.push(...posLines);
-    }
-  }
-
-  // Drill-down links are content, not layout: always emitted. Target is a page id or a page title.
-  const drillLines: string[] = [];
-  for (const n of diagram.nodes) {
-    if (n.drillDownPageId) drillLines.push(`  %% @drill ${sanitizeId(n.id)} ${n.drillDownPageId}`);
-  }
-  for (const sg of diagram.subgraphs) {
-    if (sg.drillDownPageId) drillLines.push(`  %% @drill ${sanitizeId(sg.id)} ${sg.drillDownPageId}`);
-  }
-  if (drillLines.length > 0) {
-    lines.push('');
-    lines.push(...drillLines);
-  }
-
-  for (const layer of diagram.overlays ?? []) {
-    if (![...diagram.nodes, ...diagram.subgraphs].some(item => item.id === layer.anchor)) continue;
-    lines.push('  %% @overlay ' + JSON.stringify({ ...layer, anchor: sanitizeId(layer.anchor) }));
-  }
-  return lines.join('\n');
-}
-
-/** Legacy `<!-- diaflex:layout {...} -->` sidecar still accepted on import. */
-export interface DiagramLayoutMeta {
-  nodes: Record<string, { x: number; y: number; w: number; h: number; drill?: string; note?: string }>;
-  subgraphs: Record<string, { x: number; y: number; w: number; h: number; role?: string; color?: string; dashed?: boolean; drill?: string }>;
+  return lines;
 }

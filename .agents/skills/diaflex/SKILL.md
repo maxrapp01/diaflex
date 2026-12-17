@@ -309,6 +309,38 @@ Never write verbose raw Excalidraw boilerplate (`seed`, `versionNonce`, `boundEl
 
 ## 3. Diaflex Mermaid Conventions (for `diagram` blocks)
 
+For **who does what**, use lanes. LR and RL place responsibility in rows, TD and BT in columns. In Edit, select steps, choose Add → Swimlane and run Auto-layout. A person is an actor. Use a separate start shape only when the starting state matters.
+
+```mermaid
+flowchart LR
+  subgraph staff ["Employee"]
+    U["Sam"]
+  end
+  subgraph help ["Assistant"]
+    A["Find policy"] --> B["Cite section"]
+  end
+  U --> A
+  %% @actor U
+  %% @lane staff
+  %% @lane help
+```
+
+For **who calls whom, in what order**, use a native sequence diagram. In an empty diagram choose Edit → Add → Sequence diagram. Select an arrow to move a message Earlier or Later. Layout → Number messages toggles numbering.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as Sam
+  participant A as Assistant
+  participant I as Policy index
+  U->>A: Can I expense a taxi?
+  A->>I: Find rules Sam may read
+  I-->>A: Travel policy, section 4
+  A-->>U: Yes after 9 pm (section 4)
+```
+
+Use one statement per line and simple letter-led IDs with letters, digits or underscores. The supported [Mermaid sequence](https://mermaid.js.org/syntax/sequenceDiagram.html) subset includes the statements above, self messages and lines without arrowheads (`->`, `-->`). Use `%% @participantColor A teal` for color and `%% @drill A pg-...` for a clickable participant. Avoid loops, notes and activation syntax. A fenced import with unsupported sequence statements stays as text.
+
 - Use `flowchart LR` or `flowchart TD` with semantic shapes: `["Process"]`, `("Activity")`, `(["Start/End"])`, `[["Subprocess"]]`, `[("Data Store")]`, `{"Decision?"}`, `[/"Input"/]`, `[\"Output\"\]`.
 - Attach Diaflex directives as standard Mermaid comments:
   - `%% @legend <color> <meaning>` (colors: `gray`, `blue`, `teal`, `green`, `yellow`, `orange`, `red`, `purple`)
@@ -320,7 +352,7 @@ Never write verbose raw Excalidraw boilerplate (`seed`, `versionNonce`, `boundEl
 ## 4. Fallback When Dev Server Is Not Connected
 
 If the user is not running `pnpm dev` (or asks for snippets in chat):
-- Output standard Markdown with ` ```mermaid ` fences for flowcharts and ` ```excalidraw ` fences (using Compact AI JSON) for sketches. Pasting into any Diaflex text block turns both into live blocks when leaving the block.
+- Output standard Markdown with ` ```mermaid ` fences for flowcharts and sequences and ` ```excalidraw ` fences (using Compact AI JSON) for sketches. Pasting into any Diaflex text block turns both into live blocks when leaving the block.
 - To update an existing sketch in place without the dev bridge, give the user a compact `{ "add": [...], "update": [...], "remove": [...] }` JSON patch they can paste into the sketch's `</>` **Excalidraw Source** drawer and apply with `Cmd+Enter`.
 
 ---

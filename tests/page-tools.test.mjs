@@ -34,6 +34,12 @@ test('mermaid IDs ignore labels, comments and class lines', () => {
   assert.ok(!mermaidHasId(m, 'Hidden'));
 });
 
+test('check distinguishes inline diagram symbols from page links', () => {
+  const content = '[[shape:actor]] [[arrow:solid]] [[color:gray]] [[subgraph:blue]] `id[["Label"]]` [[pg-gone|Missing]]';
+  const out = checkPage({ ...pages[2], blocks: [{ id: 'ref', type: 'markdown', content }] }, pages);
+  assert.deepEqual(out.problems, ['ref: link -> pg-gone does not resolve.']);
+});
+
 test('check reports unresolved links, bad drills, em-dashes, parent and unindexed children', () => {
   const page = {
     id: 'pg-root', title: 'Study', parentId: null,

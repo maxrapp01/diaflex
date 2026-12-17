@@ -1,3 +1,4 @@
+import { layoutSequence } from './sequence';
 import type { DiagramData, DiagramNode, DiagramSubgraph } from '../types/model';
 
 /**
@@ -5,11 +6,20 @@ import type { DiagramData, DiagramNode, DiagramSubgraph } from '../types/model';
  * and automatic subgraph bounding box packing with nesting support.
  */
 export function autoLayoutDiagram(diagram: DiagramData): DiagramData {
+  if (diagram.sequence) return layoutSequence(diagram);
   const nodes: DiagramNode[] = diagram.nodes.map((n) => ({ ...n }));
   const subgraphs: DiagramSubgraph[] = diagram.subgraphs.map((s) => ({ ...s }));
   const nodeMap = new Map(nodes.map((n) => [n.id, n]));
 
   if (nodes.length === 0) {
+    const horizontal = diagram.direction === 'LR' || diagram.direction === 'RL';
+    let offset = 40;
+    for (const sg of subgraphs) {
+      if (!sg.lane) continue;
+      sg.x = horizontal ? 40 : offset;
+      sg.y = horizontal ? offset : 40;
+      offset += (horizontal ? sg.height : sg.width) + 16;
+    }
     return { ...diagram, nodes, subgraphs };
   }
 
@@ -194,6 +204,65 @@ export function autoLayoutDiagram(diagram: DiagramData): DiagramData {
   };
 
   fitSubgraphBounds(subgraphs);
+
+  // Keep the ranks along the flow axis. Stack each owner's actions on the
+  // other axis, in declaration order, with room for parallel actions.
+  const lanes = subgraphs.filter(s => s.lane && !s.parentId);
+  if (lanes.length) {
+    const groups = new Map(subgraphs.map(s => [s.id, s]));
+    // Leave room for ordinary subgraph titles and borders within a lane.
+    const members = new Map<string, DiagramNode[]>();
+    let depth = 0;
+    for (const node of nodes) {
+      let group = node.subgraphId && groups.get(node.subgraphId);
+      let level = 0;
+      while (group && group.parentId && level < groups.size) {
+        group = groups.get(group.parentId);
+        level++;
+      }
+      if (!group || !group.lane) continue;
+      depth = Math.max(depth, level);
+      if (!members.has(group.id)) members.set(group.id, []);
+      members.get(group.id)!.push(node);
+    }
+    const padX = depth * 28;
+    const padY = depth * 44;
+    const cross = isHorizontal ? 'y' : 'x';
+    const size = isHorizontal ? 'height' : 'width';
+    let cursor = 20;
+    for (const lane of lanes) {
+      const occupants = members.get(lane.id) ?? [];
+      const byRank = new Map<number, DiagramNode[]>();
+      for (const node of occupants) {
+        node[isHorizontal ? 'x' : 'y'] += isHorizontal ? padX : padY;
+        const r = rank.get(node.id)!;
+        if (!byRank.has(r)) byRank.set(r, []);
+        byRank.get(r)!.push(node);
+      }
+      const extent = (list: DiagramNode[]) =>
+        list.reduce((sum, n) => sum + n[size] + siblingGap, -siblingGap);
+      const breadth = Math.max(isHorizontal ? 58 : 148, ...Array.from(byRank.values(), extent));
+      for (const list of byRank.values()) {
+        let offset = cursor + (isHorizontal ? 54 + padY : 24 + padX) + (breadth - extent(list)) / 2;
+        for (const node of list) {
+          node[cross] = Math.round(offset);
+          offset += node[size] + siblingGap;
+        }
+      }
+      if (isHorizontal) {
+        Object.assign(lane, { x: 36, y: cursor, width: primaryCursor - layerGap - 8 + padX * 2, height: breadth + 82 + padY * 2 });
+      } else {
+        Object.assign(lane, { x: cursor, y: 12, width: breadth + 48 + padX * 2, height: primaryCursor - layerGap + 16 + padY * 2 });
+      }
+      cursor += lane[size] + 16;
+    }
+    const assigned = new Set([...members.values()].flat());
+    for (const node of nodes) {
+      if (!assigned.has(node)) node[cross] += cursor;
+    }
+    fitSubgraphBounds(subgraphs.filter(s => !lanes.includes(s)));
+    return { ...diagram, nodes, subgraphs };
+  }
 
   // Layers are centred one by one, so a node that is NOT in a subgraph can land inside that
   // subgraph's box and read as a member. Slide such nodes out, across the flow direction.
