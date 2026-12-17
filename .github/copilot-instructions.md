@@ -1,0 +1,1 @@
+Read [AGENTS.md](../AGENTS.md) for the shared project instructions. For live explanations, read the [Diaflex skill](../.agents/skills/diaflex/SKILL.md) and run `pnpm diaflex health` in the user's local checkout. Only listen when asked. In a separate cloud checkout, provide pasteable Markdown following [README.md](../README.md).

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { isLocalRequest } from './localRequest.mjs';
 
 // All tabs use one server. Compare and replace synchronously after reading the
 // request body so a concurrent import can never overwrite a newer collection.
@@ -20,8 +21,7 @@ export function sharedLibrary(dataDir) {
           res.end(JSON.stringify(data));
         };
         try {
-          if (req.headers.origin && new URL(req.headers.origin).host !== req.headers.host)
-            return send(403, {error:'Local requests only'});
+          if (!isLocalRequest(req)) return send(403, {error:'Local requests only'});
           let update;
           if (req.method === 'POST') {
             if (req.headers['content-type'] !== 'application/json') return send(415, {});

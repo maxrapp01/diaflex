@@ -8,10 +8,43 @@ import {
 } from './seedSketches';
 
 const NOW = 1764060000000;
+const teamKey = { blue: 'Orders team', teal: 'Platform team', orange: 'Data team', purple: 'Third-party' };
 
 export function createSeedWorkspace(): WorkspaceState {
   const pages: Record<string, PageItem> = {
     ...structuredClone(guidePages),
+    'pg-notes': {
+      id: 'pg-notes',
+      title: 'Notes',
+      parentId: null,
+      order: 1,
+      createdAt: NOW,
+      updatedAt: NOW,
+      blocks: [{
+        id: 'blk-notes-index',
+        type: 'markdown',
+        content: `Keep short reminders here. Ask your agent to “add this to Notes” to save a numbered page with a link below.
+
+For questions you captured with **Space**, press **N** to open the queue and history.
+
+## Index`,
+      }],
+    },
+    'pg-mappings': {
+      id: 'pg-mappings',
+      title: 'Mappings',
+      parentId: null,
+      order: 2,
+      createdAt: NOW,
+      updatedAt: NOW,
+      blocks: [{
+        id: 'blk-mappings-intro',
+        type: 'markdown',
+        content: `Connect ideas as you learn. Try asking your agent to “map queues and show where the fulfillment worker fits”. Or add a diagram here in **Edit**.
+
+**Overview** brings together the diagrams on this page and its subpages. Press **/** there to find a concept.`,
+      }],
+    },
     'pg-grammar': {
       id: 'pg-grammar',
       title: 'Visual Grammar',
@@ -376,6 +409,7 @@ Diaflex suggests these meanings. Mermaid draws the line style you choose. For ex
           title: 'Color = who owns it (see the key)',
           diagram: {
             direction: 'LR',
+            legend: { ...teamKey },
             subgraphs: [
               { id: 'sg_same_shape', title: 'Same shape, four colors: four databases, four owners', color: 'gray', x: 20, y: 20, width: 690, height: 136 },
               { id: 'sg_same_color', title: 'Same color, four shapes: one owner, four kinds of thing', color: 'gray', x: 20, y: 176, width: 690, height: 126 },
@@ -466,11 +500,11 @@ In **Edit**, select a group and choose an existing **Drill-Down Page**. For an u
       ],
     },
 
-      'pg-order': {
+    'pg-order': {
       id: 'pg-order',
       title: 'Order Platform',
       parentId: null,
-      order: 2,
+      order: 3,
       icon: 'layers',
       createdAt: NOW,
       updatedAt: NOW,
@@ -486,6 +520,7 @@ In **Edit**, select a group and choose an existing **Drill-Down Page**. For an u
           title: 'L1: System Topology',
           diagram: {
             direction: 'LR',
+            legend: { ...teamKey },
             subgraphs: [
               {
                 id: 'sg_edge',
@@ -1031,7 +1066,7 @@ Paste this into a sketch's \`</>\` drawer (or let your AI send it via \`patchSke
 
   return {
     pages,
-    pinnedPageIds: [GUIDE_ID],
+    pinnedPageIds: [GUIDE_ID, 'pg-notes', 'pg-mappings'],
     panes: [
       {
         id: 'pane-grammar',
@@ -1057,6 +1092,6 @@ Paste this into a sketch's \`</>\` drawer (or let your AI send it via \`patchSke
     },
     sidebarWidth: 256,
     sidebarCollapsed: false,
-    colorKey: { blue: 'Orders team', teal: 'Platform team', orange: 'Data team', purple: 'Third-party' },
+    colorKey: {},
   };
 }

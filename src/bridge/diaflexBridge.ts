@@ -357,6 +357,8 @@ export function useDiaflexLiveBridge(): void {
   ctxRef.current = ctx;
 
   useEffect(() => {
+    // Do not accept agent edits against the starter pages while disk storage is loading.
+    if (!ctx.workspaceReady) return;
     const resolvePrimaryTarget = (
       c: WorkspaceContextValue
     ): { page: PageItem; block: PageBlock } | null => {
@@ -1540,5 +1542,5 @@ export function useDiaflexLiveBridge(): void {
         delete window.diaflex;
       }
     };
-  }, []);
+  }, [ctx.workspaceReady]);
 }

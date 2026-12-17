@@ -2,8 +2,7 @@
 /**
  * Universal CLI bridge for Diaflex (works across Antigravity, Claude Code, Codex, and local shells).
  *
- * Uses the local file-drop bridge (`.diaflex-bridge/`) by default when the directory exists,
- * falling back to `http://localhost:5173/__diaflex/command` (configurable via DIAFLEX_URL).
+ * Uses this checkout's file bridge by default. Set DIAFLEX_URL to use HTTP explicitly.
  *
  * Usage:
  *   pnpm diaflex health
@@ -24,8 +23,10 @@
  */
 
 import fs from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 import { catalog, loadPack } from './libraryCatalog.mjs';
 import * as notes from './notesStore.mjs';
 import * as noteIndex from './notesIndex.mjs';
@@ -33,13 +34,13 @@ import * as tools from './pageTools.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BRIDGE_DIR = path.join(ROOT, '.diaflex-bridge');
-const BASE_URL = process.env.DIAFLEX_URL || 'http://localhost:5173';
+const BASE_URL = process.env.DIAFLEX_URL?.replace(/\/+$/, '');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function sendViaFileDrop(action, args, timeoutMs = 15000) {
+async function sendViaFileDrop(action, args, timeoutMs = 20000) {
   if (!fs.existsSync(BRIDGE_DIR)) {
-    return null;
+    return { ok: false, error: 'Start `pnpm dev` in this checkout and open its local URL in a browser.' };
   }
   const id = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const reqPath = path.join(BRIDGE_DIR, `req-${id}.json`);
@@ -71,17 +72,23 @@ async function sendViaFileDrop(action, args, timeoutMs = 15000) {
   }
   return {
     ok: false,
-    error: 'Timed out waiting for Diaflex dev server (.diaflex-bridge). Is `pnpm dev` running?',
+    error: 'No response from this checkout. Check `pnpm dev` and the page before retrying a write.',
   };
 }
 
 async function sendViaHttp(action, args) {
+  const url = new URL(BASE_URL);
+  if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) || !['http:', 'https:'].includes(url.protocol)) {
+    throw new Error('DIAFLEX_URL must point to a local Diaflex server.');
+  }
+  const options = { signal: AbortSignal.timeout(action === 'health' ? 3000 : 20000), redirect: 'error' };
   if (action === 'health') {
-    const res = await fetch(`${BASE_URL}/__diaflex/health`);
+    const res = await fetch(`${BASE_URL}/__diaflex/health`, options);
     const data = await res.json();
-    return { ok: Boolean(data.ok), result: { connectedTabs: data.connectedTabs ?? 0 } };
+    return { ok: Boolean(data.ok), result: { connectedTabs: data.connectedTabs ?? 0, url: data.url } };
   }
   const res = await fetch(`${BASE_URL}/__diaflex/command`, {
+    ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action, args }),
@@ -90,13 +97,8 @@ async function sendViaHttp(action, args) {
 }
 
 async function dispatch(action, args = {}) {
-  // Prefer file-drop when `.diaflex-bridge/` exists (immune to HTTP proxy restrictions)
-  if (fs.existsSync(BRIDGE_DIR)) {
-    const res = await sendViaFileDrop(action, args);
-    if (res && res.ok) return res;
-    // If file-drop timed out, try HTTP fallback in case a different port/server is running
-    if (res && !res.error?.includes('Timed out')) return res;
-  }
+  // Never resend an uncertain write or guess a port that could belong to a different clone.
+  if (!BASE_URL) return sendViaFileDrop(action, args, action === 'health' ? 3000 : undefined);
   try {
     return await sendViaHttp(action, args);
   } catch (err) {
@@ -442,12 +444,18 @@ const NOTES_COMMANDS = new Set(['notes', 'note', 'inbox', 'listeners', 'subscrib
 
 const HELP = `Diaflex Live CLI
 
+Start pnpm dev in this checkout, then open its local URL in a browser.
+Run pnpm diaflex health and check result.connectedTabs before editing.
+For raw JSON use node scripts/diaflex.mjs or pnpm --silent diaflex.
+See .agents/skills/diaflex/SKILL.md for examples and the capture workflow.
+
 Commands:
-  pnpm diaflex health
+  pnpm diaflex health                  server URL and number of connected tabs
   pnpm diaflex context [--brief]       visible tab source and sibling tab index, or just the index
   pnpm diaflex tabs [--page <ref> --block <id>]
   pnpm diaflex tab [title|id] [--page <ref> --block <id>]   read one tab without switching
   pnpm diaflex pages                    every page with block summaries (large: prefer tree)
+  pnpm diaflex create --title "<title>" [--parent <page>] [--file path.md] [--reveal]   Markdown from a file or stdin, opens only with --reveal
   pnpm diaflex tree [pageIdOrTitle] [--depth N]   one line per page "title [id]"; with a page: its subtree, parentId and next number
   pnpm diaflex check <pageIdOrTitle> [--parent <id>]   unresolved links, bad @drill nodes, em-dashes, wrong parent, children missing from the index
   pnpm diaflex edit --page <id> --block <id> [--tab <id>] (--old "<exact>" --new "<text>" | --append "<text>") [--dry-run]   change a Markdown block or diagram tab (default main) in place; "-" reads the text from stdin
@@ -465,6 +473,7 @@ Commands:
   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--inline <N>] [--theme light|dark] [--clean] [--frame <N,N>] [--view <saved|iso|top|front|side|all>] [--set <id=value>] [--live]
   pnpm diaflex screenshot [outPath] [--pane active|<paneId|pageTitle>] [--no-sidebar]
   pnpm diaflex cmd <action> [jsonArgs]   (or pipe JSON args on stdin)
+  pnpm diaflex cmd createPage '{"title":"First lesson","markdown":"Hello from Diaflex.","reveal":true}'
 
 Diagrams, sketches and 3D scenes accept mixed tabs. Get blockId from context --brief.
   pnpm diaflex cmd addTab '{"blockId":"blk-...","type":"scene","title":"Volume","scene":{"objects":[{"id":"a","type":"tensor"}]}}'
@@ -483,7 +492,7 @@ Diagrams, sketches and 3D scenes accept mixed tabs. Get blockId from context --b
   addTab rejects duplicate titles. Pass pageRef for another page.
   Writes preserve the visible tab. createPage stays in the background unless reveal or newPane is true.
 
-Capture notes (Space in the app grabs text or a screen region; works without the dev server):
+Capture notes (Space in the dev app saves to disk. Read sent notes offline. Listen only on request.)
   pnpm diaflex inbox [--peek]            claim and print notes the user sent to AI
   pnpm diaflex listeners                 show active chats and identify this session
   pnpm diaflex subscribe [--name <chat>] Codex only: wake this thread on each send (needs CODEX_THREAD_ID)
@@ -694,6 +703,22 @@ async function main() {
     }
   } else if (sub === 'pages') {
     out = await dispatch('listPages');
+  } else if (sub === 'create') {
+    const { values: flags } = parseArgs({
+      args: rest,
+      options: {
+        title: { type: 'string' }, parent: { type: 'string' },
+        file: { type: 'string' }, reveal: { type: 'boolean' },
+      },
+    });
+    if (!flags.title?.trim() || flags.parent?.trim() === '' || flags.file?.trim() === '') {
+      throw new Error('Usage: pnpm diaflex create --title "<title>" [--parent <page>] [--file path.md] [--reveal]');
+    }
+    const markdown = flags.file ? fs.readFileSync(flags.file, 'utf8') : await readStdin();
+    if (!markdown.trim()) throw new Error('Supply nonempty Markdown with --file path.md or pipe it into stdin.');
+    out = await dispatch('createPage', {
+      title: flags.title.trim(), parent: flags.parent, markdown, reveal: Boolean(flags.reveal),
+    });
   } else if (sub === 'page') {
     out = await dispatch('getPage', { ref: rest.join(' ') || undefined });
   } else if (sub === 'markdown') {
@@ -722,7 +747,7 @@ async function main() {
     const { positional, flags } = parseFlags(rest);
     const item = sub === 'preview' ? positional.shift() : undefined;
     if (sub === 'preview' && !item) throw new Error('Supply an item ID from diaflex library.');
-    const outPath = positional[0] || path.join('/tmp', `diaflex-render-${Date.now()}.png`);
+    const outPath = positional[0] || path.join(tmpdir(), `diaflex-render-${Date.now()}.png`);
     const pdfPageNum = flags['pdf-page'] ? parseInt(String(flags['pdf-page']), 10) : NaN;
     const args = {
       ...(flags.page ? { pageRef: flags.page } : {}),
@@ -773,7 +798,7 @@ async function main() {
     }
   } else if (sub === 'screenshot') {
     const { positional, flags } = parseFlags(rest);
-    const outPath = positional[0] || path.join('/tmp', `diaflex-screenshot-${Date.now()}.png`);
+    const outPath = positional[0] || path.join(tmpdir(), `diaflex-screenshot-${Date.now()}.png`);
     const args = {
       ...(flags.pane ? { pane: String(flags.pane) } : {}),
       ...(flags['no-sidebar'] ? { scope: 'workspace' } : {}),

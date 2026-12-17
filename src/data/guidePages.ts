@@ -12,7 +12,19 @@ export const guidePages: Record<string, PageItem> = {
       {
         "id": "blk-ac584407",
         "type": "markdown",
-        content: `## Build a lesson
+        content: `## Try the example
+
+Double-click **Order Engine** in [[pg-order|Order Platform]]. Which orders need a person to review them? Follow **Payment Saga** to see what happens next.
+
+## Ask your AI agent
+
+Keep this tab open with \`pnpm dev\` running. Open this project in a coding agent that can run terminal commands. Try this in its chat.
+
+“Read AGENTS.md. In Diaflex, show me a new page comparing two orders with risk scores of 69 and 70. Use the Order Engine diagram.”
+
+For a follow-up, highlight text and press **Space**. **Send** saves your question locally. If no chat is listening, ask your agent to “answer my sent Diaflex notes”. Press **N** for the queue and answer history.
+
+## Build a lesson
 
 [[pg-132c8345|Markdown & Lesson Layout]] · Put a picture inside a sentence, compare two columns and link to a deeper example.
 

@@ -410,7 +410,7 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
     if (!noteIds.length || route.needsChoice) return;
     const batch = await sendNotes(noteIds, mode, route.target?.id);
     if (batch) {
-      onToast(route.target ? 'Sent to ' + route.label : 'Waiting for a listener');
+      onToast(route.target ? 'Sent to ' + route.label : 'Saved locally. Ask your agent to answer sent notes.');
       setSelected(new Set());
     } else {
       onToast('Could not send. Check the chat and connection.');
@@ -473,7 +473,14 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
           <FilePlus2 size={14} /> Unopened ({unopenedPages.size})
         </button>
       </div>
-      {view === 'queue' && <SendDestination route={route} />}
+      {view === 'queue' && (route.choices.length ? <SendDestination route={route} /> : (
+        <div className="notes-agent-help">
+          {import.meta.env.DEV ? <>
+            <strong>No chat listening.</strong> Send saves questions locally. Paste this into a coding agent with this project open.
+            <p>Read AGENTS.md and answer my sent Diaflex notes with <code>pnpm diaflex inbox</code>.</p>
+          </> : <>Start <code>pnpm dev</code> and open its local URL to capture questions for an agent.</>}
+        </div>
+      ))}
       {view === 'unopened' ? (
         <div className="page-history-controls">
           <label className="notes-history-search">

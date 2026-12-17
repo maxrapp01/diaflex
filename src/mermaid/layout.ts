@@ -128,6 +128,22 @@ export function autoLayoutDiagram(diagram: DiagramData): DiagramData {
 
   const maxCross = Math.max(...layerCrossSizes, 0);
 
+  // When a branch skips a step and rejoins, centering all three puts the
+  // shortcut and its label directly through the skipped step. Reserve the
+  // center line for the shortcut. Swimlanes place their own cross-axis rows.
+  const bypassed = new Set<number>();
+  if (!subgraphs.some(s => s.lane)) {
+    for (const edge of diagram.edges) {
+      const from = rank.get(edge.source);
+      const to = rank.get(edge.target);
+      if (from === undefined || to === undefined || to <= from + 1) continue;
+      if (layers.get(from)?.length !== 1 || layers.get(to)?.length !== 1) continue;
+      for (let r = from + 1; r < to; r++) {
+        if (layers.get(r)?.length === 1) bypassed.add(r);
+      }
+    }
+  }
+
   let primaryCursor = startOffset;
   const rankOrder = Array.from({ length: maxRank + 1 }, (_, i) => (isReversed ? maxRank - i : i));
 
@@ -136,6 +152,7 @@ export function autoLayoutDiagram(diagram: DiagramData): DiagramData {
     const primarySize = layerPrimarySizes[r];
     const crossSize = layerCrossSizes[r];
     let crossCursor = startOffset + Math.round((maxCross - crossSize) / 2);
+    if (bypassed.has(r)) crossCursor = startOffset + Math.round(maxCross / 2) + siblingGap;
 
     for (const n of list) {
       if (isHorizontal) {

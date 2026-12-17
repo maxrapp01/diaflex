@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 Only run this when the user invoked `/listen` or asked you in words to listen for their notes. Never start the listener on your own.
 
-1. **Dev server:** run `pnpm diaflex health`. If it cannot reach the server, start `pnpm dev` as a background command (Claude Code: `run_in_background: true`; other agents: a separate terminal) and tell the user to open http://localhost:5173. If `connectedTabs` is `0`, ask them to open that URL. Only one dev server should run: never start a second one on another port.
+1. **Dev server.** Run `pnpm diaflex health` in the user's checkout. If no server is running there, start `pnpm dev` as a background command and check health again. If `result.connectedTabs` is zero, direct the user to `result.url`. Use one server per checkout. The port can vary.
 2. **Listen (any agent).** Start `pnpm diaflex wait --name "<chat name>"` as a background command (use the user's preferred name or a short description of this chat). It costs nothing while waiting, and exits with the claimed notes when the user hits Send. Answer them, then start `pnpm diaflex wait` in the background again (it keeps the name). One listener per chat. Every command takes `--help` without side effects.
    - **Claude Code:** `run_in_background: true`. The Stop and UserPromptSubmit hooks in `.claude/settings.json` re-arm a stopped listener and mention unclaimed notes.
    - **Codex:** use `pnpm diaflex subscribe --name "<chat name>"` instead, started once in the background; it stays up across sends and queues a wake-up for this thread. It needs `CODEX_THREAD_ID` and `codex queue --help` supporting `--resume`. Check `codex app-server daemon version` first and start it with `codex app-server daemon start` if none runs.

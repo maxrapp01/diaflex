@@ -2,7 +2,7 @@
 name: diaflex
 description: >-
   Work live with the user inside Diaflex, a personal learning workspace combining Markdown prose,
-  structured Mermaid flowcharts with drill-down pages, and freeform Excalidraw sketches (with images).
+  Mermaid flowcharts and sequences with drill-down pages, Excalidraw sketches and interactive 3D scenes.
   Use whenever the user asks to create, read, explain, or update notes, diagrams, or Excalidraw
   sketches in Diaflex, or mentions their captured notes or questions.
 ---
@@ -43,7 +43,7 @@ For questions about an interactive 3D scene, use the Space capture’s `liveScen
 
 ## 1. Live In-Place Mode (Preferred when `pnpm dev` is running)
 
-When the Diaflex dev server is running (`pnpm dev`, default `http://localhost:5173`) and the user has the tab open, use `pnpm diaflex` (which automatically works via `.diaflex-bridge/` file-drop or local HTTP, so it works reliably in Antigravity, Claude Code, Codex, and local shells even behind HTTP proxies).
+Use Node 24 and pnpm 10 in the reader's checkout. See [README.md](../../../README.md) for first setup. The only required agent capability for live edits is running local commands. Any tool can read these instructions as Markdown. Commands use `.diaflex-bridge/` in this checkout, so no HTTP access is needed from the agent. Keep one dev server per checkout.
 
 ### Seeing what the user is looking at (run when needed, not every turn)
 ```bash
@@ -56,7 +56,13 @@ pnpm diaflex health
 pnpm diaflex context
 ```
 With several Diaflex tabs open, commands go to the tab the user last clicked or typed in.
-If `connectedTabs` is `0` or `pnpm dev` is not running, fall back to Section 4 (portable Markdown / `</>` drawer paste).
+Health returns `result.url` and `result.connectedTabs`. Use the reported URL even when the default port is busy. If no tab is connected, help the reader open that URL or use Section 4 for pasteable Markdown. Never claim a live edit unless you verified it.
+
+### First lesson from any terminal
+
+Write a UTF-8 Markdown file in a temporary directory, including fenced `mermaid` blocks for diagrams. Use `pnpm diaflex create --title "My lesson" --file path.md` or pipe the Markdown into the same command without `--file`. Add `--parent pg-...` to nest it. This creates a page every time. For revisions, read it back and use `edit` or the patch actions below. A working example is [checkout.md](../../../examples/checkout.md).
+
+Use `node scripts/diaflex.mjs` or `pnpm --silent diaflex` for scripts. Check the exit status and `ok`, then read `result.pageId` and `result.blockIds` from creation. Some helpers like `check`, `tree` and `render` put fields at the top level. Inspect `problems` and `warnings` even on success. If a command times out, check what was saved before retrying. When your tool cannot inspect a PNG, provide the output path and state that visual checks are outstanding.
 
 ### Mappings
 
@@ -277,7 +283,7 @@ pnpm diaflex cmd setOverlay '{"pageRef":"pg-...","blockId":"blk-...","tab":"main
 - `addImageToSketch`: `{ "pageRef": "...", "blockId": "...", "dataURL": "data:image/png;base64,...", "x": 80, "y": 80, "width": 360, "height": 240 }`
 - `setEditMode`: `{ "editing": true }`
 
-Direct HTTP endpoints (`http://localhost:5173/__diaflex/{health,context,pages,page,markdown,render,command}`) also remain available when calling directly from local HTTP clients.
+Local HTTP clients can use `GET /__diaflex/health` and `POST /__diaflex/command` on the printed server URL with `Content-Type: application/json` and a body like `{"action":"getContext","args":{"brief":true}}`. The CLI uses HTTP only when you explicitly set `DIAFLEX_URL` to that local origin. Capture files, inbox and listener commands always use this checkout's disk queue. Avoid mixing checkouts.
 
 ---
 

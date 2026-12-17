@@ -113,6 +113,10 @@ export const NotesLayer: React.FC = () => {
 
   const startCapture = useCallback(() => {
     if (phaseRef.current.kind !== 'idle') return;
+    if (!import.meta.env.DEV) {
+      pushToast('Capture needs the local app. Run pnpm dev and open its URL.');
+      return;
+    }
     const c = wsRef.current;
     const textSel = readTextSelection({ state: c.state, activeSketchTabs: c.activeSketchTabs });
     if (textSel) {
@@ -123,7 +127,7 @@ export const NotesLayer: React.FC = () => {
       return;
     }
     setPhase({ kind: 'region' });
-  }, []);
+  }, [pushToast]);
 
   const confirmPicks = useCallback(
     (picks: CapturePick[], marks: CaptureMark[]) => {
@@ -240,7 +244,7 @@ export const NotesLayer: React.FC = () => {
       clearAskDraft();
       setPhase({ kind: 'idle' });
       window.getSelection()?.removeAllRanges();
-      pushToast(status === 'queued' ? 'Queued' : note.request?.targetSessionId ? 'Sent to ' + route.label : 'Waiting for a listener');
+      pushToast(status === 'queued' ? 'Queued' : note.request?.targetSessionId ? 'Sent to ' + route.label : 'Saved locally. Press N for the agent prompt.');
       void refreshNotes();
       return true;
     },

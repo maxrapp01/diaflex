@@ -3,21 +3,11 @@ import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import * as notesStore from './scripts/notesStore.mjs';
+import { isLocalRequest } from './scripts/localRequest.mjs';
 
 interface PendingRequest {
   resolve: (value: { ok: boolean; result?: unknown; error?: string }) => void;
   timer: ReturnType<typeof setTimeout>;
-}
-
-function isAllowedOrigin(req: IncomingMessage): boolean {
-  const origin = req.headers.origin;
-  if (!origin) return true;
-  try {
-    const url = new URL(origin);
-    return url.hostname === 'localhost' || url.hostname === '127.0.0.1' || url.hostname === '[::1]';
-  } catch {
-    return false;
-  }
 }
 
 async function readBody(req: IncomingMessage): Promise<string> {
@@ -75,6 +65,7 @@ export function diaflexAiBridgePlugin(): Plugin {
     apply: 'serve',
     configureServer(server) {
       const clients = new Set<ServerResponse>();
+      const health = () => ({ connectedTabs: clients.size, url: server.resolvedUrls?.local[0] });
       const pending = new Map<string, PendingRequest>();
       // Which tab each SSE stream belongs to, and when the user last used it
       const tabIds = new Map<ServerResponse, string>();
@@ -150,7 +141,7 @@ export function diaflexAiBridgePlugin(): Plugin {
         timeoutMs = 15000
       ): Promise<{ ok: boolean; result?: unknown; error?: string }> => {
         if (action === 'health') {
-          return Promise.resolve({ ok: true, result: { connectedTabs: clients.size } });
+          return Promise.resolve({ ok: true, result: health() });
         }
 
         if (action === 'openPdf' && typeof args.path === 'string' && !args.dataBase64) {
@@ -170,8 +161,7 @@ export function diaflexAiBridgePlugin(): Plugin {
         if (!tab) {
           return Promise.resolve({
             ok: false,
-            error:
-              'No Diaflex browser tab is connected. Open the running Vite URL in a browser first.',
+            error: `No Diaflex tab connected. Open ${health().url ?? 'the Vite URL'} in a browser first.`,
           });
         }
 
@@ -269,8 +259,8 @@ export function diaflexAiBridgePlugin(): Plugin {
           return;
         }
 
-        if (!isAllowedOrigin(req)) {
-          sendJson(res, 403, { ok: false, error: 'Forbidden origin' });
+        if (!isLocalRequest(req)) {
+          sendJson(res, 403, { ok: false, error: 'Local requests only' });
           return;
         }
 
@@ -348,7 +338,7 @@ export function diaflexAiBridgePlugin(): Plugin {
 
         // 3. Health check
         if (req.method === 'GET' && pathname === '/__diaflex/health') {
-          sendJson(res, 200, { ok: true, connectedTabs: clients.size });
+          sendJson(res, 200, { ok: true, ...health() });
           return;
         }
 

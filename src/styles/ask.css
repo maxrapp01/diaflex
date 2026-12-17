@@ -177,3 +177,18 @@
 .notes-panel > .send-destination {
   padding: 8px 14px 0;
 }
+
+.notes-agent-help {
+  margin: 10px 14px 0;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.notes-agent-help p {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  user-select: all;
+}

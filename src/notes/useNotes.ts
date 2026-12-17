@@ -39,7 +39,7 @@ export function refreshNotes(): Promise<void> {
 
 let started = false;
 function ensureStarted() {
-  if (started || typeof window === 'undefined') return;
+  if (started || !import.meta.env.DEV || typeof window === 'undefined') return;
   started = true;
   window.addEventListener(NOTES_UPDATED_EVENT, () => void refreshNotes());
   // Listener liveness is computed server-side on read; refresh it when the tab regains focus

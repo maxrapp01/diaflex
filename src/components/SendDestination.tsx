@@ -4,8 +4,8 @@ import type { ChatRoute } from '../notes/recipient';
 export function SendDestination({ route, onChoose }: { route: ChatRoute; onChoose?: () => void }) {
   const { choices, label, target } = route;
   const help = target
-    ? `Send to ${label} (${target.id}). Run /listen in another chat to add it here.`
-    : choices.length ? 'Choose the chat that should answer.' : 'No chat listening. Send waits for the next listener. Run /listen in a chat to connect it.';
+    ? `Send to ${label} (${target.id}). Ask another chat to listen for Diaflex notes to add it here.`
+    : choices.length ? 'Choose the chat that should answer.' : 'Send saves the question locally. Ask your coding agent to answer your sent Diaflex notes.';
   return (
     <div className="send-destination" title={help}>
       <MessageCircle size={13} aria-hidden />
