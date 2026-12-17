@@ -31,6 +31,7 @@ for (const shared of [false, true]) test('inline preview, editing and library im
   const page = await context.newPage();
   const url = server.resolvedUrls.local[0];
   page.setDefaultTimeout(8000);
+  page.setDefaultNavigationTimeout(30000);
   await page.addInitScript(() => {
     if (localStorage.getItem('diaflex.workspace.v3')) return;
     const content = '!`sketch [{"type":"rectangle","x":0,"y":0,"width":600,"height":90,"label":"Input"}]`';

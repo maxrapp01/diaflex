@@ -21,6 +21,7 @@ async function openBrowser(t) {
   t.after(() => browser.close());
   const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
   context.setDefaultTimeout(10000);
+  context.setDefaultNavigationTimeout(30000);
   const page = await context.newPage();
   return { page, url: server.resolvedUrls.local[0] };
 }

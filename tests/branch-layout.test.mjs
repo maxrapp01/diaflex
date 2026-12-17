@@ -5,7 +5,7 @@ import { createServer } from 'vite';
 
 test('a shortcut past a review step has room for its edge and label', async t => {
   const server = await createServer({
-    configFile: false, server: { middlewareMode: true, hmr: false, watch: null },
+    configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true },
   });
   t.after(() => server.close());

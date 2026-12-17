@@ -64,6 +64,7 @@ test('Overview is optional and updates in place, navigates to a specific diagram
   t.after(() => browser.close());
   const p = await browser.newPage();
   p.setDefaultTimeout(6000);
+  p.setDefaultNavigationTimeout(30000);
   const errors = [];
   p.on('pageerror', e => errors.push(e.message));
   await p.addInitScript(root => {

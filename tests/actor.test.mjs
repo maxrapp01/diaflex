@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 
 test('actor nodes round-trip with their labels, colors and drill targets', async (t) => {
-  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null }, optimizeDeps: { noDiscovery: true } });
+  const server = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true } });
   t.after(() => server.close());
   const { parseMermaidToDiagram } = await server.ssrLoadModule('/src/mermaid/parser.ts');
   const { serializeDiagramToMermaid } = await server.ssrLoadModule('/src/mermaid/serializer.ts');

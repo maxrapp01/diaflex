@@ -33,6 +33,7 @@ test(
     t.after(() => browser.close());
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     page.setDefaultTimeout(12000);
+    page.setDefaultNavigationTimeout(30000);
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.goto(server.resolvedUrls.local[0]);

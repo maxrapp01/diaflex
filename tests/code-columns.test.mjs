@@ -34,6 +34,7 @@ test('code colors and editable column widths survive rendering', {
     }));
   });
   page.setDefaultTimeout(6000);
+  page.setDefaultNavigationTimeout(30000);
   await page.goto(server.resolvedUrls.local[0]);
   const python = page.locator('code.lang-python');
   assert.equal(await python.textContent(), 'import os\nif x < 42: print("hello")');

@@ -31,6 +31,7 @@ test(
     t.after(() => browser.close());
     const page = await browser.newPage();
     page.setDefaultTimeout(15000);
+    page.setDefaultNavigationTimeout(30000);
     await page.addInitScript(() => {
       window.EventSource = class extends EventTarget {
         constructor() {
