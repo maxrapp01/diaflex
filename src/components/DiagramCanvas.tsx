@@ -1,3 +1,5 @@
+import { useDiagramView } from './useDiagramView';
+import { getPortPoint, routeEdges, type EdgePath } from '../utils/edgeRouting';
 import { sequenceGeometry } from '../mermaid/sequence';
 import { actorLayout } from '../grammar/actor';
 import { drillIcon } from './drillIcons';
@@ -15,6 +17,7 @@ import {
   Group,
   Trash2,
   TriangleAlert,
+  X,
 } from 'lucide-react';
 import {
   COLOR_MAP,
@@ -23,6 +26,7 @@ import {
   SHAPE_MAP,
   statusColorHint,
   subgraphStyle,
+  visibleEdgeLegend,
 } from '../grammar/visualGrammar';
 import type {
   ColorKey,
@@ -55,6 +59,7 @@ interface DiagramCanvasProps {
   marqueeMode: boolean;
   showMinimap: boolean;
   showLegend: boolean;
+  onToggleLegend: () => void;
   /** Workspace default colour key; the diagram's own legend overrides it per colour */
   colorKey?: ColorKey;
   focused: boolean;
@@ -71,79 +76,6 @@ interface DiagramCanvasProps {
 }
 
 const GRID_SIZE = 16;
-
-function getPortPoint(node: DiagramNode, port: PortName): { x: number; y: number } {
-  const offset = getShapePortOffset(node.shape, node.width, node.height, port);
-  return { x: node.x + offset.x, y: node.y + offset.y };
-}
-
-function chooseBestPorts(src: DiagramNode, tgt: DiagramNode): { sp: PortName; tp: PortName } {
-  const scx = src.x + src.width / 2;
-  const scy = src.y + src.height / 2;
-  const tcx = tgt.x + tgt.width / 2;
-  const tcy = tgt.y + tgt.height / 2;
-  const dx = tcx - scx;
-  const dy = tcy - scy;
-
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    return dx >= 0 ? { sp: 'e', tp: 'w' } : { sp: 'w', tp: 'e' };
-  }
-  return dy >= 0 ? { sp: 's', tp: 'n' } : { sp: 'n', tp: 's' };
-}
-
-function portDirection(port: PortName): { x: number; y: number } {
-  if (port === 'e') return { x: 1, y: 0 };
-  if (port === 'w') return { x: -1, y: 0 };
-  if (port === 's') return { x: 0, y: 1 };
-  return { x: 0, y: -1 };
-}
-
-function buildEdgePath(
-  p1: { x: number; y: number },
-  p2: { x: number; y: number },
-  sp: PortName,
-  tp: PortName
-): { d: string; midX: number; midY: number } {
-  const dx = p2.x - p1.x;
-  const dy = p2.y - p1.y;
-  const dist = Math.hypot(dx, dy);
-
-  const d1 = portDirection(sp);
-  const d2 = portDirection(tp);
-
-  // Straight aligned connection in the forward direction: draw a true line segment so
-  // short dashed edges never fold back on themselves or distort dash spacing.
-  const isStraightHorizontal =
-    ((sp === 'e' && tp === 'w' && dx > 0) || (sp === 'w' && tp === 'e' && dx < 0)) &&
-    Math.abs(dy) < 0.5;
-  const isStraightVertical =
-    ((sp === 's' && tp === 'n' && dy > 0) || (sp === 'n' && tp === 's' && dy < 0)) &&
-    Math.abs(dx) < 0.5;
-
-  if (isStraightHorizontal || isStraightVertical) {
-    return {
-      d: `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`,
-      midX: (p1.x + p2.x) / 2,
-      midY: (p1.y + p2.y) / 2,
-    };
-  }
-
-  // Forward connections cap control handle length proportionally so short Beziers
-  // stay monotonic and never self-overlap; looping/backward edges keep a 36px bend.
-  const forward = d1.x * dx + d1.y * dy > 0 && -(d2.x * dx + d2.y * dy) > 0;
-  const c = forward
-    ? Math.min(130, Math.max(8, dist * 0.4))
-    : Math.max(36, Math.min(130, dist * 0.42));
-
-  const c1 = { x: p1.x + d1.x * c, y: p1.y + d1.y * c };
-  const c2 = { x: p2.x + d2.x * c, y: p2.y + d2.y * c };
-  const d = `M ${p1.x} ${p1.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${p2.x} ${p2.y}`;
-
-  // Cubic Bezier midpoint at t = 0.5
-  const midX = 0.125 * p1.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * p2.x;
-  const midY = 0.125 * p1.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * p2.y;
-  return { d, midX, midY };
-}
 
 function findDeepestSubgraphAt(
   cx: number,
@@ -235,6 +167,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
   marqueeMode,
   showMinimap,
   showLegend,
+  onToggleLegend,
   colorKey,
   focused,
   wheelZoomEnabled = true,
@@ -252,7 +185,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
 
-  const [view, setView] = useState({ x: 16, y: 16, zoom: 1 });
+  const { view, setView, userMovedRef } = useDiagramView(diagramId);
   const [isPanning, setIsPanning] = useState(false);
   // Space is the app-wide capture key, so it no longer pans (plain drag on the background pans)
   const spaceDown = false;
@@ -334,6 +267,10 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
   );
 
   const sequence = useMemo(() => sequenceGeometry(diagram), [diagram]);
+  const paths: ReadonlyMap<string, EdgePath> = useMemo(
+    () => sequence?.messages ?? routeEdges(diagram.nodes, diagram.edges),
+    [sequence, diagram.nodes, diagram.edges]
+  );
   const nodeMap = useMemo(() => new Map(diagram.nodes.map((n) => [n.id, n])), [diagram.nodes]);
 
   const sortedSubgraphs = useMemo(() => {
@@ -401,14 +338,8 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
   }, [diagram.nodes, diagram.subgraphs, drawings, sequence]);
 
   // Auto-fit on mount, diagram switch, and pane/canvas resize until the user manually pans or zooms
-  const userMovedRef = useRef(false);
   useRevealShape(hostRef, view, setView, userMovedRef);
-  const lastFittedIdRef = useRef<string | null>(null);
   useEffect(() => {
-    if (lastFittedIdRef.current !== diagramId) {
-      userMovedRef.current = false;
-      lastFittedIdRef.current = diagramId;
-    }
     const el = hostRef.current;
     if (!el) return;
     const tryFit = () => {
@@ -422,19 +353,23 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
     return () => ro.disconnect();
   }, [diagramId, fitView]);
 
+  // Fast Refresh re-runs effects. Never replay a previous toolbar command.
+  const lastFit = useRef(fitTrigger);
+  const lastZoom = useRef(zoomControl?.seq);
   useEffect(() => {
-    if (fitTrigger > 0) {
-      userMovedRef.current = false;
-      fitView();
-    }
-  }, [fitTrigger]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (fitTrigger === lastFit.current) return;
+    lastFit.current = fitTrigger;
+    userMovedRef.current = false;
+    fitView();
+  }, [fitTrigger, fitView]);
 
   useEffect(() => {
     onZoomChange?.(view.zoom);
   }, [view.zoom, onZoomChange]);
 
   useEffect(() => {
-    if (!zoomControl || zoomControl.seq === 0) return;
+    if (!zoomControl || zoomControl.seq === lastZoom.current) return;
+    lastZoom.current = zoomControl.seq;
     userMovedRef.current = true;
     const rect = hostRef.current?.getBoundingClientRect();
     const cx = rect ? rect.width / 2 : 300;
@@ -992,6 +927,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
   // Reading: colours the diagram uses and that have a meaning. Editing: every colour it uses
   // (so a meaning can be filled in or overridden) plus any of its own entries (so they can
   // be cleared).
+  const legendEdges = visibleEdgeLegend(diagram);
   const legendColors = useMemo(() => {
     const used = new Set<ColorName>();
     for (const n of diagram.nodes) used.add(n.color);
@@ -1101,6 +1037,13 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
           <marker id={`arrow-sel-${uid}`} viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
             <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="var(--edge-selected)" />
           </marker>
+          {['', '-sel'].map(suffix => (
+            <marker key={suffix} id={`dependency${suffix}-${uid}`} viewBox="0 0 10 10" refX="9" refY="5"
+              markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke={suffix ? 'var(--edge-selected)' : 'var(--edge-stroke)'}
+                strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+            </marker>
+          ))}
           <marker id={`circle-${uid}`} viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
             <circle cx="5" cy="5" r="3.4" fill="var(--bg-canvas)" stroke="var(--edge-stroke)" strokeWidth="1.6" />
           </marker>
@@ -1269,17 +1212,10 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
           {sequence && <path d={sequence.lifelines} fill="none" stroke="var(--edge-stroke)" strokeDasharray="5 5" pointerEvents="none" />}
           {/* 2. Edges (paths only; label pills render in a top layer after nodes so no arrow or node clips them) */}
           {diagram.edges.map((edge: DiagramEdge) => {
-            const src = nodeMap.get(edge.source);
-            const tgt = nodeMap.get(edge.target);
-            if (!src || !tgt) return null;
-
+            const path = paths.get(edge.id);
+            if (!path) return null;
+            const { d } = path;
             const spec = EDGE_MAP[edge.kind] ?? EDGE_MAP.solid;
-            const autoPorts = chooseBestPorts(src, tgt);
-            const sp = edge.sourcePort ?? autoPorts.sp;
-            const tp = edge.targetPort ?? autoPorts.tp;
-            const p1 = getPortPoint(src, sp);
-            const p2 = getPortPoint(tgt, tp);
-            const { d } = sequence?.messages.get(edge.id) ?? buildEdgePath(p1, p2, sp, tp);
             const isSel = selection.kind === 'edge' && selection.id === edge.id;
             const strokeColor =
               edge.kind === 'cross' && !isSel
@@ -1288,19 +1224,12 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                 ? 'var(--edge-selected)'
                 : 'var(--edge-stroke)';
 
-            const endMarkerUrl =
-              spec.endMarker === 'arrow'
-                ? `url(#${isSel ? 'arrow-sel' : 'arrow'}-${uid})`
-                : spec.endMarker === 'circle'
-                ? `url(#${isSel ? 'circle-sel' : 'circle'}-${uid})`
-                : spec.endMarker === 'cross'
-                ? `url(#cross-${uid})`
-                : undefined;
-
-            const startMarkerUrl =
-              spec.startMarker === 'arrow'
-                ? `url(#${isSel ? 'arrow-sel' : 'arrow'}-${uid})`
-                : undefined;
+            const endMarkerUrl = spec.endMarker
+              ? `url(#${spec.endMarker}${isSel && spec.endMarker !== 'cross' ? '-sel' : ''}-${uid})`
+              : undefined;
+            const startMarkerUrl = spec.startMarker
+              ? `url(#${spec.startMarker}${isSel ? '-sel' : ''}-${uid})`
+              : undefined;
 
             return (
               <g
@@ -1578,22 +1507,11 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
           {/* 5b. Edge Label Pills & Inline Editor (top layer above all edges & nodes) */}
           {diagram.edges.map((edge: DiagramEdge) => {
             if (editingEdgeId !== edge.id && !edge.label) return null;
-            const src = nodeMap.get(edge.source);
-            const tgt = nodeMap.get(edge.target);
-            if (!src || !tgt) return null;
-
-            const autoPorts = chooseBestPorts(src, tgt);
-            const sp = edge.sourcePort ?? autoPorts.sp;
-            const tp = edge.targetPort ?? autoPorts.tp;
-            const p1 = getPortPoint(src, sp);
-            const p2 = getPortPoint(tgt, tp);
-            const { midX, midY } = sequence?.messages.get(edge.id) ?? buildEdgePath(p1, p2, sp, tp);
-            const dx = Math.abs(p2.x - p1.x);
-            const dy = Math.abs(p2.y - p1.y);
-            const span = Math.hypot(dx, dy);
+            const path = paths.get(edge.id);
+            if (!path) return null;
+            const { midX, midY, tightSpan } = path;
             const isSel = selection.kind === 'edge' && selection.id === edge.id;
-            const isTightHorizontal = !sequence && dx > dy && span < 116;
-            const wrapMaxW = isTightHorizontal ? Math.max(50, Math.round(span - 8)) : undefined;
+            const wrapMaxW = tightSpan === undefined ? undefined : Math.max(50, Math.round(tightSpan - 8));
 
             if (editingEdgeId === edge.id) {
               return (
@@ -1735,14 +1653,23 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
         </g>
       </svg>
 
-      {/* Colour key: what each colour means in this diagram */}
-      {showLegend && legendColors.length > 0 && (
+      {(legendColors.length > 0 || legendEdges.length > 0) && (
         <div
           className="canvas-legend"
           onPointerDown={(e) => e.stopPropagation()}
           onDoubleClick={(e) => e.stopPropagation()}
         >
-          {legendColors.map((color) => (
+          <button
+            type="button"
+            className="canvas-legend-toggle"
+            aria-expanded={showLegend}
+            aria-label={showLegend ? 'Collapse legend' : 'Show legend'}
+            onClick={onToggleLegend}
+          >
+            Legend
+            {showLegend && <X size={15} aria-hidden="true" />}
+          </button>
+          {showLegend && legendColors.map((color) => (
             <LegendEntry
               key={color}
               color={color}
@@ -1758,6 +1685,20 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
                 })
               }
             />
+          ))}
+          {showLegend && legendEdges.map(({ spec, meaning }) => (
+            <div className="canvas-legend-row edge-key" key={spec.id}>
+              <svg width="62" height="16" role="img" aria-label={`A ${spec.name} B`}>
+                <text x="0" y="12" fill="currentColor">A</text>
+                <path d="M 13 8 H 49"
+                  stroke={spec.id === 'cross' ? 'var(--danger)' : 'var(--edge-stroke)'}
+                  strokeWidth={spec.strokeWidth} strokeDasharray={spec.strokeDasharray}
+                  markerStart={spec.startMarker && `url(#${spec.startMarker}-${uid})`}
+                  markerEnd={spec.endMarker && `url(#${spec.endMarker}-${uid})`} />
+                <text x="54" y="12" fill="currentColor">B</text>
+              </svg>
+              <span>{meaning}</span>
+            </div>
           ))}
         </div>
       )}

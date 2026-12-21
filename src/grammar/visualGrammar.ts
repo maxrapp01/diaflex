@@ -212,7 +212,7 @@ export interface EdgeSpec {
   strokeDasharray?: string;
   strokeWidth: number;
   startMarker?: 'arrow';
-  endMarker?: 'arrow' | 'circle' | 'cross';
+  endMarker?: 'arrow' | 'dependency' | 'circle' | 'cross';
 }
 
 export const EDGE_SPECS: EdgeSpec[] = [
@@ -232,6 +232,15 @@ export const EDGE_SPECS: EdgeSpec[] = [
     strokeDasharray: '5 4.5',
     strokeWidth: 1.75,
     endMarker: 'arrow',
+  },
+  {
+    id: 'dependency',
+    name: 'Dependency',
+    mermaidToken: '-.->',
+    meaning: 'Points from a component to the provider it needs',
+    strokeDasharray: '6 4',
+    strokeWidth: 1.75,
+    endMarker: 'dependency',
   },
   {
     id: 'thick',
@@ -286,6 +295,18 @@ export const EDGE_SPECS: EdgeSpec[] = [
 export const EDGE_MAP: Record<EdgeKind, EdgeSpec> = Object.fromEntries(
   EDGE_SPECS.map((e) => [e.id, e])
 ) as Record<EdgeKind, EdgeSpec>;
+
+/** Keep the author's key order, omitting styles absent from the drawing. */
+export function visibleEdgeLegend(diagram: DiagramData) {
+  if (!diagram.edgeLegend) return [];
+  const used = new Set(diagram.edges.map(edge => edge.kind));
+  const result: { spec: EdgeSpec; meaning: string }[] = [];
+  for (const [name, meaning] of Object.entries(diagram.edgeLegend)) {
+    const kind = name as EdgeKind;
+    if (meaning && used.has(kind) && EDGE_MAP[kind]) result.push({ spec: EDGE_MAP[kind], meaning });
+  }
+  return result;
+}
 
 export interface ColorSpec {
   id: ColorName;

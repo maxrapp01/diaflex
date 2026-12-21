@@ -5,46 +5,64 @@ import type { NodeShape } from '../types/model';
 export type PortName = 'n' | 's' | 'e' | 'w';
 
 /**
- * Exact local (0..w, 0..h) attachment coordinates for each cardinal port so edges
- * and port handles connect flush to the rendered outline of every shape
- * (including slanted parallelograms, trapezoids, and the notched flag).
+ * Local attachment point on the shape outline. The slide is a fraction of the
+ * half-side, positive right/down. Stay in the middle 60% to clear the corners
+ * of slanted polygons and the curved ends of a cylinder.
  */
 export function getShapePortOffset(
   shape: NodeShape,
   w: number,
   h: number,
-  port: PortName
+  port: PortName,
+  slide = 0
 ): { x: number; y: number } {
-  if (port === 'n') return { x: w / 2, y: 0 };
-  if (port === 's') return { x: w / 2, y: h };
-
-  let leftInset = 0;
-  let rightInset = 0;
+  const horizontal = port === 'n' || port === 's';
+  const t = (1 + slide) / 2;
+  const along = (horizontal ? w : h) * t;
+  const arc = (u: number) => 1 - Math.sqrt(1 - u * u);
+  let inset = 0;
 
   switch (shape) {
+    case 'diamond':
+      inset = Math.abs(slide) * (horizontal ? h : w) / 2;
+      break;
+    case 'circle':
+    case 'double-circle':
+      inset = arc(slide) * (horizontal ? h : w) / 2;
+      break;
+    case 'cylinder':
+      if (horizontal) inset = Math.min(10, h * 0.18) * arc(slide);
+      break;
+    case 'hexagon':
+      if (!horizontal) inset = Math.min(16, w * 0.18) * Math.abs(slide);
+      break;
     case 'parallelogram':
     case 'parallelogram-alt': {
-      const slant = Math.min(18, w * 0.16);
-      leftInset = slant / 2;
-      rightInset = slant / 2;
+      const leansRight = shape === 'parallelogram';
+      if (!horizontal) inset = Math.min(18, w * 0.16) * ((port === 'w') === leansRight ? 1 - t : t);
       break;
     }
     case 'trapezoid':
-    case 'trapezoid-alt': {
-      const inset = Math.min(16, w * 0.15);
-      leftInset = inset / 2;
-      rightInset = inset / 2;
+    case 'trapezoid-alt':
+      if (!horizontal) inset = Math.min(16, w * 0.15) * (shape === 'trapezoid' ? 1 - t : t);
       break;
-    }
-    case 'asymmetric': {
-      leftInset = Math.min(14, w * 0.14);
+    case 'asymmetric':
+      if (port === 'w') inset = Math.min(14, w * 0.14) * (1 - Math.abs(slide));
       break;
+    default: {
+      const radius = shape === 'stadium' ? Math.min(w, h) / 2 : shape === 'rounded' ? 12 : shape === 'actor' ? 8 : 3;
+      const halfSide = (horizontal ? w : h) / 2;
+      const corner = Math.min(radius, halfSide);
+      const distance = halfSide * (1 - Math.abs(slide));
+      if (distance < corner) {
+        inset = Math.min(radius, (horizontal ? h : w) / 2) * arc(1 - distance / corner);
+      }
     }
   }
 
-  return port === 'w'
-    ? { x: leftInset, y: h / 2 }
-    : { x: w - rightInset, y: h / 2 };
+  return horizontal
+    ? { x: along, y: port === 'n' ? inset : h - inset }
+    : { x: port === 'w' ? inset : w - inset, y: along };
 }
 
 interface ShapeSvgProps {

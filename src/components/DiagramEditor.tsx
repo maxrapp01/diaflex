@@ -91,7 +91,18 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
   const [marqueeMode, setMarqueeMode] = useState(false);
   const [showCode, setShowCode] = useState(false);
   const [showMinimap, setShowMinimap] = useState(focused);
-  const [showLegend, setShowLegend] = useState(true);
+  const viewId = [paneId, pageId, block.id, block.activeTab.id, inLightbox ? 'lightbox' : focused ? 'focus' : 'inline'].join('.');
+  const legendKey = 'diaflex.hideLegend.' + viewId;
+  const [showLegend, setShowLegend] = useState(() => {
+    try { return !sessionStorage.getItem(legendKey); } catch { return true; }
+  });
+  const toggleLegend = () => {
+    setShowLegend(!showLegend);
+    try {
+      if (showLegend) sessionStorage.setItem(legendKey, '1');
+      else sessionStorage.removeItem(legendKey);
+    } catch { /* Storage can be disabled. */ }
+  };
   const [fitTrigger, setFitTrigger] = useState(0);
   const [zoomControl, setZoomControl] = useState<{ dir: 'in' | 'out'; seq: number }>({ dir: 'in', seq: 0 });
   const clipboardRef = useRef<{ nodes: DiagramNode[]; edges: DiagramEdge[] } | null>(null);
@@ -447,7 +458,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
           ] : []}
           view={[
             { label: 'Minimap', icon: MapIcon, run: () => setShowMinimap(v => !v), active: showMinimap },
-            { label: 'Color key', icon: Palette, run: () => setShowLegend(v => !v), active: showLegend },
+            { label: 'Legend', icon: Palette, run: toggleLegend, active: showLegend },
             { label: 'Mermaid source', icon: Code2, run: () => setShowCode(v => !v), active: showCode },
           ]}
         />
@@ -459,7 +470,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
         style={!focused && block.height ? { height: block.height } : undefined}
       >
         <DiagramCanvas
-          diagramId={block.id}
+          diagramId={viewId}
           drawings={drawing.images}
           diagram={block.diagram}
           editable={editMode}
@@ -471,6 +482,7 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
           marqueeMode={marqueeMode}
           showMinimap={showMinimap}
           showLegend={showLegend}
+          onToggleLegend={toggleLegend}
           colorKey={state.colorKey}
           focused={focused}
           wheelZoomEnabled={wheelZoomEnabled}

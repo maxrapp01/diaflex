@@ -18,6 +18,7 @@ export type NodeShape =
 export type EdgeKind =
   | 'solid'
   | 'dashed'
+  | 'dependency'
   | 'thick'
   | 'bidirectional'
   | 'circle'
@@ -102,6 +103,8 @@ export interface DiagramData {
    * default key (WorkspaceState.colorKey) one colour at a time; the rest are inherited.
    */
   legend?: ColorKey;
+  /** Optional, per-diagram meanings for arrow styles. */
+  edgeLegend?: Partial<Record<EdgeKind, string>>;
 }
 
 export interface MarkdownBlock {

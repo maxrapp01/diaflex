@@ -1,3 +1,4 @@
+import { buildArrowSvgNode } from '../utils/visualTokens';
 import { sequenceTokens } from '../mermaid/sequence';
 import { NestMenu, type NestKind } from './NestMenu';
 import React from 'react';
@@ -417,10 +418,15 @@ export const DiagramInspector: React.FC<DiagramInspectorProps> = ({
                 onClick={() => patchEdge({ kind: spec.id as EdgeKind })}
                 style={{ justifyContent: 'space-between', padding: '5px 8px' }}
               >
-                <span>{spec.name}</span>
-                <code style={{ fontFamily: 'var(--font-mono)', fontSize: 11, opacity: 0.8 }}>
-                  {diagram.sequence ? sequenceTokens[spec.id] : spec.mermaidToken}
-                </code>
+                {!diagram.sequence && (
+                  <span ref={el => { if (el && !el.firstChild) el.append(buildArrowSvgNode(spec.id)); }} />
+                )}
+                <span style={{ flex: 1 }}>{spec.name}</span>
+                {spec.id !== 'dependency' && (
+                  <code style={{ fontFamily: 'var(--font-mono)', fontSize: 11, opacity: 0.8 }}>
+                    {diagram.sequence ? sequenceTokens[spec.id] : spec.mermaidToken}
+                  </code>
+                )}
               </button>
             ))}
           </div>

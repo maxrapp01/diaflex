@@ -49,6 +49,23 @@ export const SIDEBAR_WIDTH = { min: 128, default: 232, max: 440 };
 const clampSidebarWidth = (width: number) => Math.max(SIDEBAR_WIDTH.min, Math.min(SIDEBAR_WIDTH.max, width));
 const CANVAS_TABS_KEY = 'diaflex.canvas-tabs.v1';
 
+// A dev reload can hydrate another browser tab's last shared workspace save.
+// Keep navigation local to this tab while still reading the latest page contents.
+const PANE_VIEW_KEY = 'diaflex.pane-view.v1';
+
+function restorePaneView(state: WorkspaceState): WorkspaceState {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PANE_VIEW_KEY) ?? 'null');
+    if (!saved) return state;
+    const { panes, activePaneId, layoutMode, splitColRatio, splitRowRatio, targetPaneId } = saved;
+    if (!Array.isArray(panes) || !panes.some(p => p.id === activePaneId) ||
+        panes.some(p => p.pageId !== null && !state.pages[p.pageId])) return state;
+    return { ...state, panes, activePaneId, layoutMode, splitColRatio, splitRowRatio, targetPaneId };
+  } catch {
+    return state;
+  }
+}
+
 function restoreCanvasTabs(): Record<string, string> {
   try {
     const saved = JSON.parse(sessionStorage.getItem(CANVAS_TABS_KEY) ?? '{}');
@@ -464,7 +481,7 @@ function loadInitialState(): WorkspaceState {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<WorkspaceState>;
       const migrated = parseAndMigrateState(parsed);
-      if (migrated) return migrated;
+      if (migrated) return restorePaneView(migrated);
     }
   } catch {
     // ignore corrupted localStorage
@@ -678,6 +695,16 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const latestStateRef = useRef(state);
   latestStateRef.current = state;
 
+  useLayoutEffect(() => {
+    if (!workspaceReady) return;
+    const { panes, activePaneId, layoutMode, splitColRatio, splitRowRatio, targetPaneId } = state;
+    try {
+      sessionStorage.setItem(PANE_VIEW_KEY, JSON.stringify({
+        panes, activePaneId, layoutMode, splitColRatio, splitRowRatio, targetPaneId,
+      }));
+    } catch { /* Storage can be disabled. */ }
+  }, [workspaceReady, state.panes, state.activePaneId, state.layoutMode, state.splitColRatio, state.splitRowRatio, state.targetPaneId]);
+
   const pushWorkspaceToServer = useCallback(async (nextState: WorkspaceState, keepalive = false) => {
     try {
       await fetch('/__diaflex/storage/workspace', {
@@ -797,7 +824,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
               // ignore
             }
             skipNextServerSaveRef.current = true;
-            setState(merged);
+            setState(restorePaneView(merged));
             if (changed) {
               await pushWorkspaceToServer(merged);
               void syncLocalSketchFilesToServer();
@@ -805,7 +832,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             }
           } else {
             skipNextServerSaveRef.current = true;
-            setState(serverState);
+            setState(restorePaneView(serverState));
           }
         }
         serverSyncReadyRef.current = true;

@@ -1796,8 +1796,10 @@ dialog.diagram-lightbox::backdrop {
   z-index: 6;
 }
 
-/* Colour key: what each colour means in this diagram */
+/* The legend and its collapsed button share one corner of the canvas. */
 .canvas-legend {
+  max-height: calc(100% - 20px);
+  overflow: auto;
   position: absolute;
   top: 10px;
   left: 10px;
@@ -1815,6 +1817,36 @@ dialog.diagram-lightbox::backdrop {
   color: var(--text-secondary);
   cursor: default;
   user-select: none;
+}
+
+.canvas-legend-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 20px;
+  padding: 0 2px;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.canvas-legend-toggle:hover,
+.canvas-legend-toggle:focus-visible {
+  color: var(--accent);
+}
+
+.canvas-legend-row.edge-key svg {
+  flex-shrink: 0;
+}
+
+.canvas-legend-row:not(.edge-key) + .edge-key {
+  padding-top: 5px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .canvas-legend-row {

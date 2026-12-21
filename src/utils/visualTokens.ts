@@ -145,7 +145,7 @@ function buildShapeSvgNode(shape: NodeShape): SVGSVGElement {
   return svg;
 }
 
-function buildArrowSvgNode(kind: EdgeKind): SVGSVGElement {
+export function buildArrowSvgNode(kind: EdgeKind): SVGSVGElement {
   const spec = EDGE_MAP[kind] ?? EDGE_MAP.solid;
   const w = 54;
   const h = 16;
@@ -160,7 +160,7 @@ function buildArrowSvgNode(kind: EdgeKind): SVGSVGElement {
 
   const color = kind === 'cross' ? 'var(--danger)' : 'var(--text-primary)';
   const x1 = spec.startMarker ? 9 : 2;
-  const x2 = spec.endMarker ? w - 9 : w - 2;
+  const x2 = spec.endMarker && spec.endMarker !== 'dependency' ? w - 9 : w - 2;
 
   const lineAttrs: Record<string, string | number> = {
     x1,
@@ -184,6 +184,11 @@ function buildArrowSvgNode(kind: EdgeKind): SVGSVGElement {
     svg.appendChild(
       svgEl('path', { d: `M ${w - 10} ${y - 4} L ${w - 2} ${y} L ${w - 10} ${y + 4} Z`, fill: color })
     );
+  } else if (spec.endMarker === 'dependency') {
+    svg.appendChild(svgEl('path', {
+      d: `M ${w - 10} ${y - 4} L ${w - 2} ${y} L ${w - 10} ${y + 4}`,
+      fill: 'none', stroke: color, 'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round',
+    }));
   } else if (spec.endMarker === 'circle') {
     svg.appendChild(
       svgEl('circle', {
@@ -277,7 +282,7 @@ export function hydrateVisualTokens(root: HTMLElement): void {
         const id = cls.slice('vtok-arrow-'.length) as EdgeKind;
         if (EDGE_MAP[id]) {
           slot.replaceChildren(buildArrowSvgNode(id));
-          slot.title = `${EDGE_MAP[id].name} (${EDGE_MAP[id].mermaidToken})`;
+          slot.title = id === 'dependency' ? EDGE_MAP[id].meaning : `${EDGE_MAP[id].name} (${EDGE_MAP[id].mermaidToken})`;
           matched = true;
           break;
         }

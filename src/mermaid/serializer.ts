@@ -64,6 +64,10 @@ export function serializeDiagramToMermaid(
     const meaning = (own || inherited)?.replace(/\s+/g, ' ').trim();
     if (meaning) legendLines.push(`  %% @legend ${color} ${meaning}`);
   }
+  for (const [kind, label] of Object.entries(diagram.edgeLegend ?? {})) {
+    const meaning = label?.replace(/\s+/g, ' ').trim();
+    if (meaning) legendLines.push(`  %% @edgeLegend ${kind} ${meaning}`);
+  }
   if (legendLines.length > 0) {
     lines.push('');
     lines.push(...legendLines);
@@ -197,6 +201,8 @@ function flowchartLines(diagram: DiagramData, includeStyles: boolean): string[] 
       const src = sanitizeId(edge.source);
       const tgt = sanitizeId(edge.target);
       const spec = EDGE_MAP[edge.kind] ?? EDGE_MAP.solid;
+      // Mermaid ignores the directive and draws a regular dashed arrow.
+      if (edge.kind === 'dependency') lines.push('  %% @dependency');
       const trimmedLabel = edge.label?.trim();
       if (trimmedLabel) {
         const safeLabel = trimmedLabel.replace(/"/g, '&quot;').replace(/\|/g, '/');

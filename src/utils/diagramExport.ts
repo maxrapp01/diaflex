@@ -2,9 +2,9 @@ import { sequenceGeometry } from '../mermaid/sequence';
 import { actorLayout, actorPath } from '../grammar/actor';
 import { drillPath } from './drillPath';
 import { overlayImages, placeImages, type OverlayImage } from './overlayImages';
-import { COLOR_MAP, EDGE_MAP, effectiveLegend } from '../grammar/visualGrammar';
-import { getShapePortOffset, type PortName } from '../components/ShapeSvg';
-import type { ColorKey, ColorName, DiagramData, DiagramNode, NodeShape, PageItem } from '../types/model';
+import { COLOR_MAP, EDGE_MAP, effectiveLegend, visibleEdgeLegend, type EdgeSpec } from '../grammar/visualGrammar';
+import { routeEdges, type EdgePath } from './edgeRouting';
+import type { ColorKey, ColorName, DiagramData, NodeShape, PageItem } from '../types/model';
 
 function escXml(str: string): string {
   return str
@@ -20,58 +20,6 @@ function pickThemeColor(val: string, theme: 'light' | 'dark'): string {
   const m = val.match(/^light-dark\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\)$/);
   if (!m) return val;
   return theme === 'dark' ? m[2] : m[1];
-}
-
-function chooseBestPorts(src: DiagramNode, tgt: DiagramNode): { sp: PortName; tp: PortName } {
-  const dx = tgt.x + tgt.width / 2 - (src.x + src.width / 2);
-  const dy = tgt.y + tgt.height / 2 - (src.y + src.height / 2);
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    return dx >= 0 ? { sp: 'e', tp: 'w' } : { sp: 'w', tp: 'e' };
-  }
-  return dy >= 0 ? { sp: 's', tp: 'n' } : { sp: 'n', tp: 's' };
-}
-
-function portDir(port: PortName): { x: number; y: number } {
-  if (port === 'e') return { x: 1, y: 0 };
-  if (port === 'w') return { x: -1, y: 0 };
-  if (port === 's') return { x: 0, y: 1 };
-  return { x: 0, y: -1 };
-}
-
-function buildEdgePath(
-  p1: { x: number; y: number },
-  p2: { x: number; y: number },
-  sp: PortName,
-  tp: PortName
-): { d: string; midX: number; midY: number } {
-  const dx = p2.x - p1.x;
-  const dy = p2.y - p1.y;
-  const dist = Math.hypot(dx, dy);
-  const d1 = portDir(sp);
-  const d2 = portDir(tp);
-
-  const isStraightH =
-    ((sp === 'e' && tp === 'w' && dx > 0) || (sp === 'w' && tp === 'e' && dx < 0)) && Math.abs(dy) < 0.5;
-  const isStraightV =
-    ((sp === 's' && tp === 'n' && dy > 0) || (sp === 'n' && tp === 's' && dy < 0)) && Math.abs(dx) < 0.5;
-
-  if (isStraightH || isStraightV) {
-    return {
-      d: `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`,
-      midX: (p1.x + p2.x) / 2,
-      midY: (p1.y + p2.y) / 2,
-    };
-  }
-
-  const forward = d1.x * dx + d1.y * dy > 0 && -(d2.x * dx + d2.y * dy) > 0;
-  const c = forward ? Math.min(130, Math.max(8, dist * 0.4)) : Math.max(36, Math.min(130, dist * 0.42));
-  const c1 = { x: p1.x + d1.x * c, y: p1.y + d1.y * c };
-  const c2 = { x: p2.x + d2.x * c, y: p2.y + d2.y * c };
-  return {
-    d: `M ${p1.x} ${p1.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${p2.x} ${p2.y}`,
-    midX: 0.125 * p1.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * p2.x,
-    midY: 0.125 * p1.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * p2.y,
-  };
 }
 
 function shapeSvgMarkup(
@@ -192,8 +140,27 @@ export function renderDiagramToSvgString(
     .map((c) => ({ color: c, meaning: legend[c]! }));
 
   const pad = 28;
-  const legendH = legendEntries.length > 0 ? 34 : 0;
-  const width = Math.max(240, Math.ceil(maxX - minX + pad * 2));
+  // Wrap legend samples above the graph, including narrow single-column exports.
+  const entries = [...legendEntries, ...visibleEdgeLegend(diagram)];
+  const pills = entries.map(entry => {
+    const textX = 'spec' in entry ? 76 : 22;
+    const pillW = Math.max(64, Math.round(entry.meaning.length * 6.5 + textX + 8));
+    return { entry, textX, pillW };
+  });
+  const width = Math.max(240, Math.ceil(maxX - minX + pad * 2), ...pills.map(p => p.pillW + 28));
+  let lx = 14;
+  let ly = 12;
+  const splitKeys = pills.reduce((w, pill) => w + pill.pillW + 8, 20) > width;
+  const legendLayout = pills.map((pill, index) => {
+    if (lx + pill.pillW > width - 14 || (splitKeys && index > 0 && index === legendEntries.length)) {
+      lx = 14;
+      ly += 28;
+    }
+    const position = { ...pill, x: lx, y: ly };
+    lx += pill.pillW + 8;
+    return position;
+  });
+  const legendH = legendLayout.length ? ly + 22 : 0;
   const height = Math.max(160, Math.ceil(maxY - minY + pad * 2 + legendH));
 
   const bg = theme === 'dark' ? '#14161b' : '#fbfcfd';
@@ -216,6 +183,9 @@ export function renderDiagramToSvgString(
     <marker id="dg-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
       <path d="M 0 1.2 L 9 5 L 0 8.8 z" fill="${edgeStroke}" />
     </marker>
+    <marker id="dg-dependency" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M 1 1 L 9 5 L 1 9" fill="none" stroke="${edgeStroke}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+    </marker>
     <marker id="dg-circle" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="6" markerHeight="6" orient="auto">
       <circle cx="5" cy="5" r="3.4" fill="${bg}" stroke="${edgeStroke}" stroke-width="1.6" />
     </marker>
@@ -227,25 +197,28 @@ export function renderDiagramToSvgString(
   parts.push(`<rect width="${width}" height="${height}" fill="${bg}" />`);
   parts.push(`<rect width="${width}" height="${height}" fill="url(#dg-dots)" />`);
 
-  // Optional legend strip along the top
-  if (legendEntries.length > 0) {
-    let lx = 14;
-    const ly = 12;
-    for (const entry of legendEntries) {
+  function edgePath(spec: EdgeSpec, d: string) {
+    const dash = spec.strokeDasharray ? `stroke-dasharray="${spec.strokeDasharray}"` : '';
+    const mStart = spec.startMarker ? `marker-start="url(#dg-${spec.startMarker})"` : '';
+    const mEnd = spec.endMarker ? `marker-end="url(#dg-${spec.endMarker})"` : '';
+    const stroke = spec.id === 'cross' ? dangerStroke : edgeStroke;
+    return `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${spec.strokeWidth}" ${dash} ${mStart} ${mEnd} />`;
+  }
+
+  for (const { entry, textX, pillW, x, y } of legendLayout) {
+    parts.push(
+      `<g transform="translate(${x}, ${y})" font-family="${escXml(font)}" font-size="11" fill="${pillText}">` +
+      `<rect width="${pillW}" height="22" rx="6" fill="${pillBg}" stroke="${pillBorder}" />`
+    );
+    if ('spec' in entry) {
+      parts.push('<text x="7" y="14.5">A</text>', edgePath(entry.spec, 'M 20 11 H 56'), '<text x="61" y="14.5">B</text>');
+    } else {
       const c = COLOR_MAP[entry.color] ?? COLOR_MAP.gray;
       const fill = pickThemeColor(c.fill, theme);
       const stroke = pickThemeColor(c.stroke, theme);
-      const label = entry.meaning;
-      const pillW = Math.max(64, Math.round(label.length * 6.5 + 30));
-      parts.push(
-        `<g transform="translate(${lx}, ${ly})">` +
-          `<rect x="0" y="0" width="${pillW}" height="22" rx="6" fill="${pillBg}" stroke="${pillBorder}" stroke-width="1" />` +
-          `<rect x="7" y="6" width="10" height="10" rx="2.5" fill="${fill}" stroke="${stroke}" stroke-width="1.4" />` +
-          `<text x="22" y="14.5" font-family="${escXml(font)}" font-size="11" fill="${pillText}">${escXml(label)}</text>` +
-          `</g>`
-      );
-      lx += pillW + 8;
+      parts.push(`<rect x="7" y="6" width="10" height="10" rx="2.5" fill="${fill}" stroke="${stroke}" stroke-width="1.4" />`);
     }
+    parts.push(`<text x="${textX}" y="14.5">${escXml(entry.meaning)}</text></g>`);
   }
 
   const tx = Math.round(pad - minX);
@@ -292,46 +265,21 @@ export function renderDiagramToSvgString(
 
   if (sequence) parts.push(`<path d="${sequence.lifelines}" stroke="${edgeStroke}" fill="none" stroke-dasharray="5 5"/>`);
   // 2. Edges (defer label pills until after nodes so no crossing arrow or node clips a label)
-  const nodeMap = new Map(diagram.nodes.map((n) => [n.id, n]));
+  const paths: ReadonlyMap<string, EdgePath> = sequence?.messages ?? routeEdges(diagram.nodes, diagram.edges);
   const edgeLabelParts: string[] = [];
   for (const edge of diagram.edges) {
-    const src = nodeMap.get(edge.source);
-    const tgt = nodeMap.get(edge.target);
-    if (!src || !tgt) continue;
+    const path = paths.get(edge.id);
+    if (!path) continue;
     const spec = EDGE_MAP[edge.kind] ?? EDGE_MAP.solid;
-    const auto = chooseBestPorts(src, tgt);
-    const sp = edge.sourcePort ?? auto.sp;
-    const tp = edge.targetPort ?? auto.tp;
-    const off1 = getShapePortOffset(src.shape, src.width, src.height, sp);
-    const off2 = getShapePortOffset(tgt.shape, tgt.width, tgt.height, tp);
-    const p1 = { x: src.x + off1.x, y: src.y + off1.y };
-    const p2 = { x: tgt.x + off2.x, y: tgt.y + off2.y };
-    const { d, midX, midY } = sequence?.messages.get(edge.id) ?? buildEdgePath(p1, p2, sp, tp);
+    const { d, midX, midY, tightSpan } = path;
 
-    const dash = spec.strokeDasharray ? `stroke-dasharray="${spec.strokeDasharray}"` : '';
-    const mStart = spec.startMarker === 'arrow' ? 'marker-start="url(#dg-arrow)"' : '';
-    const mEnd =
-      spec.endMarker === 'arrow'
-        ? 'marker-end="url(#dg-arrow)"'
-        : spec.endMarker === 'circle'
-        ? 'marker-end="url(#dg-circle)"'
-        : spec.endMarker === 'cross'
-        ? 'marker-end="url(#dg-cross)"'
-        : '';
-
-    const strokeCol = edge.kind === 'cross' ? dangerStroke : edgeStroke;
-    parts.push(
-      `<path d="${d}" fill="none" stroke="${strokeCol}" stroke-width="${spec.strokeWidth}" ${dash} ${mStart} ${mEnd} />`
-    );
+    parts.push(edgePath(spec, d));
 
     if (edge.label?.trim()) {
       const lbl = sequence?.messages.get(edge.id)?.label ?? edge.label.trim();
-      const dx = Math.abs(p2.x - p1.x);
-      const dy = Math.abs(p2.y - p1.y);
-      const span = Math.hypot(dx, dy);
       const singleW = Math.max(36, Math.round(lbl.length * 6.8 + 14));
       let lines = [lbl];
-      if (!sequence && dx > dy && span < 116 && singleW > span - 8 && lbl.includes(' ')) {
+      if (tightSpan !== undefined && singleW > tightSpan - 8 && lbl.includes(' ')) {
         const words = lbl.split(/\s+/);
         const half = Math.ceil(words.length / 2);
         lines = [words.slice(0, half).join(' '), words.slice(half).join(' ')];

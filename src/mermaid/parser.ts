@@ -1,4 +1,4 @@
-import { COLOR_SPECS, SHAPE_MAP, legacySubgraphRole, normalizeColor } from '../grammar/visualGrammar';
+import { COLOR_SPECS, EDGE_MAP, SHAPE_MAP, legacySubgraphRole, normalizeColor } from '../grammar/visualGrammar';
 import type {
   ColorName,
   DiagramData,
@@ -173,6 +173,8 @@ export function parseMermaidToDiagram(
   const inlineDrill = new Map<string, string>();
   const legend: Partial<Record<ColorName, string>> = {};
   let sawLegend = false;
+  const edgeLegend: Partial<Record<EdgeKind, string>> = {};
+  let sawEdgeLegend = false;
   // Once a source states any @drill line, the stated set is authoritative (deleting a line unlinks)
   let sawDrill = false;
 
@@ -244,6 +246,18 @@ export function parseMermaidToDiagram(
       continue;
     }
 
+    // %% @edgeLegend dashed Optional request
+    const arrow = trimmed.match(/^%%\s*@edgeLegend\s+([\w-]+)(?:\s+(.*))?$/i);
+    if (arrow) {
+      const kind = arrow[1] as EdgeKind;
+      if (!Object.hasOwn(EDGE_MAP, kind)) warnings.push('Unknown edge style: ' + kind);
+      else {
+        sawEdgeLegend = true;
+        if (arrow[2]) edgeLegend[kind] = arrow[2].trim();
+      }
+      continue;
+    }
+
     // %% @legend blue Owned by the Orders team
     const legendMatch = trimmed.match(/^%%\s*@legend\s+([a-zA-Z]+)\s*(.*)$/i);
     if (legendMatch) {
@@ -288,8 +302,15 @@ export function parseMermaidToDiagram(
     return node;
   };
 
+  // The directive is local to one edge, even for repeated and reciprocal links.
+  let dependencyLine = -1;
   for (let i = 0; i < rawLines.length; i++) {
     const line = rawLines[i].trim();
+    if (/^%%\s*@dependency$/i.test(line)) {
+      if (rawLines[i + 1]?.trim().match(EDGE_REGEX)?.[2] === '-.->') dependencyLine = i + 1;
+      else warnings.push('Place %% @dependency directly above a -.-> flowchart edge.');
+      continue;
+    }
     if (!line || line.startsWith('%%')) continue;
 
     // Header: flowchart LR / graph TD
@@ -406,7 +427,7 @@ export function parseMermaidToDiagram(
       if (leftParsed && rightParsed) {
         const srcNode = ensureNode(leftParsed, currentSg);
         const tgtNode = ensureNode(rightParsed, currentSg);
-        const kind = tokenToEdgeKind(edgeMatch[2]);
+        const kind = i === dependencyLine ? 'dependency' : tokenToEdgeKind(edgeMatch[2]);
         const label = edgeMatch[3] ? unescapeLabel(edgeMatch[3]) : undefined;
         edges.push({
           id: `e_${srcNode.id}_${tgtNode.id}_${edges.length + 1}`,
@@ -449,6 +470,7 @@ export function parseMermaidToDiagram(
     nodes,
     edges,
     subgraphs,
+    edgeLegend: sawEdgeLegend ? (Object.keys(edgeLegend).length ? edgeLegend : undefined) : existing?.edgeLegend,
     // Keep the existing colour key unless the source states one
     legend: sawLegend ? (Object.keys(legend).length > 0 ? legend : undefined) : existing?.legend,
   };

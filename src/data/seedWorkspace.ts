@@ -104,7 +104,7 @@ For questions you captured with **Space**, press **N** to open the queue and his
               },
               {
                 id: 'arrows',
-                label: 'Arrows & Flow (8)',
+                label: 'Arrows & Flow (9)',
                 shape: 'subroutine',
                 color: 'blue',
                 x: 280,
@@ -273,7 +273,7 @@ Use **Export → Copy .md** for editable source, including 3D scenes. Downloadin
         {
           id: 'blk-arrows-diag',
           type: 'diagram',
-          title: 'Edge Vocabulary (8 Mermaid Connectors)',
+          title: '9 flowchart connectors',
           tabs: [
             {
               id: 'tab-b253a608',
@@ -316,29 +316,32 @@ Use **Export → Copy .md** for editable source, including 3D scenes. Downloadin
             direction: 'LR',
             subgraphs: [],
             nodes: [
-              { id: 'a1', label: 'Client', shape: 'rounded', color: 'gray', x: 36, y: 26, width: 128, height: 42 },
-              { id: 'b1', label: 'API', shape: 'rect', color: 'gray', x: 310, y: 26, width: 128, height: 42 },
+              { id: 'a1', label: 'Client', shape: 'rounded', color: 'gray', x: 36, y: 27, width: 128, height: 42 },
+              { id: 'b1', label: 'API', shape: 'rect', color: 'gray', x: 310, y: 27, width: 128, height: 42 },
 
-              { id: 'a2', label: 'Producer', shape: 'rect', color: 'gray', x: 36, y: 84, width: 128, height: 42 },
-              { id: 'b2', label: 'Consumer', shape: 'circle', color: 'gray', x: 334, y: 66, width: 78, height: 78 },
+              { id: 'a2', label: 'Producer', shape: 'rect', color: 'gray', x: 36, y: 107, width: 128, height: 42 },
+              { id: 'b2', label: 'Consumer', shape: 'circle', color: 'gray', x: 334, y: 89, width: 78, height: 78 },
 
-              { id: 'a3', label: 'Ingest', shape: 'parallelogram', color: 'gray', x: 36, y: 150, width: 128, height: 42 },
-              { id: 'b3', label: 'Warehouse', shape: 'cylinder', color: 'gray', x: 310, y: 142, width: 128, height: 56 },
+              { id: 'a3', label: 'Ingest', shape: 'parallelogram', color: 'gray', x: 36, y: 187, width: 128, height: 42 },
+              { id: 'b3', label: 'Warehouse', shape: 'cylinder', color: 'gray', x: 310, y: 180, width: 128, height: 56 },
 
-              { id: 'a4', label: 'Editor', shape: 'rounded', color: 'gray', x: 36, y: 214, width: 128, height: 42 },
-              { id: 'b4', label: 'Sync Server', shape: 'rect', color: 'gray', x: 310, y: 214, width: 128, height: 42 },
+              { id: 'a4', label: 'Editor', shape: 'rounded', color: 'gray', x: 36, y: 267, width: 128, height: 42 },
+              { id: 'b4', label: 'Sync Server', shape: 'rect', color: 'gray', x: 310, y: 267, width: 128, height: 42 },
 
-              { id: 'a5', label: 'Watcher', shape: 'rect', color: 'gray', x: 510, y: 26, width: 128, height: 42 },
-              { id: 'b5', label: 'State', shape: 'cylinder', color: 'gray', x: 784, y: 20, width: 128, height: 54 },
+              { id: 'a5', label: 'Watcher', shape: 'rect', color: 'gray', x: 510, y: 27, width: 128, height: 42 },
+              { id: 'b5', label: 'State', shape: 'cylinder', color: 'gray', x: 784, y: 21, width: 128, height: 54 },
 
-              { id: 'a6', label: 'Guard', shape: 'hexagon', color: 'gray', x: 510, y: 92, width: 128, height: 42 },
-              { id: 'b6', label: 'Blocked', shape: 'double-circle', color: 'gray', x: 808, y: 74, width: 78, height: 78 },
+              { id: 'a6', label: 'Guard', shape: 'hexagon', color: 'gray', x: 510, y: 107, width: 128, height: 42 },
+              { id: 'b6', label: 'Blocked', shape: 'double-circle', color: 'gray', x: 808, y: 89, width: 78, height: 78 },
 
-              { id: 'a7', label: 'Order', shape: 'rect', color: 'gray', x: 510, y: 162, width: 128, height: 42 },
-              { id: 'b7', label: 'Invoice', shape: 'rect', color: 'gray', x: 784, y: 162, width: 128, height: 42 },
+              { id: 'a7', label: 'Order', shape: 'rect', color: 'gray', x: 510, y: 187, width: 128, height: 42 },
+              { id: 'b7', label: 'Invoice', shape: 'rect', color: 'gray', x: 784, y: 187, width: 128, height: 42 },
 
-              { id: 'a8', label: 'Service', shape: 'rect', color: 'gray', x: 510, y: 222, width: 128, height: 42 },
-              { id: 'b8', label: 'Metrics', shape: 'asymmetric', color: 'gray', x: 784, y: 222, width: 128, height: 42 },
+              { id: 'a8', label: 'Service', shape: 'rect', color: 'gray', x: 510, y: 267, width: 128, height: 42 },
+              { id: 'b8', label: 'Metrics', shape: 'asymmetric', color: 'gray', x: 784, y: 267, width: 128, height: 42 },
+
+              { id: 'a9', label: 'Assistant', shape: 'rect', color: 'gray', x: 208, y: 340, width: 148, height: 100 },
+              { id: 'b9', label: 'Policy index', shape: 'rect', color: 'gray', x: 592, y: 340, width: 148, height: 100 },
             ],
             edges: [
               { id: 'ea1', source: 'a1', target: 'b1', kind: 'solid', label: 'sync call' },
@@ -349,6 +352,8 @@ Use **Export → Copy .md** for editable source, including 3D scenes. Downloadin
               { id: 'ea6', source: 'a6', target: 'b6', kind: 'cross', label: '429 reject' },
               { id: 'ea7', source: 'a7', target: 'b7', kind: 'open-solid', label: '1:1 link' },
               { id: 'ea8', source: 'a8', target: 'b8', kind: 'open-dashed', label: 'trace' },
+              { id: 'ea9', source: 'a9', target: 'b9', kind: 'dependency', label: 'depends on for search' },
+              { id: 'ea10', source: 'b9', target: 'a9', kind: 'solid', label: 'matching passage' },
             ],
           },
         },
@@ -376,8 +381,9 @@ Diaflex suggests these meanings. Mermaid draws the line style you choose. For ex
 
 | Visual | Connector | Mermaid Token | Meaning |
 | --- | --- | --- | --- |
-| [[arrow:solid]] | **Sync Flow** | \`-->\` | Blocking call, direct dependency, primary control path |
+| [[arrow:solid]] | **Sync Flow** | \`-->\` | Blocking call, data transfer, or primary control path |
 | [[arrow:dashed]] | **Async / Event** | \`-.->\` | Fire-and-forget event, queue message, or optional path |
+| [[arrow:dependency]] | **Dependency** | \`%% @dependency\` above \`-.->\` | Points from a component to the provider it needs |
 | [[arrow:thick]] | **Hot Path / Data** | \`==>\` | High-throughput data stream, critical path, or main payload |
 | [[arrow:bidirectional]] | **Duplex Sync** | \`<-->\` | Bidirectional channel, RPC request-response, or state replication |
 | [[arrow:circle]] | **Observe / Ref** | \`--o\` | Non-owning subscription, read-only observer, or aggregation |
