@@ -26,8 +26,8 @@ export function LibraryImport({ source }: { source: string }) {
     }
   }
   return <main className="library-import">
-    <h2>Import Excalidraw library</h2>
-    <p>New shapes will join your existing library {sharedLibraryEnabled ? 'in this workspace' : 'in this browser at ' + location.host}.</p>
+    <h2>Import into your sketch library</h2>
+    <p>New pictures will join your sketch library {sharedLibraryEnabled ? 'in this workspace' : 'in this browser at ' + location.host}.</p>
     <p>{source}</p>
     <p role="status">{status}</p>
     {!done && <button className="btn btn-primary" disabled={busy} onClick={install}>{busy ? 'Importing…' : 'Add to library'}</button>}

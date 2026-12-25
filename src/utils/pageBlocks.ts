@@ -1,111 +1,99 @@
-import type { ColumnsBlock, LeafBlock, PageBlock } from '../types/model';
+import type { ColumnChild, LeafBlock, PageBlock } from '../types/model';
 
-/** Returns all leaf blocks (markdown, diagram, sketch) in reading order, including inside columns. */
+/** Reading order includes content in collapsed toggles, e.g. for export and link resolution. */
 export function flattenLeafBlocks(blocks: PageBlock[]): LeafBlock[] {
   const out: LeafBlock[] = [];
-  for (const b of blocks) {
-    if (b.type === 'columns') {
-      for (const col of b.columns) {
-        for (const inner of col) out.push(inner);
-      }
-    } else {
-      out.push(b);
+  function visit(items: PageBlock[]) {
+    for (const b of items) {
+      if (b.type === 'columns') b.columns.forEach(visit);
+      else if (b.type === 'toggle') visit(b.blocks);
+      else out.push(b);
     }
   }
+  visit(blocks);
   return out;
 }
 
-/** Finds any block by ID, whether top-level or nested inside a ColumnsBlock. */
-export function findBlockById(blocks: PageBlock[], blockId: string): PageBlock | undefined {
+/** Columns cannot be directly nested. Preserve any toggles and their own layouts. */
+export function asColumnChildren(blocks: PageBlock[]): ColumnChild[] {
+  return blocks.flatMap((b) => b.type === 'columns' ? b.columns.flat() : [b]);
+}
+
+export function locateBlock(blocks: PageBlock[], blockId: string, inColumn = false):
+  { block: PageBlock; siblings: PageBlock[]; inColumn: boolean } | undefined {
   for (const b of blocks) {
-    if (b.id === blockId) return b;
-    if (b.type === 'columns') {
+    if (b.id === blockId) return { block: b, siblings: blocks, inColumn };
+    if (b.type === 'toggle') {
+      const hit = locateBlock(b.blocks, blockId);
+      if (hit) return hit;
+    } else if (b.type === 'columns') {
       for (const col of b.columns) {
-        const hit = col.find((inner) => inner.id === blockId);
+        const hit = locateBlock(col, blockId, true);
         if (hit) return hit;
       }
     }
   }
-  return undefined;
 }
 
-/** Immutably maps over every leaf block (top-level and inside columns), preserving reference equality when unchanged. */
+export function findBlockById(blocks: PageBlock[], blockId: string): PageBlock | undefined {
+  return locateBlock(blocks, blockId)?.block;
+}
+
+export function isColumnChild(blocks: PageBlock[], blockId: string): boolean {
+  return locateBlock(blocks, blockId)?.inColumn ?? false;
+}
+
+function mapStable<T>(items: T[], fn: (item: T) => T): T[] {
+  const next = items.map(fn);
+  return next.some((item, i) => item !== items[i]) ? next : items;
+}
+
+/** Keep unaffected arrays and blocks stable, including the path to an unchanged leaf. */
 export function mapLeafBlocks(blocks: PageBlock[], fn: (block: LeafBlock) => LeafBlock): PageBlock[] {
-  let changed = false;
-  const next = blocks.map((b) => {
-    if (b.type === 'columns') {
-      let colChanged = false;
-      const nextCols = b.columns.map((col) => {
-        let innerChanged = false;
-        const nextCol = col.map((inner) => {
-          const updated = fn(inner);
-          if (updated !== inner) innerChanged = true;
-          return updated;
-        });
-        if (innerChanged) colChanged = true;
-        return innerChanged ? nextCol : col;
-      });
-      if (colChanged) {
-        changed = true;
-        return { ...b, columns: nextCols };
-      }
-      return b;
-    }
-    const updated = fn(b);
-    if (updated !== b) changed = true;
-    return updated;
+  function mapChild(child: ColumnChild): ColumnChild {
+    if (child.type !== 'toggle') return fn(child);
+    const nested = mapLeafBlocks(child.blocks, fn);
+    return nested === child.blocks ? child : { ...child, blocks: nested };
+  }
+  return mapStable(blocks, b => {
+    if (b.type !== 'columns') return mapChild(b);
+    const columns = mapStable(b.columns, col => mapStable(col, mapChild));
+    return columns === b.columns ? b : { ...b, columns };
   });
-  return changed ? next : blocks;
 }
 
-/** Replaces a single leaf block (top-level or inside a column) with one or more blocks. */
-export function replaceLeafBlock(
+/** Operate on the matching block's immediate siblings. Copy only ancestors of the change. */
+export function editBlockList(
   blocks: PageBlock[],
   blockId: string,
-  replacement: PageBlock[]
+  edit: (siblings: PageBlock[], index: number, inColumn: boolean) => PageBlock[],
+  inColumn = false
 ): PageBlock[] {
-  const leafReplacement = flattenLeafBlocks(replacement);
-  let changed = false;
-  const out: PageBlock[] = [];
-
-  for (const b of blocks) {
-    if (b.id === blockId) {
-      changed = true;
-      out.push(...replacement);
-    } else if (b.type === 'columns') {
-      let colChanged = false;
-      const nextCols = b.columns.map((col) => {
-        if (!col.some((inner) => inner.id === blockId)) return col;
-        colChanged = true;
-        return col.flatMap((inner) => (inner.id === blockId ? leafReplacement : [inner]));
-      });
-      if (colChanged) {
-        changed = true;
-        out.push({ ...b, columns: nextCols });
-      } else {
-        out.push(b);
-      }
-    } else {
-      out.push(b);
+  const index = blocks.findIndex(b => b.id === blockId);
+  if (index >= 0) return edit(blocks, index, inColumn);
+  return mapStable(blocks, b => {
+    if (b.type === 'toggle') {
+      const nested = editBlockList(b.blocks, blockId, edit);
+      return nested === b.blocks ? b : { ...b, blocks: nested };
     }
-  }
-
-  return changed ? out : blocks;
+    if (b.type === 'columns') {
+      const columns = mapStable(b.columns, col => {
+        const next = editBlockList(col, blockId, edit, true);
+        return next === col ? col : asColumnChildren(next);
+      });
+      return columns === b.columns ? b : { ...b, columns };
+    }
+    return b;
+  });
 }
 
-/** Deletes a block by ID (either top-level or inside a column). */
+/** Replace any single block by ID, retaining its location within the tree. */
+export function replaceLeafBlock(blocks: PageBlock[], blockId: string, replacement: PageBlock[]): PageBlock[] {
+  return editBlockList(blocks, blockId, (siblings, index) => siblings.toSpliced(index, 1, ...replacement));
+}
+
 export function deleteBlockById(blocks: PageBlock[], blockId: string): PageBlock[] {
-  const out: PageBlock[] = [];
-  for (const b of blocks) {
-    if (b.id === blockId) continue;
-    if (b.type === 'columns') {
-      const nextCols = b.columns.map((col) => col.filter((inner) => inner.id !== blockId));
-      out.push({ ...b, columns: nextCols });
-    } else {
-      out.push(b);
-    }
-  }
-  return out;
+  return replaceLeafBlock(blocks, blockId, []);
 }
 
 /** Normalizes column width ratios to sum to 1 (clamped between 0.18 and 0.82). */
@@ -119,24 +107,15 @@ export function normalizeColumnRatios(count: number, ratios?: number[]): number[
   return ratios.map((n) => Math.max(0.15, Math.min(0.85, n / sum)));
 }
 
-/** Re-assigns fresh IDs to a cloned PageBlock tree (used by duplicatePage). */
+/** Re-assign fresh IDs to a cloned PageBlock tree (used by duplicatePage). */
 export function reindexClonedBlocks(blocks: PageBlock[], prefix: string): PageBlock[] {
   let n = 0;
-  return blocks.map((b) => {
-    const id = `blk-${prefix}-${n++}`;
-    if (b.type === 'columns') {
-      const cols: ColumnsBlock = {
-        ...b,
-        id,
-        columns: b.columns.map((col) =>
-          col.map((inner) => ({
-            ...inner,
-            id: `blk-${prefix}-${n++}`,
-          }))
-        ),
-      };
-      return cols;
-    }
-    return { ...b, id };
-  });
+  const nextId = () => `blk-${prefix}-${n++}`;
+  const cloneChild = (b: ColumnChild): ColumnChild => b.type === 'toggle'
+    ? { ...b, id: nextId(), blocks: b.blocks.map(clone) }
+    : { ...b, id: nextId() };
+  const clone = (b: PageBlock): PageBlock => b.type === 'columns'
+    ? { ...b, id: nextId(), columns: b.columns.map(col => col.map(cloneChild)) }
+    : cloneChild(b);
+  return blocks.map(clone);
 }

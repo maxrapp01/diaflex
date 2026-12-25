@@ -117,6 +117,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const pinnedIds = useMemo(() => new Set(pinnedPages.map((p) => p.id)), [pinnedPages]);
 
   const activePane = state.panes.find((p) => p.id === state.activePaneId);
+  const activePageId = activePane?.pageId;
+  const treeRef = useRef<HTMLDivElement | null>(null);
+
+  // Opening a page from a link, a diagram or the palette brings its row into view
+  useEffect(() => {
+    if (activePageId) treeRef.current?.querySelector('.open-active')?.scrollIntoView({ block: 'nearest' });
+  }, [activePageId, state.sidebarCollapsed]);
 
   const filteredPages = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -375,45 +382,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </div>
       </div>
 
-      {!filteredPages && (
-        <>
-          <div className="sidebar-section-bar" {...dropTarget({ section: 'pinned' })}>
-            <span>Pinned</span>
-          </div>
-          <div className="tree-pinned scroller">{pinnedPages.map((p) => renderNode(p, 0))}</div>
-        </>
-      )}
-
-      <div className="sidebar-section-bar" {...dropTarget({ section: 'pages' })}>
-        <span>Pages</span>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-          <button
-            type="button"
-            className="icon-btn"
-            style={{ width: 22, height: 22, minWidth: 22 }}
-            title="Import .pdf, .md, .excalidraw, or .json"
-            aria-label="Import file"
-            onClick={() => onImportFiles(null)}
-          >
-            <Upload size={13} />
-          </button>
-          <button
-            type="button"
-            className="icon-btn"
-            style={{ width: 22, height: 22, minWidth: 22 }}
-            title="New root page"
-            aria-label="Create new root page"
-            onClick={() => createPage(null, 'Untitled Page')}
-          >
-            <Plus size={14} />
-          </button>
-        </div>
-      </div>
-
-      <div
-        className="tree-scroll scroller"
-        {...dropTarget({ section: 'pages' }, true)}
-      >
+      {/* One list, so a long pinned folder never squeezes the pages into a second scroll area */}
+      <div className="tree-scroll scroller" ref={treeRef} {...dropTarget({ section: 'pages' }, true)}>
         {filteredPages ? (
           filteredPages.length === 0 ? (
             <div style={{ padding: '12px 10px', fontSize: 12, color: 'var(--text-muted)' }}>
@@ -440,7 +410,38 @@ export const Sidebar: React.FC<SidebarProps> = ({
             ))
           )
         ) : (
-          (childrenMap.get(null) ?? []).filter((p) => !pinnedIds.has(p.id)).map((rootPage) => renderNode(rootPage, 0))
+          <>
+            <div className="sidebar-section-bar" {...dropTarget({ section: 'pinned' })}>
+              <span>Pinned</span>
+            </div>
+            {pinnedPages.map((p) => renderNode(p, 0))}
+            <div className="sidebar-section-bar" {...dropTarget({ section: 'pages' })}>
+              <span>Pages</span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 22, height: 22, minWidth: 22 }}
+                  title="Import .pdf, .md, .excalidraw, or .json"
+                  aria-label="Import file"
+                  onClick={() => onImportFiles(null)}
+                >
+                  <Upload size={13} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn"
+                  style={{ width: 22, height: 22, minWidth: 22 }}
+                  title="New root page"
+                  aria-label="Create new root page"
+                  onClick={() => createPage(null, 'Untitled Page')}
+                >
+                  <Plus size={14} />
+                </button>
+              </div>
+            </div>
+            {(childrenMap.get(null) ?? []).filter((p) => !pinnedIds.has(p.id)).map((rootPage) => renderNode(rootPage, 0))}
+          </>
         )}
       </div>
 

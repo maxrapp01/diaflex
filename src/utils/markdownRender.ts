@@ -22,6 +22,8 @@ function unescapeHtml(text: string): string {
 }
 
 export interface MarkdownRenderOptions {
+  /** Source boundary and plain text for placing answers after a captured paragraph. */
+  onSection?: (endLine: number, text: string) => void;
   shelvedTitle?: (ref: string) => string | undefined;
   /** Resolves a `[[Page Title]]` link target; undefined means "no such page yet" */
   resolvePage?: (ref: string) => { id: string; title: string } | undefined;
@@ -142,7 +144,15 @@ export function markdownToHtml(markdown: string, options: MarkdownRenderOptions 
   const out: string[] = [];
   let i = 0;
 
+  let emitted = 0;
+  const reportSection = () => {
+    if (!options.onSection || out.length === emitted) return;
+    const text = out.slice(emitted).join(' ').replace(/<br \/>|<\/(?:li|td|th)>/g, ' ').replace(/<[^>]+>/g, '');
+    options.onSection(i, unescapeHtml(text));
+    emitted = out.length;
+  };
   while (i < lines.length) {
+    if (options.onSection) reportSection();
     const line = lines[i];
 
     // Blank line
@@ -253,5 +263,6 @@ export function markdownToHtml(markdown: string, options: MarkdownRenderOptions 
     out.push(`<p>${pLines.join('<br />')}</p>`);
   }
 
+  reportSection();
   return out.join('\n');
 }

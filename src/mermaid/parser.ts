@@ -11,7 +11,7 @@ import type {
 } from '../types/model';
 import { readOverlay, replaceOverlay } from '../utils/diagramOverlays';
 import { layoutSequence, sequenceSource } from './sequence';
-import { autoLayoutDiagram } from './layout';
+import { autoLayoutDiagram, placeBesideRelatives } from './layout';
 import type { DiagramLayoutMeta } from './serializer';
 
 /** Stroke hex → colour, so plain Mermaid `style sg stroke:#…` lines keep their colour on import. */
@@ -478,27 +478,8 @@ export function parseMermaidToDiagram(
   if (needsFullLayout && nodes.length > 0) {
     result = autoLayoutDiagram(result);
   } else {
-    // Position only brand-new nodes cleanly near the bottom/right of existing nodes
-    const laidOut = autoLayoutDiagram(result);
-    const laidMap = new Map(laidOut.nodes.map((n) => [n.id, n]));
-    const laidSgMap = new Map(laidOut.subgraphs.map((s) => [s.id, s]));
-
-    for (const n of result.nodes) {
-      if (Number.isNaN(n.x) || Number.isNaN(n.y)) {
-        const ref = laidMap.get(n.id);
-        n.x = ref?.x ?? 80;
-        n.y = ref?.y ?? 80;
-      }
-    }
-    for (const s of result.subgraphs) {
-      if (Number.isNaN(s.x) || Number.isNaN(s.y)) {
-        const ref = laidSgMap.get(s.id);
-        s.x = ref?.x ?? 40;
-        s.y = ref?.y ?? 40;
-        s.width = ref?.width ?? 280;
-        s.height = ref?.height ?? 180;
-      }
-    }
+    // Keep a reader's arrangement: line anything new up with what it relates to.
+    placeBesideRelatives(result);
   }
 
   // Plain Mermaid updates keep drawings on surviving nodes. Explicit [] clears all.

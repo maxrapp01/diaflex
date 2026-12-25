@@ -27,7 +27,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { catalog, loadPack } from './libraryCatalog.mjs';
+import { catalog, catalogItems, loadItems, itemText, loadPack, rankItems, rankPacks, wordy } from './libraryCatalog.mjs';
 import * as notes from './notesStore.mjs';
 import * as noteIndex from './notesIndex.mjs';
 import * as tools from './pageTools.mjs';
@@ -158,13 +158,27 @@ function sessionId() {
   );
 }
 
+const GUIDE_DIR = '.agents/skills/diaflex';
+/** Read only what the task needs. */
+const GUIDES = {
+  always: `${GUIDE_DIR}/SKILL.md (what a page can hold, how to write, edit and check it)`,
+  diagrams: `${GUIDE_DIR}/references/diagrams.md`,
+  sketches: '.agents/skills/diaflex-drawing/SKILL.md (taste), then ' + `${GUIDE_DIR}/references/canvases.md (format)`,
+  '3D': 'src/scene/README.md',
+  'mappings and linked pages': `${GUIDE_DIR}/references/mappings.md`,
+  'answering captured questions': `${GUIDE_DIR}/references/captures.md`,
+  'every live action, toggles, export, no server': `${GUIDE_DIR}/references/actions.md`,
+};
+
 const HOW_TO_ANSWER = [
-  'Answer each note in Diaflex (read .agents/skills/diaflex/SKILL.md, section "Capture notes", once per session).',
+  'Answer each note in Diaflex (details: .agents/skills/diaflex/references/captures.md).',
   'Open `image` (if present) to see exactly what the user framed and marked; `where` says which page/block/tab it is.',
   'A note with `parts` holds several picks (numbered 1..N, each with its own image, text and pickedId); the question may refer to them by number.',
   'Start from the picks and text; open `layers.fullScreen` only when the surroundings matter; run `layers.source` when you will edit or extend that block.',
+  'capture: page = asked with nothing selected. The question is the whole request; where.onScreen is context, not a target; its text and title are what was visible, not the whole block. Follow-ups (lost, next, deeper, why) are answered on that page, new topics get a new page. write/concise = 2-5 sentences near the visible part. You choose the form and size.',
   'Depth is relative to the selection. For deeper, unpack the mechanism with evidence, worked steps and edge cases. For simpler, explain the same idea in plain words with a familiar example. Keep the requested format and placement.',
   'diagram/map or legacy write/map = update the pinned Mappings diagrams per the note instructions, even without a question.',
+  'write/toggle, draw/toggle or diagram/toggle = pipe mixed Markdown into pnpm diaflex toggle <noteId> --title "<question>". Use the returned blockId for done. For an ambiguous selection, inspect note --source and pass --after-text "<unique quote>".',
   'write/beside = splitBlockIntoColumns with pageRef, blockId and content. Put a short explanation beside the visual. For follow-ups reuse the example and edit the existing explanation.',
   'draw/overlay = read the diagram tab, then cmd setOverlay with pageRef, blockId, tab, anchor node ID and compact elements relative to its top left. Render and inspect. Keep the underlying diagram intact.',
   'draw/nest or diagram/nest = create a linked child page. Pipe the answer Markdown into pnpm diaflex nest <id> --title "<title>". Put the requested visual fence first to open the result in focus from a linked canvas. Check the saved link on the captured tab.',
@@ -252,12 +266,14 @@ async function runNotesCommand(sub, rest) {
       const walk = (blocks) => {
         for (const b of blocks ?? []) {
           if (wanted.includes(b.id)) found.push(b);
+          else if (b.type === 'toggle') walk(b.blocks);
           else if (b.type === 'columns') for (const col of b.columns ?? []) walk(col);
         }
       };
       walk(page.blocks);
       const tabFor = new Map([[n.anchor.blockId, n.anchor.sketchTabId]]);
       for (const p of n.capture?.parts ?? []) if (p.anchor?.blockId && p.anchor.sketchTabId) tabFor.set(p.anchor.blockId, p.anchor.sketchTabId);
+      for (const h of n.anchor.hits ?? []) if (h.tabId) tabFor.set(h.blockId, h.tabId);
       const blocks = found.map((b) => {
         // Mixed canvas: only the tab the note was captured on
         const tab = tabFor.get(b.id);
@@ -445,31 +461,38 @@ const NOTES_COMMANDS = new Set(['notes', 'note', 'inbox', 'listeners', 'subscrib
 const HELP = `Diaflex Live CLI
 
 Start pnpm dev in this checkout, then open its local URL in a browser.
-Run pnpm diaflex health and check result.connectedTabs before editing.
+Run pnpm diaflex start to see what the reader has open and which guide covers what.
 For raw JSON use node scripts/diaflex.mjs or pnpm --silent diaflex.
 See .agents/skills/diaflex/SKILL.md for examples and the capture workflow.
 
 Commands:
+  pnpm diaflex start                    what the reader is looking at, waiting questions and which guide covers what (begin here)
   pnpm diaflex health                  server URL and number of connected tabs
   pnpm diaflex context [--brief]       visible tab source and sibling tab index, or just the index
   pnpm diaflex tabs [--page <ref> --block <id>]
   pnpm diaflex tab [title|id] [--page <ref> --block <id>]   read one tab without switching
   pnpm diaflex pages                    every page with block summaries (large: prefer tree)
   pnpm diaflex create --title "<title>" [--parent <page>] [--file path.md] [--reveal]   Markdown from a file or stdin, opens only with --reveal
+  pnpm diaflex toggle <noteId> --title "<question>" [--file path.md]    insert a collapsed answer after a capture, from file or stdin
+  pnpm diaflex toggle --page <id> --title "<question>" [--block <id> [--after-text "<quote>"] | --inside <toggleId>] [--file path.md]
   pnpm diaflex tree [pageIdOrTitle] [--depth N]   one line per page "title [id]"; with a page: its subtree, parentId and next number
   pnpm diaflex check <pageIdOrTitle> [--parent <id>]   unresolved links, bad @drill nodes, em-dashes, wrong parent, children missing from the index
   pnpm diaflex edit --page <id> --block <id> [--tab <id>] (--old "<exact>" --new "<text>" | --append "<text>") [--dry-run]   change a Markdown block or diagram tab (default main) in place; "-" reads the text from stdin
   pnpm diaflex add-page --parent <id> --title "<title>" [--short ..] [--cue ..] [--dry-run]   add-note for any page with an "## Index" heading
-  pnpm diaflex mappings                show the Mappings tree and diagram block IDs
+  pnpm diaflex mappings [term] [--page <id>]   concepts and relations on every Mappings diagram, or where one term is mapped
+  pnpm diaflex find "<words>" [--in <page>] [--limit N]   search titles, diagram concepts, headings and text, with IDs
   pnpm diaflex notes-index [--parent <id>]   Notes page ID, next number, one line per note (title, ID, index cue)
   pnpm diaflex add-note --title "<title>" [--short "<index label>"] [--cue "<one line>"] [--parent <id>] [--dry-run]   Markdown on stdin: numbered child of Notes plus one index bullet, in the background
-  pnpm diaflex cmd moveBlock '{"pageRef":"pg-...","blockId":"blk-...","direction":"up"}'  move one top-level block up or down
+  pnpm diaflex cmd moveBlock '{"pageRef":"pg-...","blockId":"blk-...","direction":"up"}'  move a block among its siblings
   pnpm diaflex page [pageIdOrTitle]
   pnpm diaflex markdown [pageIdOrTitle] [--json]   raw Markdown, or {ok, markdown} with --json
-  pnpm diaflex catalog [query]         search the official Excalidraw catalog
-  pnpm diaflex import-library <source|./file.excalidrawlib> [--list | --items "name,name"]
-  pnpm diaflex library [query]
-  pnpm diaflex preview <itemId> [out.png]
+  pnpm diaflex library "<words>" [--png out.png]   ready-made pictures (server, person, cloud) from saved items and the official Excalidraw catalog, with IDs; --png draws them on one numbered sheet
+  pnpm diaflex library --pack <source> --png out.png   every picture in one pack, for packs that do not name their items
+  pnpm diaflex insert "<words or id>[=label]" ["<another>" ...] --page <id> [--block <id> [--tab <title|id>]] [--size 120] [--x N --y N] [--title "<new sketch>"]   place pictures in a sketch, left to right; returns readable IDs for arrows and links; without --block it adds a sketch
+  pnpm diaflex preview <itemId> [out.png]   one item at its own size
+  pnpm diaflex save-item "<name>" --page <id> --block <id> [--tab <title|id>] [--ids "a,b"] [--replace]   keep a sketch, or some of its shapes, as a picture to insert again
+  pnpm diaflex catalog [query]         packs in the official catalog
+  pnpm diaflex import-library <source|./file.excalidrawlib> [--list | --items "name,name"]   save a whole pack or named items; --list shows names and numbers
   pnpm diaflex render [outPath] [--page <ref>] [--block <id>] [--tab <title|id>] [--pdf-page <N>] [--inline <N>] [--theme light|dark] [--clean] [--frame <N,N>] [--view <saved|iso|top|front|side|all>] [--set <id=value>] [--live]
   pnpm diaflex screenshot [outPath] [--pane active|<paneId|pageTitle>] [--no-sidebar]
   pnpm diaflex cmd <action> [jsonArgs]   (or pipe JSON args on stdin)
@@ -483,7 +506,6 @@ Diagrams, sketches and 3D scenes accept mixed tabs. Get blockId from context --b
   pnpm diaflex render out.png --block blk-... --live                                  3D: the reader's current camera and step
   pnpm diaflex cmd addTab '{"blockId":"blk-...","type":"sketch","title":"Detail","elements":[]}'
   pnpm diaflex cmd addTab '{"blockId":"blk-...","type":"diagram","title":"Flow","mermaid":"flowchart LR\\n A --> B"}'
-  pnpm diaflex cmd insertLibrary '{"id":"...","pageRef":"pg-...","blockId":"blk-...","tab":"main","x":0,"y":0}'
   pnpm diaflex cmd setOverlay '{"pageRef":"pg-...","blockId":"blk-...","tab":"main","anchor":"A","elements":[]}'
   pnpm diaflex cmd setTab '{"blockId":"blk-...","tab":"main"}'
   renameTab and deleteTab also take blockId and tab. Pass title to renameTab.
@@ -550,7 +572,7 @@ async function runAddNote(sub, rest) {
       const block = noteIndex.findIndexBlock(fresh.blocks);
       if (!block) throw new noteIndex.NoteError('NO_INDEX', `the index block on ${root.id} disappeared.`);
       content = noteIndex.appendIndexLine(block.content, line);
-      await call('updateMarkdown', { pageRef: root.id, blockId: block.id, content });
+      await call('updateMarkdown', { pageRef: root.id, blockId: block.id, content, was: block.content });
     } catch (err) {
       await dispatch('deletePage', { ref: created.pageId });
       throw new noteIndex.NoteError('INDEX_WRITE', `${err.message} The new page ${created.pageId} was moved to Trash.`);
@@ -631,9 +653,11 @@ async function runPageTool(sub, rest) {
     if (next === source) throw new tools.ToolError('NO_CHANGE', 'the edit leaves the source unchanged.');
     const warnings = [];
     if (added.includes('\u2014')) warnings.push('Em-dash (U+2014) in the new text.');
-    if (/\[\[|@drill|diaflex:\/\//.test(added)) {
+    // [[...]] in Mermaid is a node shape. Only @drill and explicit links name pages there.
+    const links = block.type === 'markdown' ? added : added.replace(/\[\[|\]\]/g, '');
+    if (/\[\[|@drill|diaflex:\/\//.test(links)) {
       const { pages } = await call('listPages');
-      const bad = noteIndex.unresolvedLinks(added, pages);
+      const bad = noteIndex.unresolvedLinks(links, pages);
       if (bad.length) warnings.push(`Unresolved links: ${bad.join(', ')}`);
     }
     for (const m of added.matchAll(/@drill\s+(\S+)/g)) {
@@ -644,21 +668,144 @@ async function runPageTool(sub, rest) {
     const target = { pageId: page.id, blockId: flags.block, ...(tabId ? { tabId } : {}), type: block.type === 'markdown' ? 'markdown' : 'diagram' };
     if (flags['dry-run']) return { ok: true, dryRun: true, ...target, lines: `${before} -> ${after}`, warnings };
     if (block.type === 'markdown') {
-      await call('updateMarkdown', { pageRef: page.id, blockId: flags.block, content: next });
+      await call('updateMarkdown', { pageRef: page.id, blockId: flags.block, content: next, was: source });
       const fresh = tools.pageSources(await call('getPage', { ref: page.id })).find((s) => s.blockId === flags.block);
       if (fresh?.text !== next) warnings.push('Verify: the block differs from what was written; read it back.');
     } else {
       const res = await call('upsertDiagram', { pageRef: page.id, blockId: flags.block, tab: tabId, mermaid: next });
       warnings.push(...(res.warnings ?? []));
       const fresh = await call('getTab', { pageRef: page.id, blockId: flags.block, tab: tabId });
-      const missing = added.split('\n').map((l) => l.trim()).filter((l) => l && !fresh.mermaid.includes(l));
-      if (missing.length) warnings.push(`Verify: saved diagram normalized or dropped: ${missing.slice(0, 3).join(' | ')}`);
+      const missing = tools.droppedLines(added, fresh.mermaid);
+      if (missing.length) warnings.push(`Not found in the saved diagram, read it back: ${missing.slice(0, 3).join(' | ')}`);
     }
     return { ok: true, ...target, lines: `${before} -> ${after}`, warnings };
   } catch (err) {
     if (err instanceof tools.ToolError || err instanceof noteIndex.NoteError) return { ok: false, error: err.message };
     throw err;
   }
+}
+
+// ---------------------------------------------------------------------------
+// library, insert: ready-made pictures for sketches
+// ---------------------------------------------------------------------------
+
+/** Saved items by ID, catalog items (author/pack#number) downloaded with their shapes. */
+async function libraryPicks(found) {
+  const remote = found.filter((f) => !f.saved && /^[^#]+\/[^#]+#\d+$/.test(f.id));
+  const saved = remote.length ? new Set((await call('searchLibrary', { query: '' })).map((i) => i.id)) : new Set();
+  const wanted = remote.filter((f) => !saved.has(f.id));
+  const items = new Map((await loadItems(wanted)).map((item, i) => [wanted[i].id, item]));
+  return found.map(({ id, title, label }) => ({ id, title, label, ...(items.has(id) ? { item: items.get(id) } : {}) }));
+}
+
+const savedItems = async () => (await call('searchLibrary', { query: '' }))
+  .map((i) => ({ id: i.id, title: i.title, pack: i.pack, about: i.labels, saved: true, boost: 14 }));
+
+async function runLibrary(rest) {
+  const { positional, flags } = parseFlags(rest);
+  const query = positional.join(' ').trim();
+  const saved = await savedItems();
+  const show = ({ id, title, pack, saved: own }) => ({ id, title, ...(pack ? { pack } : {}), ...(own ? { saved: true } : {}) });
+  if (!query && !flags.pack) {
+    return { ok: true, saved: saved.length, result: saved.slice(0, 40).map(show),
+      next: 'Search saved items and the official catalog: pnpm diaflex library "<words>" --png out.png' };
+  }
+  let items = [], unnamed = [], note;
+  const drawSheet = async (picks) => {
+    if (!flags.png || !picks.length) return {};
+    const image = await call('previewLibrary', { items: picks });
+    const file = path.resolve(typeof flags.png === 'string' ? flags.png : path.join(tmpdir(), `diaflex-library-${Date.now()}.png`));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, Buffer.from(image.dataURL.split(',')[1], 'base64'));
+    return { png: file };
+  };
+  if (typeof flags.pack === 'string') {
+    const pack = await loadPack(flags.pack);
+    const source = flags.pack.replace(/\.excalidrawlib$/, '');
+    const all = pack.libraryItems.map((item) => ({ id: `${source}#${item.number}`, title: item.name, item }));
+    const shown = (query ? rankItems(query, all) : all).slice(0, 40);
+    return { ok: true, ...await drawSheet(shown), total: all.length, result: shown.map(show) };
+  }
+  try {
+    ({ items, unnamed } = await catalogItems());
+  } catch (err) {
+    note = err.message;
+  }
+  // A saved item keeps its own ID, so its catalog twin is dropped.
+  const own = new Set(saved.map((i) => `${i.pack}/${i.title}`));
+  const found = rankItems(query, [...saved, ...items.filter((i) => !own.has(`${i.pack}/${i.title}`))]).slice(0, 15);
+  const packs = rankPacks(query, unnamed).slice(0, 3);
+  if (!found.length && !note) note = 'No picture has that name. Try a plainer word, open a pack below, or draw it with shapes.';
+  return { ok: true, ...(flags.png ? await drawSheet(await libraryPicks(found)) : {}), result: found.map(show),
+    ...(packs.length ? { packsWithoutItemNames: packs } : {}), ...(note ? { note } : {}) };
+}
+
+async function runInsert(rest) {
+  const { positional, flags } = parseFlags(rest);
+  if (!positional.length || typeof flags.page !== 'string') {
+    return { ok: false, error: 'Usage: pnpm diaflex insert "<words or id>[=label]" ["<another>" ...] --page <id> [--block <id>] [--tab <title|id>] [--size 120].' };
+  }
+  const number = (key) => flags[key] === undefined ? undefined : Number(flags[key]);
+  const saved = await savedItems();
+  let catalogued, offline;
+  const found = [];
+  for (const text of positional) {
+    const at = text.indexOf('=');
+    const query = (at < 0 ? text : text.slice(0, at)).trim();
+    const label = at < 0 ? undefined : text.slice(at + 1).trim();
+    let item = saved.find((i) => i.id === query) ?? (/^[^#\s]+#\d+$/.test(query) ? { id: query } : undefined);
+    // A saved item with exactly this name needs no network. One drawn here wins, whatever text is in it.
+    const exact = saved.filter((i) => i.title.toLowerCase() === query.toLowerCase());
+    item ??= exact.find((i) => !i.pack) ?? exact.find((i) => !wordy(i.title, i.about));
+    if (!item) {
+      catalogued ??= await catalogItems().then((c) => c.items, (err) => { offline = err; return []; });
+      const best = rankItems(query, [...saved, ...catalogued]).slice(0, 5);
+      for (const option of best) {
+        const text = option.saved ? option.about : itemText((await loadItems([option]))[0]);
+        if (!wordy(option.title, text)) { item = option; break; }
+      }
+      item ??= best[0];
+    }
+    if (!item && offline) throw offline;
+    if (!item) return { ok: false, error: `No picture found for "${query}". Nothing was inserted. Try a plainer word or draw it with shapes.` };
+    found.push({ ...item, label });
+  }
+  return dispatch('insertLibrary', {
+    items: await libraryPicks(found), pageRef: flags.page, blockId: flags.block, tab: flags.tab, title: flags.title,
+    size: number('size') ?? 120, x: number('x'), y: number('y'),
+  });
+}
+
+/** Everything an agent needs before its first answer, in one call. */
+async function start() {
+  const ctx = await dispatch('getContext', { brief: true });
+  if (!ctx.ok) return ctx;
+  const c = ctx.result;
+  const waiting = notes.pendingBatches(ROOT, sessionId()).flatMap((b) => b.notes);
+  return {
+    ok: true,
+    reader: {
+      ...(c.editMode ? { editing: true } : {}),
+      ...(c.lightbox ? { fullScreen: c.lightbox } : {}),
+      panes: c.openPanes.map((p) => (p.empty ? { empty: true } : {
+        page: p.pageTitle, pageId: p.pageId, ...(p.path ? { path: p.path, parentId: p.parentId } : {}),
+        ...(p.isActive && c.openPanes.length > 1 ? { active: true } : {}),
+        ...(p.pdf ? { pdf: { file: p.pdf.fileName, page: p.pdf.currentPage, selected: p.pdf.selectedText } } : {}),
+        ...(p.focusedBlockId ? { focusedOn: p.focusedBlockId } : {}),
+        onScreen: p.visibleBlocks.map((b) => ({
+          blockId: b.id, type: b.activeTabType ?? b.type, title: b.section ?? b.title ?? undefined,
+          ...(b.activeTab && b.activeTab !== 'main' ? { tabId: b.activeTab } : {}),
+          ...(b.tabs?.length > 1 ? { tabs: b.tabs.length } : {}),
+          ...(b.text ? { text: b.text.length > 600 ? `${b.text.slice(0, 600)}...` : b.text } : {}),
+          ...(b.selection ? { selected: b.selection } : {}),
+        })),
+        ...(p.closedToggles ? { closedToggles: p.closedToggles } : {}),
+      })),
+    },
+    questionsWaiting: waiting.length,
+    ...(waiting.length ? { next: 'Run pnpm diaflex inbox to claim and answer them.' } : {}),
+    guides: GUIDES,
+  };
 }
 
 async function main() {
@@ -693,14 +840,15 @@ async function main() {
       pageRef: flags.page, blockId: flags.block, tab: flags.tab || positional.join(' ') || undefined,
     });
   } else if (sub === 'mappings') {
-    out = await dispatch('listPages');
-    if (out.ok) {
-      const pages = out.result.pages;
-      const root = pages.find(p => !p.parentId && p.title === 'Mappings');
-      const ids = new Set(root ? [root.id] : []);
-      for (const id of ids) for (const p of pages) if (p.parentId === id) ids.add(p.id);
-      out.result = pages.filter(p => ids.has(p.id));
-    }
+    const { positional, flags } = parseFlags(rest);
+    out = await dispatch('mappings', { query: positional.join(' '), page: flags.page });
+  } else if (sub === 'find') {
+    const { positional, flags } = parseFlags(rest);
+    const query = positional.join(' ').trim();
+    out = query ? await dispatch('find', { query, root: flags.in, limit: flags.limit })
+      : { ok: false, error: 'Pass words to look for, such as pnpm diaflex find "split brain".' };
+  } else if (sub === 'start') {
+    out = await start();
   } else if (sub === 'pages') {
     out = await dispatch('listPages');
   } else if (sub === 'create') {
@@ -739,14 +887,27 @@ async function main() {
     const { positional, flags } = parseFlags(rest);
     const pack = await loadPack(positional[0], flags.items);
     out = flags.list
-      ? { ok: true, result: (pack.libraryItems ?? pack.library ?? []).map(item => item.name || item.id || '(unnamed)') }
+      ? { ok: true, result: pack.libraryItems.map(item => `${item.number} ${item.name}`) }
       : await dispatch('importLibrary', { pack });
   } else if (sub === 'library') {
-    out = await dispatch('searchLibrary', { query: rest.join(' ') });
+    out = await runLibrary(rest);
+  } else if (sub === 'save-item') {
+    const { positional, flags } = parseFlags(rest);
+    const name = positional.join(' ').trim();
+    if (!name || typeof flags.page !== 'string' || typeof flags.block !== 'string') {
+      throw new Error('Use save-item "<name>" --page <id> --block <id> [--tab <title|id>] [--ids "a,b"] [--replace].');
+    }
+    out = await dispatch('saveLibraryItem', {
+      name, pageRef: flags.page, blockId: flags.block, ...(flags.tab ? { tab: String(flags.tab) } : {}),
+      ...(flags.ids ? { ids: String(flags.ids).split(',').map(id => id.trim()).filter(Boolean) } : {}),
+      ...(flags.replace ? { replace: true } : {}),
+    });
+  } else if (sub === 'insert') {
+    out = await runInsert(rest);
   } else if (sub === 'render' || sub === 'preview') {
     const { positional, flags } = parseFlags(rest);
     const item = sub === 'preview' ? positional.shift() : undefined;
-    if (sub === 'preview' && !item) throw new Error('Supply an item ID from diaflex library.');
+    if (sub === 'preview' && !item) throw new Error('Supply an item ID from pnpm diaflex library <words>.');
     const outPath = positional[0] || path.join(tmpdir(), `diaflex-render-${Date.now()}.png`);
     const pdfPageNum = flags['pdf-page'] ? parseInt(String(flags['pdf-page']), 10) : NaN;
     const args = {
@@ -770,7 +931,7 @@ async function main() {
       ...(flags.live ? { live: true } : {}),
     };
     if (Object.keys(scene).length) args.scene = scene;
-    out = item ? await dispatch('previewLibrary', { id: item }) : await dispatch('renderBlock', args);
+    out = item ? await dispatch('previewLibrary', { items: await libraryPicks([{ id: item }]) }) : await dispatch('renderBlock', args);
     if (out.ok && out.result?.dataURL?.startsWith('data:image/png;base64,')) {
       const b64 = out.result.dataURL.slice('data:image/png;base64,'.length);
       const absOut = path.resolve(outPath);
@@ -825,6 +986,31 @@ async function main() {
       );
       return;
     }
+  } else if (sub === 'toggle') {
+    const { values: flags, positionals } = parseArgs({
+      args: rest, allowPositionals: true, options: {
+        title: { type: 'string' }, page: { type: 'string' }, block: { type: 'string' },
+        'after-text': { type: 'string' }, inside: { type: 'string' }, file: { type: 'string' },
+      },
+    });
+    const [noteId] = positionals;
+    const note = noteId && notes.readNote(ROOT, noteId);
+    if (positionals.length > 1 || !flags.title?.trim() || (noteId && (flags.page || flags.block || flags.inside))
+      || (!noteId && !flags.page?.trim()) || flags.block?.trim() === '' || flags.inside?.trim() === '') {
+      throw new Error('Use toggle <noteId> or toggle --page <id> [--block <id>] with --title "<question>".');
+    }
+    if (noteId && (!note?.anchor?.pageId || !note.anchor.blockId)) throw new Error('Choose a note anchored to a page block.');
+    const markdown = flags.file ? fs.readFileSync(flags.file, 'utf8') : await readStdin();
+    if (!markdown.trim()) throw new Error('Supply nonempty Markdown with --file path.md or pipe it into stdin.');
+    // A highlight across blocks is anchored to the last one, so only that part of the text is in it.
+    const quote = note?.anchor?.blockType === 'markdown'
+      ? note.capture.parts?.[0]?.text ?? note.anchor.hits?.[0]?.text ?? note.capture.text : undefined;
+    out = await dispatch('insertToggle', {
+      pageRef: note?.anchor?.pageId ?? flags.page, title: flags.title.trim(), markdown,
+      afterBlockId: note?.anchor?.blockId ?? flags.block, parentToggleId: flags.inside,
+      afterText: flags['after-text'] ?? (quote?.trim() || undefined),
+      textOffset: flags['after-text'] == null ? note?.anchor?.textOffset : undefined,
+    });
   } else if (sub === 'nest') {
     const { positional, flags } = parseFlags(rest);
     const note = notes.readNote(ROOT, positional[0] ?? '');

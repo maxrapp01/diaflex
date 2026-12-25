@@ -4,7 +4,7 @@ import { PAGE_DRAG_TYPE, planPaneDrop, type PaneDrop } from '../utils/paneDrop';
 import { isCanvas, listCanvasTabs } from '../utils/sketchTabs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AiLinkIndicator } from './AiLinkIndicator';
-import { ArrowLeftRight, ArrowUpDown, ChevronDown, ChevronUp, Eye, Inbox, PanelLeftOpen, Pencil, Redo2, ScanSearch, Search, Undo2 } from 'lucide-react';
+import { ArrowLeftRight, ArrowUpDown, ChevronDown, ChevronUp, Eye, Inbox, PanelLeftOpen, Pencil, Redo2, ScanSearch, Search, Undo2, UnfoldHorizontal } from 'lucide-react';
 import { TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
 import { isAnyListenerAlive, openNoteCount, useNotesSnapshot } from '../notes/useNotes';
 import { COLOR_MAP } from '../grammar/visualGrammar';
@@ -96,7 +96,10 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
   const notesOpenCount = openNoteCount(notesSnap);
   const notesListening = isAnyListenerAlive(notesSnap);
 
-
+  const [fullWidthText, setFullWidthText] = useState(() => {
+    try { return localStorage.getItem('diaflex.fullWidthText') === 'true'; }
+    catch { return false; }
+  });
   const [toolbarHidden, setToolbarHidden] = useState(() => {
     try { return localStorage.getItem('diaflex.toolbarHidden') === 'true'; }
     catch { return false; }
@@ -310,7 +313,7 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
   const mountedPanes = [...visiblePanes].sort((a, b) => a.id.localeCompare(b.id));
 
   return (
-    <main className="workspace-main">
+    <main className={`workspace-main${fullWidthText ? ' full-width-text' : ''}`}>
       <div className="workspace-topbar" hidden={toolbarHidden}>
         <div className="topbar-left">
           {!toolbarHidden && toolbarToggle}
@@ -379,6 +382,21 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
               </button>
             </div>
           )}
+
+          <button
+            type="button"
+            className={`icon-btn${fullWidthText ? ' active' : ''}`}
+            aria-label="Full width text"
+            aria-pressed={fullWidthText}
+            title={fullWidthText ? 'Center text in each pane' : 'Use full width text in all panes'}
+            onClick={() => {
+              setFullWidthText(!fullWidthText);
+              try { localStorage.setItem('diaflex.fullWidthText', String(!fullWidthText)); }
+              catch { /* Keep the session preference if storage is unavailable. */ }
+            }}
+          >
+            <UnfoldHorizontal size={15} />
+          </button>
 
           <button
             type="button"

@@ -10,7 +10,7 @@ import type {
   PageItem,
   SketchData,
 } from '../types/model';
-import { flattenLeafBlocks, normalizeColumnRatios } from '../utils/pageBlocks';
+import { asColumnChildren, flattenLeafBlocks, mapLeafBlocks, normalizeColumnRatios } from '../utils/pageBlocks';
 import { resolvePageRef, wikiLinkRegex } from '../utils/pageLinks';
 import { parseMermaidToDiagram } from './parser';
 import { serializeDiagramToMermaid, type DiagramLayoutMeta } from './serializer';
@@ -112,25 +112,24 @@ export function exportPageToMarkdown(
 ): string {
   const sections: string[] = [`# ${page.title}`];
 
-  for (const block of page.blocks) {
-    if (block.type === 'columns') {
-      const ratios = normalizeColumnRatios(block.columns.length, block.ratios)
-        .map((r) => Math.round(r * 100))
-        .join(',');
-      const colChunks = block.columns.map((col) =>
-        col
-          .map((leaf) => exportLeafBlockToMarkdown(leaf, options))
-          .filter((s): s is string => Boolean(s))
-          .join('\n\n')
-      );
-      sections.push(
-        `<!-- columns: ${ratios} -->\n${colChunks.join('\n\n<!-- col -->\n\n')}\n<!-- /columns -->`
-      );
-    } else {
-      const rendered = exportLeafBlockToMarkdown(block, options);
-      if (rendered) sections.push(rendered);
-    }
+  function renderBlocks(blocks: PageBlock[]): string {
+    return blocks.map((block) => {
+      if (block.type === 'toggle') {
+        const title = block.title.replace(/[\r\n]+/g, ' ').replace(/&/g, '&amp;').replace(/-->/g, '--&gt;');
+        return `<!-- toggle: ${title} -->\n${renderBlocks(block.blocks)}\n<!-- /toggle -->`;
+      }
+      if (block.type === 'columns') {
+        const ratios = normalizeColumnRatios(block.columns.length, block.ratios)
+          .map((r) => Math.round(r * 100))
+          .join(',');
+        const columns = block.columns.map(renderBlocks).join('\n\n<!-- col -->\n\n');
+        return `<!-- columns: ${ratios} -->\n${columns}\n<!-- /columns -->`;
+      }
+      return exportLeafBlockToMarkdown(block, options);
+    }).filter(Boolean).join('\n\n');
   }
+  const body = renderBlocks(page.blocks);
+  if (body) sections.push(body);
 
   // Append child directory links if any
   const children = Object.values(allPages)
@@ -176,6 +175,20 @@ export async function pageDownload(page: PageItem, pages: Record<string, PageIte
   return exportPageToMarkdown(page, pages, { ...options, sketchAssetPaths });
 }
 
+// The portable copy can use a browser's own disclosure control without Diaflex.
+function* portableBlocks(blocks: PageBlock[]): Generator<LeafBlock | string> {
+  for (const b of blocks) {
+    if (b.type === 'toggle') {
+      const title = b.title.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      yield `<details><summary>${title}</summary>`;
+      yield* portableBlocks(b.blocks);
+      yield '</details>';
+    } else if (b.type === 'columns') {
+      for (const col of b.columns) yield* portableBlocks(col);
+    } else yield b;
+  }
+}
+
 /** Reading copy for ordinary Markdown viewers. The editable exports stay separate. */
 export async function exportPortablePage(
   page: PageItem,
@@ -185,7 +198,11 @@ export async function exportPortablePage(
   const zip = new JSZip();
   const sections = [`# ${page.title}`];
   let assetNumber = 0;
-  for (const block of flattenLeafBlocks(page.blocks)) {
+  for (const block of portableBlocks(page.blocks)) {
+    if (typeof block === 'string') {
+      sections.push(block);
+      continue;
+    }
     if (block.type === 'markdown') {
       let content = block.content;
       for (const { json, start, end } of inlineSketches(content).reverse()) {
@@ -326,8 +343,10 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
   const blocks: LeafBlock[] = [];
   // Optional <!-- diagram|sketch: Title --> before (or <!-- sketch-tab: Title --> for a follow-up tab of the
   // previous sketch), optional <!-- sketch-main-tab: Title -->, optional legacy <!-- diaflex:layout {...} --> after
+  // Match literal code fences as well. A longer outer fence can show a complete
+  // toggle example, including a Mermaid or Excalidraw fence, as editable text.
   const fenceRegex =
-    /(?:<!--\s*(diagram|sketch|sketch-tab|diagram-tab|scene|scene-tab):\s*([^\n]+?)\s*-->\s*\r?\n)?(?:<!--\s*(?:diagram|sketch|scene)-main-tab:\s*([^\n]+?)\s*-->\s*\r?\n)?```(mermaid|excalidraw|sketch|scene)[^\S\n]*\r?\n([\s\S]*?)```(?:\s*\r?\n<!--\s*diaflex:layout\s+(\{[\s\S]*?\})\s*-->)?/g;
+    /(?:<!--\s*(diagram|sketch|sketch-tab|diagram-tab|scene|scene-tab):\s*([^\n]+?)\s*-->\s*\r?\n)?(?:<!--\s*(?:diagram|sketch|scene)-main-tab:\s*([^\n]+?)\s*-->\s*\r?\n)?^[ \t]*```(mermaid|excalidraw|sketch|scene)[^\S\n]*\r?\n([\s\S]*?)```(?:\s*\r?\n<!--\s*diaflex:layout\s+(\{[\s\S]*?\})\s*-->)?|^[ \t]*(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t]*\7[ \t]*\r?$|(?![\s\S]))/gm;
 
   let textStart = 0;
   let diagramCount = 0;
@@ -339,6 +358,7 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
   };
 
   while ((match = fenceRegex.exec(body)) !== null) {
+    if (match[7]) continue;
     const commentKind = match[1]?.toLowerCase();
     const commentTitle = match[2]?.trim();
     const mainTabTitle = match[3]?.trim();
@@ -460,51 +480,74 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
 }
 
 /**
- * Splits Markdown into text blocks, live diagram blocks, live sketch blocks, and multi-column rows:
- * - `<!-- columns --> ... <!-- col --> ... <!-- /columns -->` becomes a ColumnsBlock
- * - ```mermaid flowchart or sequence fences become DiagramBlocks
- * - ```excalidraw / ```sketch JSON fences become SketchBlocks
+ * Match nested toggle and column delimiters before parsing the leaf blocks.
+ * A parent consumes a child only on its matching close, so an unfinished
+ * container stays editable Markdown instead of swallowing the rest of a page.
  */
 export function splitMarkdownIntoBlocks(body: string): PageBlock[] {
-  const columnsRegex = /<!--\s*columns(?:\s*:\s*([0-9.,\s]+))?\s*-->([\s\S]*?)<!--\s*\/columns\s*-->/g;
-  const out: PageBlock[] = [];
-  let cursor = 0;
-  let match: RegExpExecArray | null;
-
-  while ((match = columnsRegex.exec(body)) !== null) {
-    const before = body.slice(cursor, match.index);
-    if (before.trim()) out.push(...splitLeafMarkdownBlocks(before));
-
-    const rawParts = match[2].split(/<!--\s*col\s*-->/);
-    const cols: LeafBlock[][] = rawParts.slice(0, 3).map(part => splitLeafMarkdownBlocks(part));
-
-    if (cols.length >= 2) {
-      const parsedRatios = match[1]
-        ? match[1]
-            .split(',')
-            .map((s) => parseFloat(s.trim()))
-            .filter((n) => Number.isFinite(n) && n > 0)
-        : undefined;
-      out.push({
-        id: blockId(),
-        type: 'columns',
-        columns: cols,
-        ratios: normalizeColumnRatios(cols.length, parsedRatios),
-      });
-    } else if (cols[0]) {
-      out.push(...cols[0]);
+  type Frame = {
+    type: 'page' | 'columns' | 'toggle';
+    label: string;
+    open: number;
+    start: number;
+    blocks: PageBlock[];
+    columns: PageBlock[][];
+  };
+  const root: Frame = { type: 'page', label: '', open: 0, start: 0, blocks: [], columns: [] };
+  const stack = [root];
+  const appendText = (frame: Frame, end: number) => {
+    frame.blocks.push(...splitLeafMarkdownBlocks(body.slice(frame.start, end)));
+  };
+  // Skip code examples, including longer backtick fences and tilde fences.
+  const markers = /^[ \t]*(`{3,}|~{3,})(.*)$|`+[^`\n]+`+|<!--[ \t]*(toggle|columns|col|\/toggle|\/columns)[ \t]*(?::([^\r\n]*?))?-->/gm;
+  let fence = '';
+  for (const match of body.matchAll(markers)) {
+    const [, delimiter, info, kind, label = ''] = match;
+    if (delimiter) {
+      if (!fence) fence = delimiter;
+      else if (delimiter.startsWith(fence) && !info.trim()) fence = '';
+      continue;
     }
-    cursor = columnsRegex.lastIndex;
+    if (fence || !kind) continue;
+    const current = stack.at(-1)!;
+    const end = match.index + match[0].length;
+    if (kind === 'toggle' || kind === 'columns') {
+      if (kind === 'columns' && /[^0-9.,\s]/.test(label)) continue;
+      stack.push({ type: kind, label: label.trim(), open: match.index, start: end, blocks: [], columns: [] });
+    } else if (kind === 'col' && current.type === 'columns' && !label) {
+      appendText(current, match.index);
+      current.columns.push(current.blocks);
+      current.blocks = [];
+      current.start = end;
+    } else if (kind === '/' + current.type && !label) {
+      stack.pop();
+      const parent = stack.at(-1)!;
+      appendText(parent, current.open);
+      appendText(current, match.index);
+      if (current.type === 'toggle') {
+        const title = current.label.replace(/--&gt;/g, '-->').replace(/&amp;/g, '&') || 'Details';
+        parent.blocks.push({ id: blockId(), type: 'toggle', title, blocks: current.blocks });
+      } else {
+        const columns = [...current.columns, current.blocks].map(asColumnChildren);
+        if (columns.length === 1) parent.blocks.push(...columns[0]);
+        else if (columns.length > 3) {
+          // Unsupported column count. Keep all of the source, including extra columns.
+          parent.blocks.push({ id: blockId(), type: 'markdown', content: body.slice(current.open, end) });
+        } else {
+          const ratios = current.label.split(',').map(Number).filter(n => Number.isFinite(n) && n > 0);
+          parent.blocks.push({ id: blockId(), type: 'columns', columns, ratios: normalizeColumnRatios(columns.length, ratios) });
+        }
+      }
+      parent.start = end;
+    }
   }
-
-  const tail = body.slice(cursor);
-  if (tail.trim()) out.push(...splitLeafMarkdownBlocks(tail));
-  return out;
+  appendText(root, body.length);
+  return root.blocks;
 }
 
 /**
  * Hydrates any compact/skeleton SketchBlocks produced by `splitMarkdownIntoBlocks` into full
- * Excalidraw elements (converting `label`, `start`/`end` bindings, etc.), including inside columns.
+ * Excalidraw elements (converting `label`, `start`/`end` bindings, etc.), including inside toggles and columns.
  */
 export async function hydrateParsedSketchBlocks(blocks: PageBlock[]): Promise<PageBlock[]> {
   const hydrateLeaf = async (b: LeafBlock): Promise<LeafBlock> => {
@@ -524,20 +567,13 @@ export async function hydrateParsedSketchBlocks(blocks: PageBlock[]): Promise<Pa
     return tabs ? { ...main, tabs } : main;
   };
 
-  const hasSketch = flattenLeafBlocks(blocks).some(
+  const sketches = flattenLeafBlocks(blocks).filter(
     (b) => isCanvas(b) && listCanvasTabs(b).some((t) => 'sketch' in t && t.sketch.elements.length > 0)
   );
-  if (!hasSketch) return blocks;
-
-  return Promise.all(
-    blocks.map(async (b) => {
-      if (b.type === 'columns') {
-        const columns = await Promise.all(b.columns.map((col) => Promise.all(col.map(hydrateLeaf))));
-        return { ...b, columns };
-      }
-      return hydrateLeaf(b);
-    })
-  );
+  if (!sketches.length) return blocks;
+  const hydrated = await Promise.all(sketches.map(hydrateLeaf));
+  const byId = new Map(hydrated.map(b => [b.id, b]));
+  return mapLeafBlocks(blocks, b => byId.get(b.id) ?? b);
 }
 
 /**

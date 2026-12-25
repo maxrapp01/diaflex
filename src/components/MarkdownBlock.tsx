@@ -89,6 +89,26 @@ function guessSourceOffset(content: string, x: number, y: number): number | null
   return null;
 }
 
+/**
+ * Replacing the text of a block resets the browser's scroll anchor. Remember the paragraph at the
+ * top of the screen, and return a function that puts it back where it was.
+ */
+function readingPlace(el: HTMLElement): (() => void) | undefined {
+  const scroller = el.closest<HTMLElement>('.pane-body');
+  if (!scroller || !el.childElementCount) return;
+  const top = scroller.getBoundingClientRect().top;
+  // The block starts on screen, so its own top is already a steady anchor.
+  if (el.getBoundingClientRect().top >= top) return;
+  const reading = Array.from(el.children).find(child => child.getBoundingClientRect().bottom > top);
+  if (!reading) return;
+  const { textContent: text, tagName } = reading;
+  const offset = reading.getBoundingClientRect().top;
+  return () => {
+    const same = Array.from(el.children).filter(child => child.tagName === tagName && child.textContent === text);
+    if (same.length === 1) scroller.scrollTop += same[0].getBoundingClientRect().top - offset;
+  };
+}
+
 const CellEditor: React.FC<{
   initial: string;
   style: React.CSSProperties;
@@ -225,9 +245,11 @@ export const MarkdownBlockView: React.FC<MarkdownBlockProps> = ({
       return;
     }
     let cancelled = false;
+    const place = readingPlace(el);
     void safeSetHTML(el, html).then(() => {
       if (cancelled) return;
       hydrateVisualTokens(el);
+      place?.();
       setRendered({ html, slots: Array.from(el.querySelectorAll<HTMLElement>('.inline-slot')), tables: Array.from(el.querySelectorAll<HTMLElement>('.md-table-block')) });
     });
     return () => {

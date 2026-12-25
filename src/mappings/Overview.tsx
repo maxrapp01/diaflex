@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronRight, Maximize, Minus, Plus, Search, Share2, X } from 'lucide-react';
 import { useWorkspace } from '../store/workspaceStore';
-import { layoutGraph, mappingGraph, type Graph, type Point, type Source } from './graph';
+import { connections, firstSentence, layoutGraph, mappingGraph, type Graph, type Point, type Source } from './graph';
 import './overview.css';
 
 export const ShowOverview = createContext<() => void>(() => {});
@@ -31,7 +31,7 @@ export function MappingOverview({ close }: { close: () => void }) {
 const colors = ['#2386df', '#0aab89', '#df7c34', '#ae5ddf', '#de5677', '#809e32'];
 const ink = (n: Point) => n.branch < 0 ? 'var(--accent)' : colors[n.branch % colors.length];
 const flat = (label: string) => label.replace(/\s+/g, ' ').trim();
-const empty: Graph = { nodes: [], links: [], diagrams: 0, pages: 0 };
+const empty: Graph = { nodes: [], links: [], diagrams: 0, pages: 0, parents: new Map(), start: undefined };
 
 function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }) {
   const { state, openPage, setActiveSketchTab } = useWorkspace();
@@ -39,53 +39,72 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
   const canvas = useRef<SVGSVGElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [size, resize] = useState({ w: 1, h: 1 });
-  const [view, move] = useState({ x: 0, y: 0, zoom: 1 });
+  // Null fits the whole map. After that the view stays put while the map changes.
+  const [view, move] = useState<{ x: number; y: number; scale: number } | null>(null);
   const [query, setQuery] = useState('');
   const [cursor, setCursor] = useState(0);
   const [hover, setHover] = useState('');
   const [selected, setSelected] = useState('');
   const { nodes, links } = graph;
-  const active = nodes.find(n => n.id === selected);
-  const hot = nodes.find(n => n.id === hover) ?? active;
-  const neighbors = (p: Point) => links.filter(l => l.source === p || l.target === p);
+  const byId = useMemo(() => new Map(nodes.map(n => [n.id, n])), [nodes]);
+  const near = useMemo(() => connections(graph), [graph]);
+  const active = byId.get(selected);
+  const hot = byId.get(hover) ?? active;
+  const neighbors = (p: Point) => near.get(p) ?? [];
   const neighborhood = (p?: Point) => new Set(p ? [p, ...neighbors(p).flatMap(l => [l.source, l.target])] : []);
-  const related = neighborhood(hot);
+  const related = useMemo(() => neighborhood(hot), [hot, near]);
+  const pinned = useMemo(() => neighborhood(active), [active, near]);
   const needle = query.trim().toLowerCase();
-  const results = needle ? nodes.filter(n =>
-    [n.label, ...n.sources.map(s => s.label), state.pages[n.pageId ?? '']?.title ?? '']
-      .some(v => flat(v).toLowerCase().includes(needle))
-  ).sort((a,b) => Number(flat(b.label).toLowerCase().startsWith(needle)) -
-    Number(flat(a.label).toLowerCase().startsWith(needle))).slice(0, 8) : [];
+  const searching = Boolean(needle);
+  const index = useMemo(() => searching ? nodes.map(p => ({
+    p, label: flat(p.label).toLowerCase(),
+    text: [...p.sources.map(s => s.label), state.pages[p.pageId ?? '']?.title ?? ''].map(flat).join('\n').toLowerCase(),
+  })) : [], [searching, nodes, state.pages]);
+  const results = useMemo(() => {
+    // Best matches first: names that start with the words, then concepts before examples.
+    const ranked: Point[][] = [[], [], [], []];
+    if (needle) for (const { p, label, text } of index) {
+      if (!label.includes(needle) && !text.includes(needle)) continue;
+      ranked[(label.startsWith(needle) ? 0 : 2) + Number(p.detail)].push(p);
+    }
+    return ranked.flat().slice(0, 8);
+  }, [index, needle]);
   const { w, h } = size;
   const bounds = useMemo(() => {
-    const xs = nodes.map(n => n.x), ys = nodes.map(n => n.y);
-    const minX = Math.min(0, ...xs), maxX = Math.max(0, ...xs);
-    const minY = Math.min(0, ...ys), maxY = Math.max(0, ...ys);
+    let minX = 0, maxX = 0, minY = 0, maxY = 0;
+    for (const { x, y } of nodes) {
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    }
     return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, width: maxX - minX, height: maxY - minY };
   }, [nodes]);
-  const fit = Math.max(.01, Math.min(1.4, (w - Math.min(180, w / 3)) / (bounds.width || 1),
+  const fit = Math.max(.001, Math.min(1.4, (w - Math.min(180, w / 3)) / (bounds.width || 1),
     (h - Math.min(145, h / 3)) / (bounds.height || 1)));
-  const scale = view.zoom * fit;
-  const x = (p: Point) => w / 2 + (p.x - bounds.x - view.x) * scale;
-  const y = (p: Point) => h / 2 + (p.y - bounds.y - view.y) * scale - 10;
+  const at = view ?? { x: bounds.x, y: bounds.y, scale: fit };
+  const { scale } = at;
+  const x = (p: Point) => w / 2 + (p.x - at.x) * scale;
+  const y = (p: Point) => h / 2 + (p.y - at.y) * scale - 10;
   const density = Math.min(1.55, Math.max(.34, Math.sqrt(scale / .48)));
-  const radius = (p: Point) => p.major ? 10 * Math.max(.78, density) : (p.pageId ? 7.5 : 5) * density;
+  // Examples come forward once there is room, or when the reader selects something beside them.
+  const zoomedIn = scale >= .85;
+  const faint = (p: Point) => p.detail && !zoomedIn && !related.has(p) && !pinned.has(p);
+  const radius = (p: Point) => faint(p) ? 3 * density : p.major ? 10 * Math.max(.78, density) : (p.pageId ? 7.5 : 5) * density;
   const zoom = (factor: number, dx = 0, dy = 0) => {
     setHover('');
     move(prev => {
-      const next = Math.max(.45, Math.min(Math.max(10, 3 / fit), prev.zoom * factor));
-      const offset = (1 / prev.zoom - 1 / next) / fit;
-      return { zoom: next, x: prev.x + dx * offset, y: prev.y + dy * offset };
+      const from = prev ?? at;
+      const next = Math.max(.45 * fit, Math.min(Math.max(10 * fit, 3), from.scale * factor));
+      const offset = 1 / from.scale - 1 / next;
+      return { scale: next, x: from.x + dx * offset, y: from.y + dy * offset };
     });
   };
   const reset = () => {
-    move({ x: 0, y: 0, zoom: 1 });
+    move(null);
     setHover(''); setSelected(''); setQuery('');
   };
   function focus(p: Point) {
-    const next = Math.max(1.6, .94 / fit);
-    move({ x: p.x - bounds.x + (w > 700 ? 150 : 0) / (fit * next),
-      y: p.y - bounds.y + (w > 700 ? 0 : 100) / (fit * next), zoom: next });
+    const next = Math.max(1.6 * fit, .94);
+    move({ x: p.x + (w > 700 ? 150 : 0) / next, y: p.y + (w > 700 ? 0 : 100) / next, scale: next });
     setQuery(''); setSelected(p.id); setHover('');
     canvas.current?.focus();
   }
@@ -115,24 +134,40 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
     };
     area.addEventListener('wheel', wheel, { passive: false });
     return () => area.removeEventListener('wheel', wheel);
-  }, [fit, w, h]);
+  }, [fit, w, h, bounds]);
 
   const drag = useRef<{ x: number; y: number; id: number; moved: boolean; point?: Point } | null>(null);
   const layout = useMemo(() => {
-    const degree = new Map<Point, number>();
-    for (const l of links) for (const p of [l.source,l.target]) degree.set(p, (degree.get(p) || 0) + 1);
-    const rank = (n: Point) => (n.major ? 100 : n.pageId ? 40 : n.group ? -10 : 0) + (degree.get(n) || 0);
+    const rank = (n: Point) => (n.major ? 1000 : n.detail ? -1000 : n.pageId ? 400 : 0) + (near.get(n)?.length ?? 0);
     return nodes.slice().sort((a,b) => rank(b) - rank(a));
-  }, [graph]);
+  }, [nodes, near]);
+
+  // Far out, only points with room for a label are shown. A line to the nearest visible
+  // point stands in for the hidden steps between, and a count says how much is inside.
+  const stage = Math.floor(Math.log(Math.min(scale, .5)) / Math.log(1.08));
+  const reveal = useMemo(() => {
+    const open = (p: Point) => p.from <= scale || pinned.has(p);
+    const shown = layout.filter(open);
+    const inside = new Map<Point, number>();
+    const lines = links.filter(l => open(l.source) && open(l.target));
+    const shortcuts: { source: Point; target: Point }[] = [];
+    if (shown.length < nodes.length) for (const p of nodes) {
+      let up = p.up;
+      while (up && !open(up)) up = up.up;
+      if (!up) continue;
+      if (!open(p)) inside.set(up, (inside.get(up) ?? 0) + 1);
+      else if (up !== p.up) shortcuts.push({ source: up, target: p });
+    }
+    return { shown, inside, lines, shortcuts };
+  }, [stage, layout, links, pinned]);
 
   // Reserve node footprints first. Labels compete for room in priority order
   // and reappear automatically when the reader zooms closer.
-  const visible = layout.filter(p => x(p) > -150 && x(p) < w + 150 && y(p) > -50 && y(p) < h + 50);
-  const boxes = visible.filter(p => scale > .25 || p.major).map(p => ({ x: x(p), y: y(p), w: radius(p) + 2, h: radius(p) + 2 }));
-  const pinned = neighborhood(active);
+  const visible = reveal.shown.filter(p => x(p) > -150 && x(p) < w + 150 && y(p) > -50 && y(p) < h + 50);
+  const boxes = visible.filter(p => !faint(p)).map(p => ({ x: x(p), y: y(p), w: radius(p) + 2, h: radius(p) + 2 }));
   const labels = visible.slice().sort((a,b) => Number(pinned.has(b)) - Number(pinned.has(a)) ||
     Number(b === active) - Number(a === active)).map(p => {
-    if (!p.major && !pinned.has(p) && scale < (p.pageId ? .17 : p.group ? .85 : .29)) return;
+    if (faint(p) || (p.group && scale < .85 && !pinned.has(p))) return;
     const label = flat(p.label);
     const [first, next] = p.label.split('\n');
     const short = next && !first.endsWith(' and') && next.includes(' ') ? first : label;
@@ -140,21 +175,25 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
     const max = scale > .85 || pinned.has(p) ? 54 : 36;
     const title = scale > .85 || pinned.has(p) ? label : short;
     const display = title.length > max ? title.slice(0, max - 1).trim() + '…' : title;
-    const width = display.length * font * .28 + 5, height = font / 2 + 4;
+    const hidden = reveal.inside.get(p);
+    const count = hidden ? ' +' + hidden.toLocaleString('en-US') : '';
+    const width = (display.length + count.length) * font * .28 + 5, height = font / 2 + 4;
     const offset = radius(p) + height + 3;
-    const options = [[0, -offset], [0, offset], [width + radius(p) + 4, 0], [-width - radius(p) - 4, 0]];
+    const side = width + radius(p) + 4;
+    const options = [[0, -offset], [0, offset], [side, 0], [-side, 0],
+      [side - 6, -offset], [side - 6, offset], [6 - side, -offset], [6 - side, offset]];
     for (const [dx, dy] of options) {
       const cx = x(p) + dx, cy = y(p) + dy;
       if (cx < width || cx + width > w || cy < height || cy + height > h ||
         boxes.some(b => Math.abs(cx - b.x) < width + b.w && Math.abs(cy - b.y) < height + b.h)) continue;
       boxes.push({ x: cx, y: cy, w: width, h: height });
-      return { p, display, font, cx, cy };
+      return { p, display, count, font, cx, cy };
     }
   });
   if (hot && !labels.some(l => l?.p === hot)) {
     const display = flat(hot.label);
     const pad = Math.min(w / 2, display.length * 3.7 + 6);
-    labels.push({ p: hot, display, font: 13, cx: Math.max(pad, Math.min(w - pad, x(hot))),
+    labels.push({ p: hot, display, count: '', font: 13, cx: Math.max(pad, Math.min(w - pad, x(hot))),
       cy: y(hot) + (y(hot) < 35 ? 24 : -24) });
   }
   const captions = hot ? neighbors(hot).flatMap(l => {
@@ -169,10 +208,10 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
     }
     return [];
   }) : [];
-  const opacity = (p: Point) => hot && !related.has(p) ? .23 : 1;
+  const opacity = (p: Point) => hot && !related.has(p) ? .23 : faint(p) ? .45 : 1;
   const nodeAt = (e: React.PointerEvent<SVGSVGElement>) => {
     const id = (e.target as Element).closest('[data-point]')?.getAttribute('data-point');
-    if (id) return nodes.find(n => n.id === id);
+    if (id) return byId.get(id);
     const rect = e.currentTarget.getBoundingClientRect();
     const px = e.clientX - rect.left, py = e.clientY - rect.top;
     let best: Point | undefined, distance = Infinity;
@@ -185,22 +224,23 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
     }
     return best;
   };
-  // Pack equal styles into paths in map coordinates. Moving the viewport
-  // updates a single transform and leaves thousands of segments untouched.
-  const paths = useMemo(() => {
-    const groups = new Map<string, { d: string; stroke: string; weight: number; alpha: number; dash?: string }>();
-    for (const {source: a, target: b, kind} of links) {
-      const lit = hot === a || hot === b;
-      const stroke = lit ? ink(hot!) : ink(b);
-      const weight = lit ? 2.4 : a.major ? 2 : 1.35;
-      const alpha = lit ? 1 : hot ? .09 : kind === 'group' ? .32 : .54;
-      const dash = kind === 'group' ? '2 4' : kind === 'nested' ? '6 4' : undefined;
-      const key = [stroke, weight, alpha, dash].join('/');
-      if (!groups.has(key)) groups.set(key, { d: '', stroke, weight, alpha, dash });
-      groups.get(key)!.d += `M${a.x.toFixed(1)} ${a.y.toFixed(1)}L${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
-    }
-    return [...groups.values()];
-  }, [links, hot]);
+  // Pack equal styles into paths in map coordinates, leaving out lines off screen.
+  const paths = new Map<string, { d: string; stroke: string; weight: number; alpha: number; dash?: string }>();
+  const reachX = (w / 2 + 40) / scale, reachY = (h / 2 + 50) / scale;
+  function line(a: Point, b: Point, kind: string) {
+    if (Math.min(a.x, b.x) > at.x + reachX || Math.max(a.x, b.x) < at.x - reachX ||
+      Math.min(a.y, b.y) > at.y + reachY || Math.max(a.y, b.y) < at.y - reachY) return;
+    const lit = hot === a || hot === b;
+    const stroke = lit ? ink(hot!) : ink(b);
+    const weight = lit ? 2.4 : a.major ? 2 : 1.35;
+    const alpha = lit ? 1 : hot ? .09 : faint(a) || faint(b) ? .2 : kind === 'group' ? .32 : .54;
+    const dash = kind === 'group' ? '2 4' : kind === 'nested' ? '6 4' : undefined;
+    const key = [stroke, weight, alpha, dash].join('/');
+    if (!paths.has(key)) paths.set(key, { d: '', stroke, weight, alpha, dash });
+    paths.get(key)!.d += `M${a.x.toFixed(1)} ${a.y.toFixed(1)}L${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+  }
+  for (const l of reveal.lines) line(l.source, l.target, l.kind);
+  for (const l of reveal.shortcuts) line(l.source, l.target, 'nested');
   const dots = new Map<string, { d: string; color: string; alpha: number; width: number }>();
   function dot(p: Point, color: string, width: number, alpha = opacity(p)) {
     const key = [color, width, alpha].join('/');
@@ -215,6 +255,12 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
   for (const p of visible) {
     if (p.pageId || p.group) dot(p, 'var(--bg-canvas)', radius(p) * (p.group ? 1.45 : .72));
   }
+  const linked = active?.pageId ? state.pages[active.pageId] : undefined;
+  const sentence = linked && firstSentence(linked, state.pages);
+  const name = active ? flat(active.label.split('\n')[0]).toLowerCase() : '';
+  const title = linked ? flat(linked.title).toLowerCase() : '';
+  // A point can open a page about something wider. Then say whose words these are.
+  const meaning = sentence && (name.includes(title) || title.includes(name) ? sentence : `${linked.title}: ${sentence}`);
   return <dialog ref={dialog} className="mapping-overview" aria-label="Mappings overview"
     onCancel={e => { e.preventDefault(); close(); }}
     onKeyDown={e => {
@@ -260,7 +306,7 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
           if (e.key === '0') reset();
           const dx = Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft');
           const dy = Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp');
-          if (dx || dy) move(v => ({ ...v, x: v.x + dx * 65 / scale, y: v.y + dy * 65 / scale }));
+          if (dx || dy) move(v => ({ scale, ...v, x: (v ?? at).x + dx * 65 / scale, y: (v ?? at).y + dy * 65 / scale }));
         }}
         onDoubleClick={e => {
           if (active) focus(active);
@@ -279,7 +325,7 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
           if (!d.moved && Math.hypot(dx, dy) < 4) return;
           d.moved = true; d.x = e.clientX; d.y = e.clientY;
           setHover('');
-          move(v => ({ ...v, x: v.x - dx / scale, y: v.y - dy / scale }));
+          move(v => ({ scale, ...v, x: (v ?? at).x - dx / scale, y: (v ?? at).y - dy / scale }));
         }}
         onPointerLeave={() => setHover('')}
         onLostPointerCapture={e => { if (drag.current?.id === e.pointerId) drag.current = null; }}
@@ -292,9 +338,9 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
           else if (w <= 700 || x(d.point) > w - 320) focus(d.point);
           else setSelected(d.point.id);
         }}>
-        <g transform={`translate(${w / 2 - (bounds.x + view.x) * scale} ${h / 2 - (bounds.y + view.y) * scale - 10}) scale(${scale})`}
+        <g transform={`translate(${w / 2 - at.x * scale} ${h / 2 - at.y * scale - 10}) scale(${scale})`}
           fill="none" pointerEvents="none">
-          {paths.map((l, i) => <path key={i} d={l.d} stroke={l.stroke} opacity={l.alpha}
+          {[...paths.values()].map((l, i) => <path key={i} d={l.d} stroke={l.stroke} opacity={l.alpha}
             vectorEffect="non-scaling-stroke" strokeDasharray={l.dash} strokeWidth={l.weight * Math.min(1, density + .16)} />)}
           {[...dots.values()].map((d,i) => <path key={i} d={d.d} stroke={d.color} strokeWidth={d.width}
             vectorEffect="non-scaling-stroke" opacity={d.alpha} strokeLinecap="round" />)}
@@ -304,17 +350,19 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
         {labels.map(l => l && <text key={l.p.id} x={l.cx} y={l.cy} data-point={l.p.id}
           fontSize={l.font} fontWeight={l.p.major || l.p === hot ? 700 : l.p.pageId ? 600 : 450}
           fill={l.p.major || l.p === hot ? 'var(--text-primary)' : 'var(--text-secondary)'}
-          opacity={opacity(l.p)}>{l.display}</text>)}
+          opacity={opacity(l.p)}>{l.display}{l.count && <tspan className="map-count">{l.count}</tspan>}</text>)}
       </svg>
       {!nodes.length && <p className="map-empty">No diagrams in Mappings yet.</p>}
       {active && <aside key={active.id} className="scroller">
         <button className="map-dismiss" aria-label="Clear selection" onClick={() => { setSelected(''); setHover(''); }}><X size={16} /></button>
-        <small><i style={{ background: ink(active) }} />{active.group ? 'Group' : state.pages[active.sources[0]?.pageId]?.title ?? 'Page'}</small>
+        <small><i style={{ background: ink(active) }} />{active.group ? 'Group' :
+          (active.detail && active.sources.length ? 'Example in ' : '') + (state.pages[active.sources[0]?.pageId]?.title ?? 'Page')}</small>
         <h2>{active.label}</h2>
+        {meaning && <p>{meaning}</p>}
         {active.pageId && <button className="map-open" onClick={() => visit(active.pageId!)}>
           <ArrowUpRight size={15} />Open {state.pages[active.pageId].title}</button>}
         {neighbors(active).length > 0 && <h3>Connections</h3>}
-        {neighbors(active).map((l,i) => {
+        {neighbors(active).slice(0, 60).map((l,i) => {
           const target = l.source === active ? l.target : l.source;
           const arrow = l.direction === 'both' ? '↔' : l.direction === 'none' && l.kind === 'edge' ? '·' : target === l.target ? '→' : '←';
           return <button className="map-link" key={i} onClick={() => focus(target)}>
@@ -322,6 +370,7 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
             <div>{l.label && <small>{l.label}</small>}{flat(target.label)}</div>
           </button>;
         })}
+        {neighbors(active).length > 60 && <small>{neighbors(active).length - 60} more on the map</small>}
         {active.sources.length > 0 && <h3>Source diagrams</h3>}
         {active.sources.map((s,i) => <button className="map-link" key={i} onClick={() => visit(s.pageId, s)}>
           <ArrowUpRight size={15} /><div><small>{state.pages[s.pageId].title}</small>{s.title}{s.label !== active.label && <small>{flat(s.label)}</small>}</div>
@@ -329,7 +378,7 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
       </aside>}
       <div className="map-zoom">
         <button aria-label="Zoom out" onClick={() => zoom(1/1.35)}><Minus size={16} /></button>
-        <span>{Math.round(view.zoom * 100)}%</span>
+        <span>{Math.round(scale / fit * 100)}%</span>
         <button aria-label="Zoom in" onClick={() => zoom(1.35)}><Plus size={16} /></button>
         <button title="Fit all (0)" aria-label="Fit all" onClick={reset}><Maximize size={15} /></button>
       </div>

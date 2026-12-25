@@ -7,7 +7,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { overlayHost } from '../notes/overlayHost';
 import { CornerDownLeft, Pencil, RotateCcw, Sparkles, Type, Workflow, X } from 'lucide-react';
-import type { Rect } from '../notes/captureContext';
+import { viewRect, type Rect } from '../notes/captureContext';
 import { DEPTH_LABELS, type NoteAnchor, type NoteIntent, type NoteIntentMode } from '../notes/notesTypes';
 
 /** One picked piece in the ask box (region captures) */
@@ -27,7 +27,7 @@ export interface DraftImages {
 }
 
 export interface CaptureDraft {
-  kind: 'text' | 'region';
+  kind: 'text' | 'region' | 'page';
   /** Highlighted text (text captures) */
   text?: string;
   /** Union of everything captured, used to place the box */
@@ -90,11 +90,16 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, route, onSubmit, onCl
       const width = el.offsetWidth;
       const vw = window.innerWidth;
       const vh = window.innerHeight;
-      const r = draft.rect;
+      // The pane can change size while the box is open. A picked region stays where it was.
+      const r = (draft.kind === 'page' && viewRect()) || draft.rect;
       const gap = 14;
       let left: number;
       let top: number;
-      if (r.x + r.width + gap + width <= vw - 8) {
+      if (draft.kind === 'page') {
+        // Low in the pane, like a chat composer, so the lesson stays readable above it.
+        left = r.x + (r.width - width) / 2;
+        top = r.y + r.height - h - 24;
+      } else if (r.x + r.width + gap + width <= vw - 8) {
         left = r.x + r.width + gap;
         top = r.y;
       } else if (r.x - gap - width >= 8) {
@@ -120,7 +125,7 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, route, onSubmit, onCl
       resize.disconnect();
       window.removeEventListener('resize', position);
     };
-  }, [draft.rect]);
+  }, [draft.kind, draft.rect]);
 
   useLayoutEffect(() => { saveCapture(draft); }, [draft]);
   useLayoutEffect(() => {
@@ -149,8 +154,15 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, route, onSubmit, onCl
     textRef.current?.focus();
   };
 
+  // With nothing selected, an empty question gives the agent nothing to explain.
+  const blank = draft.kind === 'page' && !question.trim() && !(depth && draft.anchor);
+
   const submit = async (status: 'queued' | 'sent') => {
     if (busy) return;
+    if (blank) {
+      textRef.current?.focus();
+      return;
+    }
     if (status === 'sent' && route.needsChoice) {
       popRef.current?.querySelector<HTMLSelectElement>('.send-destination select')?.focus();
       return;
@@ -169,6 +181,11 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, route, onSubmit, onCl
   const onKeyDown = (e: React.KeyboardEvent) => {
     e.stopPropagation();
     if (e.nativeEvent.isComposing) return;
+    // Still holding the Space that opened the box
+    if (e.repeat && e.code === 'Space' && !question) {
+      e.preventDefault();
+      return;
+    }
     if (e.key === 'Escape') {
       e.preventDefault();
       onClose();
@@ -204,7 +221,7 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, route, onSubmit, onCl
         className="ask-popup"
         style={{ left: pos.left, top: pos.top }}
         role="dialog"
-        aria-label="Ask about this capture"
+        aria-label={draft.kind === 'page' ? 'Ask anything' : 'Ask about this capture'}
         onKeyDown={onKeyDown}
       >
         <div className="ask-head">
@@ -215,13 +232,13 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, route, onSubmit, onCl
                 {label.block && <span> &gt; {label.block}</span>}
               </>
             ) : (
-              'Capture'
+              draft.kind === 'page' ? 'New question' : 'Capture'
             )}
           </span>
           <select
             className={depth ? 'has-choice' : ''}
             aria-label="Explanation depth"
-            title="Depth relative to the selection"
+            title={draft.kind === 'page' ? 'Depth relative to this page' : 'Depth relative to the selection'}
             disabled={busy}
             value={depth ?? ''}
             onChange={(e) => {
@@ -259,7 +276,7 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, route, onSubmit, onCl
             aria-label="Question"
             disabled={busy}
             rows={2}
-            placeholder={variant === 'map' ? 'Map the selection or name a term…' : parts.length > 1 ? 'Ask about picks by number' : 'Ask a question…'}
+            placeholder={draft.kind === 'page' ? 'A new topic, or “I’m lost”, “go deeper”, “next”…' : variant === 'map' ? 'Map the selection or name a term…' : parts.length > 1 ? 'Ask about picks by number' : 'Ask a question…'}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
           />
@@ -289,7 +306,8 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, route, onSubmit, onCl
               const selected = placement(variant) === item.variant;
               return (
                 <button key={item.variant} type="button" disabled={busy} aria-pressed={selected}
-                  title={item.variant === 'nest' ? nestHelp : item.hint}
+                  title={item.variant === 'nest' ? nestHelp : item.variant === 'map' && draft.kind === 'page'
+                    ? 'Add the answer to an existing or nested diagram in Mappings' : item.hint}
                   onClick={() => choose({ mode, depth, variant: selected ? undefined : item.variant })}>
                   {item.label}
                 </button>
@@ -315,7 +333,7 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, route, onSubmit, onCl
             <button
               type="button"
               className="btn btn-sm ask-btn"
-              disabled={busy}
+              disabled={busy || blank}
               title="Save to the queue (⌘↵)"
               onClick={() => void submit('queued')}
             >
@@ -324,7 +342,7 @@ export const AskPopup: React.FC<AskPopupProps> = ({ draft, route, onSubmit, onCl
             <button
               type="button"
               className="btn btn-sm btn-primary ask-btn"
-              disabled={busy || route.needsChoice}
+              disabled={busy || blank || route.needsChoice}
               title={route.needsChoice ? 'Choose a chat first' : 'Send to ' + route.label + ' (↵)'}
               onClick={() => void submit('sent')}
             >

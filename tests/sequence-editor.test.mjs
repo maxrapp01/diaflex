@@ -70,3 +70,64 @@ test('sequence controls edit message order, number and participant roles', {
   assert.match(lane, /%% @lane sg_/);
   assert.deepEqual(errors, []);
 });
+
+test('older workspaces keep the example team legend out of unrelated diagrams', {
+  skip: !chromium && 'requires Playwright',
+}, async t => {
+  const { page, url } = await openBrowser(t);
+  const teams = { blue: 'Orders team', teal: 'Platform team', orange: 'Data team', purple: 'Third-party' };
+  await page.addInitScript(colorKey => {
+    if (localStorage.getItem('diaflex.workspace.v3')) return;
+    localStorage.setItem('diaflex.workspace.v3', JSON.stringify({
+      pages: {
+        root: { id: 'root', title: 'Queue', parentId: null, order: 0, updatedAt: 1, blocks: [] },
+        'pg-order': {
+          id: 'pg-order', title: 'My edited example', parentId: null, order: 1, updatedAt: 2,
+          blocks: [{ type: 'diagram', id: 'blk-order-diag', diagram: {
+            direction: 'LR', nodes: [], edges: [], subgraphs: [], legend: { teal: 'My team' },
+          } }],
+        },
+      },
+      panes: [{ id: 'a', pageId: 'root' }], layoutMode: 'single', colorKey,
+    }));
+  }, teams);
+  await page.goto(url);
+  await page.waitForFunction(() => window.diaflex);
+  const mermaid = [
+    'sequenceDiagram', 'participant A as Worker 1', 'participant Q as Queue', 'participant B as Worker 2',
+    'A->>Q: Request', 'Q-->>B: Retry', '%% @participantColor A orange', '%% @participantColor Q blue',
+    '%% @participantColor B teal',
+  ].join('\n');
+  const write = args => page.evaluate(args => window.diaflex.upsertDiagram('root', args), args);
+  const source = () => page.evaluate(() => window.diaflex.getPage('root').blocks[0].mermaid);
+  const { blockId } = await write({ mermaid });
+  const card = page.locator('[data-block-id="' + blockId + '"] .diagram-card');
+  await card.locator('[data-node-id="Q"]').waitFor();
+  assert.doesNotMatch(await source(), /@legend/);
+  assert.equal(await card.locator('.canvas-legend-row').count(), 0);
+  await write({ blockId, mermaid: mermaid + '\n%% @legend blue Coordinator' });
+  await card.getByText('Coordinator', { exact: true }).waitFor();
+  assert.match(await source(), /@legend blue Coordinator/);
+  assert.doesNotMatch(await source(), /Data team|Platform team/);
+  const sample = await page.evaluate(() => window.diaflex.getPage('pg-order').blocks[0].mermaid);
+  assert.match(sample, /@legend blue Orders team/);
+  assert.match(sample, /@legend teal My team/);
+
+  // A modified old key and a preset entered deliberately after migration both survive.
+  const storageKey = 'diaflex.workspace.v3';
+  await page.waitForFunction(k => JSON.parse(localStorage.getItem(k)).pages.root.blocks[0]?.diagram.legend?.blue === 'Coordinator', storageKey);
+  const saved = await page.evaluate(k => JSON.parse(localStorage.getItem(k)), storageKey);
+  assert.deepEqual(saved.colorKey, {});
+  for (const state of [
+    { ...saved, colorKeyVersion: undefined, colorKey: { ...teams, teal: 'Retry' } },
+    { ...saved, colorKey: teams },
+  ]) {
+    await page.evaluate(([k, state]) => localStorage.setItem(k, JSON.stringify(state)), [storageKey, state]);
+    await page.reload();
+    await page.waitForFunction(() => window.diaflex);
+    const code = await source();
+    assert.match(code, /@legend blue Coordinator/);
+    assert.match(code, /@legend orange Data team/);
+    assert.ok(code.includes('@legend teal ' + state.colorKey.teal));
+  }
+});

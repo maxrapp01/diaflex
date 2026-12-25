@@ -1,3 +1,4 @@
+import { flattenLeafBlocks } from '../utils/pageBlocks';
 import { isCanvas, listCanvasTabs } from '../utils/sketchTabs';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { TriangleAlert, X } from 'lucide-react';
@@ -91,7 +92,7 @@ export const ColorKeyModal: React.FC<ColorKeyModalProps> = ({ open, onClose }) =
   const overrideCounts = useMemo(() => {
     const counts: Partial<Record<ColorName, number>> = {};
     for (const page of Object.values(state.pages)) {
-      for (const b of page.blocks) {
+      for (const b of flattenLeafBlocks(page.blocks)) {
         if (!isCanvas(b)) continue;
         for (const t of listCanvasTabs(b)) {
           if (!('diagram' in t) || !t.diagram.legend) continue;

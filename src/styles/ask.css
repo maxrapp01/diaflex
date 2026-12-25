@@ -179,7 +179,7 @@
 }
 
 .notes-agent-help {
-  margin: 10px 14px 0;
+  margin: 10px 14px;
   line-height: 1.5;
   color: var(--text-secondary);
 }

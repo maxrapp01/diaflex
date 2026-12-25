@@ -7,7 +7,7 @@ import { liveSceneView } from '../scene/liveView';
 
 import { getBlockSelection, getPdfViewState } from '../bridge/liveContext';
 import type { PageBlock, PageItem, WorkspaceState } from '../types/model';
-import { findBlockById } from '../utils/pageBlocks';
+import { findBlockById, isColumnChild } from '../utils/pageBlocks';
 import { canvasView, isCanvas } from '../utils/sketchTabs';
 import type { NoteAnchor, NoteBlockHit } from './notesTypes';
 
@@ -36,7 +36,7 @@ interface ContextInput {
 }
 
 function blockTitle(block: PageBlock): string | undefined {
-  if (isCanvas(block)) return block.title || undefined;
+  if (isCanvas(block) || block.type === 'toggle') return block.title || undefined;
   if (block.type === 'markdown') {
     const clean = (l: string) =>
       l
@@ -75,7 +75,7 @@ function describeBlock(
   const out: ReturnType<typeof describeBlock> = {
     blockId,
     blockType: block.type,
-    inColumn: !page.blocks.includes(block),
+    inColumn: isColumnChild(page.blocks, block.id),
     blockTitle: blockTitle(block),
   };
   if (isCanvas(block)) {
@@ -143,9 +143,40 @@ export function readTextSelection(input: ContextInput): { text: string; rect: Re
           }
         }
       }
+      // A highlight across blocks is answered where it ends, after everything it refers to.
+      const across = selectedBlocks(range, el, owner.page);
+      if (across.length) {
+        const last = across.pop()!;
+        Object.assign(anchor, describeBlock(input, owner.page, last.blockId, owner.paneId));
+        anchor.hits = [last, ...across];
+      }
     }
   }
   return { text: text.length > 4000 ? `${text.slice(0, 4000)}...` : text, rect, anchor };
+}
+
+const isClosedToggle = (el: HTMLElement) =>
+  el.querySelector('.toggle-summary')?.getAttribute('aria-expanded') === 'false';
+
+/** The leaf blocks a highlight runs through, each with its own part of the text */
+function selectedBlocks(range: Range, root: Element, page: PageItem): NoteBlockHit[] {
+  const hits: NoteBlockHit[] = [];
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-block-id]'))) {
+    if (!range.intersectsNode(el)) continue;
+    const block = findBlockById(page.blocks, el.dataset.blockId!);
+    if (!block || block.type === 'columns' || block.type === 'toggle') continue;
+    const part = document.createRange();
+    part.selectNodeContents(el);
+    if (part.compareBoundaryPoints(Range.START_TO_START, range) < 0) part.setStart(range.startContainer, range.startOffset);
+    if (part.compareBoundaryPoints(Range.END_TO_END, range) > 0) part.setEnd(range.endContainer, range.endOffset);
+    const text = part.toString().trim();
+    // A highlight that ends at the very start of a block selected nothing in it.
+    if (text) hits.push({
+      pageId: page.id, blockId: block.id, blockType: block.type, title: blockTitle(block), text: text.slice(0, 2000), coverage: 0,
+    });
+  }
+  const total = hits.reduce((n, hit) => n + hit.text!.length, 0);
+  return hits.map(hit => ({ ...hit, coverage: Math.round(hit.text!.length / total * 100) / 100 }));
 }
 
 /** Which panes / pages / blocks the region covers, the largest overlap first */
@@ -195,7 +226,8 @@ export function anchorForRegion(input: ContextInput, region: Rect): NoteAnchor |
     const owner = pageOfElement(input, el);
     if (!owner) continue;
     const block = findBlockById(owner.page.blocks, blockId);
-    if (!block || block.type === 'columns') continue;
+    // Containers also cover the selection. Anchor to the actual content inside them.
+    if (!block || block.type === 'columns' || (block.type === 'toggle' && !isClosedToggle(el))) continue;
     if (cov > bestCoverage) {
       bestCoverage = cov;
       hitPane = pane;
@@ -247,6 +279,103 @@ export function anchorForRegion(input: ContextInput, region: Rect): NoteAnchor |
       coverage: Math.round(Math.min(1, hit.coverage) * 100) / 100,
     }));
   }
+  return anchor;
+}
+
+/** What the reader is looking at: the popped-out canvas, else the active pane */
+export function viewRect(): Rect | null {
+  const el =
+    document.querySelector<HTMLElement>('dialog.diagram-lightbox[open] .diagram-canvas-host') ??
+    document.querySelector<HTMLElement>('dialog.diagram-lightbox[open]') ??
+    document.querySelector<HTMLElement>('.app-shell .pane-shell.is-active') ??
+    document.querySelector<HTMLElement>('.app-shell [data-pane-id]');
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return { x: r.left, y: r.top, width: r.width, height: r.height };
+}
+
+/** The rendered Markdown inside the view, and the heading it sits under */
+function visibleProse(block: Element, view: DOMRect): { title?: string; text?: string } {
+  const prose = block.querySelector('.md-prose');
+  if (!prose) return {};
+  // Long lists and tables can run past the screen, so look at their rows.
+  const rows = Array.from(prose.children).flatMap(el =>
+    el.matches('ul, ol') ? Array.from(el.children) : el.querySelector('tr') ? Array.from(el.querySelectorAll('tr')) : [el]);
+  let above: string | undefined;
+  let title: string | undefined;
+  const text: string[] = [];
+  for (const el of rows) {
+    const r = el.getBoundingClientRect();
+    const content = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
+    if (!content) continue;
+    const heading = /^H[1-6]$/.test(el.tagName);
+    if (r.bottom <= view.top + 4) {
+      if (heading) above = content;
+    } else if (r.top < view.bottom - 4) {
+      if (heading && !title && !text.length) title = content;
+      text.push(content);
+    }
+  }
+  return { title: title ?? above, text: text.join('\n').slice(0, 1500) || undefined };
+}
+
+/** Blocks a reader can see in a pane, top to bottom. Closed toggles count, open ones are their contents. */
+export function blocksOnScreen(pane: HTMLElement, page: PageItem, view?: Rect): NoteBlockHit[] {
+  const clip = (pane.querySelector('.pane-body') ?? pane).getBoundingClientRect();
+  const hits: NoteBlockHit[] = [];
+  for (const el of Array.from(pane.querySelectorAll<HTMLElement>('[data-block-id]'))) {
+    const block = findBlockById(page.blocks, el.dataset.blockId!);
+    if (!block || block.type === 'columns') continue;
+    if (block.type === 'toggle' && !isClosedToggle(el)) continue;
+    const box = el.getBoundingClientRect();
+    const visible = intersect(clip, box);
+    if (!visible || (view && !intersect(view, box))) continue;
+    const prose = block.type === 'markdown' ? visibleProse(el, clip) : {};
+    // Only its margin is on screen.
+    if (block.type === 'markdown' && !prose.text) continue;
+    hits.push({
+      pageId: page.id,
+      blockId: block.id,
+      blockType: block.type,
+      title: prose.title ?? blockTitle(block),
+      ...(prose.text ? { text: prose.text } : {}),
+      coverage: Math.round(Math.min(1, visible / Math.max(1, clip.width * clip.height)) * 100) / 100,
+    });
+  }
+  return hits;
+}
+
+/**
+ * The page behind a question typed with nothing selected. The blocks on screen are context,
+ * never a target, so the anchor lists them in `hits` and has no primary block.
+ */
+export function anchorForView(input: ContextInput, view: Rect): NoteAnchor | null {
+  const seen = anchorForRegion(input, view);
+  if (!seen) return null;
+  const page = input.state.pages[seen.pageId];
+  const anchor: NoteAnchor = {
+    ...(seen.paneId ? { paneId: seen.paneId } : {}),
+    pageId: seen.pageId,
+    pageTitle: seen.pageTitle,
+    ...(seen.blockType === 'pdf' ? { blockType: 'pdf', pdfPage: seen.pdfPage } : {}),
+  };
+  const describe = (hit: NoteBlockHit): NoteBlockHit => {
+    const block = findBlockById(page.blocks, hit.blockId);
+    if (!isCanvas(block)) return hit;
+    const { type, activeTab } = canvasView(block, input.activeSketchTabs[block.id]);
+    return { ...hit, blockType: type, tabId: activeTab.id, title: activeTab.title || hit.title };
+  };
+
+  // A popped-out canvas is the whole view.
+  if (input.lightbox && seen.blockId && !seen.hits) {
+    anchor.hits = [describe({ pageId: page.id, blockId: seen.blockId, blockType: seen.blockType ?? '', coverage: 1 })];
+    return anchor;
+  }
+
+  const pane = seen.paneId && document.querySelector<HTMLElement>(`.app-shell [data-pane-id="${CSS.escape(seen.paneId)}"]`);
+  if (!pane) return anchor;
+  const hits = blocksOnScreen(pane, page, view).map(describe);
+  if (hits.length > 0) anchor.hits = hits.slice(0, 12);
   return anchor;
 }
 

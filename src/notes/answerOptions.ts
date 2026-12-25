@@ -1,6 +1,6 @@
 import type { NoteAnchor, NoteIntent, NoteIntentMode } from './notesTypes';
 
-export const formats = { auto: 'Auto', draw: 'Draw', diagram: 'Diagram', write: 'Write' } as const;
+export const formats = { auto: 'Auto', draw: 'Sketch', diagram: 'Diagram', write: 'Write' } as const;
 
 type Variant = NonNullable<NoteIntent['variant']>;
 type Option = { variant: Variant; label: string; canRework?: boolean; hint?: string };
@@ -24,11 +24,14 @@ export function answerOptions(anchor: NoteAnchor | null, mode: NoteIntentMode): 
     if (canvas && anchor.blockType !== 'scene' && mode === sourceMode) {
       options.push({ variant: 'extend', label: 'Extend' });
     } else if (canvas && anchor.blockType === 'diagram' && mode === 'draw') {
-      options.push({ variant: 'overlay', label: 'On diagram', hint: 'Add a drawing you can hide' });
+      options.push({ variant: 'overlay', label: 'On diagram', hint: 'Add an overlay you can hide' });
     }
     // The existing note protocol uses new-tab for a new visual below prose too.
     options.push({ variant: 'new-tab', label: canvas ? 'New tab' : 'Below', canRework: canvas });
     options.push({ variant: 'nest', label: 'Nest' });
+  }
+  if (block && mode !== 'auto') {
+    options.push({ variant: 'toggle', label: 'Toggle', hint: 'Put the answer in a collapsible section below the selection' });
   }
   if (mode === 'diagram') options.push({ variant: 'map', label: 'Mappings', hint: 'Connect the selection to an existing or nested diagram in Mappings' });
   return options;

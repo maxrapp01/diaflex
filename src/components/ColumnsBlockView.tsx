@@ -6,25 +6,26 @@ import {
   ArrowRight,
   ArrowUp,
   Columns2,
+  ListCollapse,
   Plus,
   Rows3,
   Trash2,
   X,
 } from 'lucide-react';
 import { useWorkspace } from '../store/workspaceStore';
-import type { ColumnsBlock, LeafBlock } from '../types/model';
+import type { ColumnsBlock, ColumnChild } from '../types/model';
 import { normalizeColumnRatios } from '../utils/pageBlocks';
 
 interface ColumnsBlockViewProps {
   pageId: string;
   block: ColumnsBlock;
-  renderLeaf: (leaf: LeafBlock) => React.ReactNode;
+  renderChild: (leaf: ColumnChild) => React.ReactNode;
 }
 
 export const ColumnsBlockView: React.FC<ColumnsBlockViewProps> = ({
   pageId,
   block,
-  renderLeaf,
+  renderChild,
 }) => {
   const {
     editMode,
@@ -35,6 +36,7 @@ export const ColumnsBlockView: React.FC<ColumnsBlockViewProps> = ({
     setColumnsRatios,
     moveBlockInColumns,
     deleteBlock,
+    wrapInToggle,
   } = useWorkspace();
 
   const rowRef = useRef<HTMLDivElement | null>(null);
@@ -157,7 +159,7 @@ export const ColumnsBlockView: React.FC<ColumnsBlockViewProps> = ({
                 >
                   {editMode && (
                     <div className="column-item-controls">
-                      {leaf.type !== 'markdown' && <div className="column-tabs"><AddTabButtons pageId={pageId} blockId={leaf.id} /></div>}
+                      {leaf.type !== 'markdown' && leaf.type !== 'toggle' && <div className="column-tabs"><AddTabButtons pageId={pageId} blockId={leaf.id} /></div>}
                       <button
                         type="button"
                         className="icon-btn"
@@ -200,6 +202,12 @@ export const ColumnsBlockView: React.FC<ColumnsBlockViewProps> = ({
                           <ArrowRight size={11} />
                         </button>
                       )}
+                      {leaf.type !== 'toggle' && (
+                        <button type="button" className="icon-btn" title="Wrap in toggle" aria-label="Wrap in toggle"
+                          onClick={() => wrapInToggle(pageId, leaf.id)}>
+                          <ListCollapse size={12} />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="icon-btn danger"
@@ -211,7 +219,7 @@ export const ColumnsBlockView: React.FC<ColumnsBlockViewProps> = ({
                       </button>
                     </div>
                   )}
-                  {renderLeaf(leaf)}
+                  {renderChild(leaf)}
                 </div>
               ))}
 
@@ -244,6 +252,10 @@ export const ColumnsBlockView: React.FC<ColumnsBlockViewProps> = ({
                     onClick={() => addBlockToColumn(pageId, block.id, colIdx, 'scene')}
                   >
                     <Plus size={10} /> 3D
+                  </button>
+                  <button type="button" className="insert-pill"
+                    onClick={() => addBlockToColumn(pageId, block.id, colIdx, 'toggle')}>
+                    <Plus size={10} /> Toggle
                   </button>
                   <button
                     type="button"

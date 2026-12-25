@@ -154,6 +154,100 @@ const LegendEntry: React.FC<{
   );
 };
 
+interface EdgeActions {
+  press: (e: React.PointerEvent, edge: DiagramEdge) => void;
+  rename: (e: React.MouseEvent, edge: DiagramEdge) => void;
+}
+
+/** Arrows and labels only draw again when they change, so moving one node leaves the rest alone. */
+const EdgeLine = React.memo<{
+  edge: DiagramEdge;
+  d: string;
+  selected: boolean;
+  uid: string;
+  actions: React.RefObject<EdgeActions>;
+}>(({ edge, d, selected: isSel, uid, actions }) => {
+  const spec = EDGE_MAP[edge.kind] ?? EDGE_MAP.solid;
+  const strokeColor =
+    edge.kind === 'cross' && !isSel
+      ? 'var(--danger)'
+      : isSel
+      ? 'var(--edge-selected)'
+      : 'var(--edge-stroke)';
+
+  const endMarkerUrl = spec.endMarker
+    ? `url(#${spec.endMarker}${isSel && spec.endMarker !== 'cross' ? '-sel' : ''}-${uid})`
+    : undefined;
+  const startMarkerUrl = spec.startMarker
+    ? `url(#${spec.startMarker}${isSel ? '-sel' : ''}-${uid})`
+    : undefined;
+
+  return (
+    <g
+      data-edge-id={edge.id}
+      onPointerDown={(e) => actions.current.press(e, edge)}
+      onDoubleClick={(e) => actions.current.rename(e, edge)}
+    >
+      {/* Generous invisible hit path */}
+      <path d={d} fill="none" stroke="transparent" strokeWidth={14} style={{ cursor: 'pointer' }} />
+      <path
+        d={d}
+        fill="none"
+        stroke={strokeColor}
+        strokeWidth={isSel ? Math.max(spec.strokeWidth + 0.8, 2.4) : spec.strokeWidth}
+        strokeDasharray={spec.strokeDasharray}
+        markerStart={startMarkerUrl}
+        markerEnd={endMarkerUrl}
+        style={{ pointerEvents: 'none' }}
+      />
+    </g>
+  );
+});
+
+const EdgeLabel = React.memo<{
+  id: string;
+  text?: string;
+  x: number;
+  y: number;
+  tightSpan?: number;
+  selected: boolean;
+}>(({ id, text, x, y, tightSpan, selected: isSel }) => {
+  const wrapMaxW = tightSpan === undefined ? undefined : Math.max(50, Math.round(tightSpan - 8));
+  return (
+    <foreignObject x={x - 75} y={y - 22} width={150} height={44} style={{ overflow: 'visible', pointerEvents: 'none' }}>
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: '100%',
+          height: '100%',
+        }}
+      >
+        <span
+          data-edge-label-id={id}
+          style={{
+            padding: wrapMaxW ? '2px 6px' : '1px 6px',
+            borderRadius: wrapMaxW ? 8 : 999,
+            background: 'var(--edge-label-bg)',
+            border: `1px solid ${isSel ? 'var(--accent)' : 'var(--border-subtle)'}`,
+            color: isSel ? 'var(--accent)' : 'var(--text-secondary)',
+            fontSize: 10.5,
+            fontWeight: 500,
+            lineHeight: 1.2,
+            textAlign: 'center',
+            maxWidth: wrapMaxW,
+            whiteSpace: wrapMaxW ? 'normal' : 'nowrap',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {text}
+        </span>
+      </div>
+    </foreignObject>
+  );
+});
+
 export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
   diagramId,
   drawings,
@@ -267,10 +361,30 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
   );
 
   const sequence = useMemo(() => sequenceGeometry(diagram), [diagram]);
+  // In a large diagram only arrows near the pointer follow a drag. Dropping it routes everything once more.
+  const lastPaths = useRef<ReadonlyMap<string, EdgePath>>(undefined);
+  const dragging = diagram.edges.length > 200 && /^(nodes|subgraph|resize-node|resize-subgraph)$/.test(dragRef.current?.mode ?? '');
   const paths: ReadonlyMap<string, EdgePath> = useMemo(
-    () => sequence?.messages ?? routeEdges(diagram.nodes, diagram.edges),
-    [sequence, diagram.nodes, diagram.edges]
+    () => sequence?.messages ?? routeEdges(diagram.nodes, diagram.edges, {
+      direction: diagram.direction, subgraphs: diagram.subgraphs, previous: dragging ? lastPaths.current : undefined,
+    }),
+    [sequence, diagram.nodes, diagram.edges, diagram.direction, diagram.subgraphs, dragging]
   );
+  lastPaths.current = paths;
+  const edgeActions = useRef<EdgeActions>({ press: () => {}, rename: () => {} });
+  edgeActions.current = {
+    press: (e, edge) => {
+      if (!editable) return;
+      e.stopPropagation();
+      onSelect({ kind: 'edge', id: edge.id });
+    },
+    rename: (e, edge) => {
+      if (!editable) return;
+      e.stopPropagation();
+      setEditingEdgeId(edge.id);
+      setInlineDraft(edge.label ?? '');
+    },
+  };
   const nodeMap = useMemo(() => new Map(diagram.nodes.map((n) => [n.id, n])), [diagram.nodes]);
 
   const sortedSubgraphs = useMemo(() => {
@@ -1214,52 +1328,15 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
           {diagram.edges.map((edge: DiagramEdge) => {
             const path = paths.get(edge.id);
             if (!path) return null;
-            const { d } = path;
-            const spec = EDGE_MAP[edge.kind] ?? EDGE_MAP.solid;
-            const isSel = selection.kind === 'edge' && selection.id === edge.id;
-            const strokeColor =
-              edge.kind === 'cross' && !isSel
-                ? 'var(--danger)'
-                : isSel
-                ? 'var(--edge-selected)'
-                : 'var(--edge-stroke)';
-
-            const endMarkerUrl = spec.endMarker
-              ? `url(#${spec.endMarker}${isSel && spec.endMarker !== 'cross' ? '-sel' : ''}-${uid})`
-              : undefined;
-            const startMarkerUrl = spec.startMarker
-              ? `url(#${spec.startMarker}${isSel ? '-sel' : ''}-${uid})`
-              : undefined;
-
             return (
-              <g
+              <EdgeLine
                 key={edge.id}
-                data-edge-id={edge.id}
-                onPointerDown={(e) => {
-                  if (!editable) return;
-                  e.stopPropagation();
-                  onSelect({ kind: 'edge', id: edge.id });
-                }}
-                onDoubleClick={(e) => {
-                  if (!editable) return;
-                  e.stopPropagation();
-                  setEditingEdgeId(edge.id);
-                  setInlineDraft(edge.label ?? '');
-                }}
-              >
-                {/* Generous invisible hit path */}
-                <path d={d} fill="none" stroke="transparent" strokeWidth={14} style={{ cursor: 'pointer' }} />
-                <path
-                  d={d}
-                  fill="none"
-                  stroke={strokeColor}
-                  strokeWidth={isSel ? Math.max(spec.strokeWidth + 0.8, 2.4) : spec.strokeWidth}
-                  strokeDasharray={spec.strokeDasharray}
-                  markerStart={startMarkerUrl}
-                  markerEnd={endMarkerUrl}
-                  style={{ pointerEvents: 'none' }}
-                />
-              </g>
+                edge={edge}
+                d={path.d}
+                selected={selection.kind === 'edge' && selection.id === edge.id}
+                uid={uid}
+                actions={edgeActions}
+              />
             );
           })}
 
@@ -1510,8 +1587,6 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
             const path = paths.get(edge.id);
             if (!path) return null;
             const { midX, midY, tightSpan } = path;
-            const isSel = selection.kind === 'edge' && selection.id === edge.id;
-            const wrapMaxW = tightSpan === undefined ? undefined : Math.max(50, Math.round(tightSpan - 8));
 
             if (editingEdgeId === edge.id) {
               return (
@@ -1555,44 +1630,15 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
             }
 
             return (
-              <foreignObject
+              <EdgeLabel
                 key={`lbl-${edge.id}`}
-                x={midX - 75}
-                y={midY - 22}
-                width={150}
-                height={44}
-                style={{ overflow: 'visible', pointerEvents: 'none' }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    width: '100%',
-                    height: '100%',
-                  }}
-                >
-                  <span
-                    data-edge-label-id={edge.id}
-                    style={{
-                      padding: wrapMaxW ? '2px 6px' : '1px 6px',
-                      borderRadius: wrapMaxW ? 8 : 999,
-                      background: 'var(--edge-label-bg)',
-                      border: `1px solid ${isSel ? 'var(--accent)' : 'var(--border-subtle)'}`,
-                      color: isSel ? 'var(--accent)' : 'var(--text-secondary)',
-                      fontSize: 10.5,
-                      fontWeight: 500,
-                      lineHeight: 1.2,
-                      textAlign: 'center',
-                      maxWidth: wrapMaxW,
-                      whiteSpace: wrapMaxW ? 'normal' : 'nowrap',
-                      overflowWrap: 'anywhere',
-                    }}
-                  >
-                    {sequence?.messages.get(edge.id)?.label ?? edge.label}
-                  </span>
-                </div>
-              </foreignObject>
+                id={edge.id}
+                text={sequence?.messages.get(edge.id)?.label ?? edge.label}
+                x={midX}
+                y={midY}
+                tightSpan={tightSpan}
+                selected={selection.kind === 'edge' && selection.id === edge.id}
+              />
             );
           })}
 

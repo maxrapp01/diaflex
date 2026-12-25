@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
 import * as notesStore from './scripts/notesStore.mjs';
 import { isLocalRequest } from './scripts/localRequest.mjs';
+import { SavedWorkspace, type WorkspaceChange } from './src/store/workspaceSaves.ts';
 
 interface PendingRequest {
   resolve: (value: { ok: boolean; result?: unknown; error?: string }) => void;
@@ -105,6 +106,21 @@ export function diaflexAiBridgePlugin(): Plugin {
       const pdfFilesDir = path.join(dataDir, 'pdf-files');
       fs.mkdirSync(dataDir, { recursive: true });
 
+      // The last save, ready for the next small change. Dropped as soon as the file on
+      // disk is not the one written here, e.g. after someone restores a backup.
+      let saved: { workspace: SavedWorkspace; stamp: string } | null = null;
+      const workspaceStamp = () => {
+        const { mtimeMs, size, ino } = fs.statSync(workspaceFile);
+        return [mtimeMs, size, ino].join('/');
+      };
+      const saveWorkspace = (workspace: SavedWorkspace, clientId: string): number => {
+        const updatedAt = Date.now();
+        writeFileAtomic(workspaceFile, workspace.text(updatedAt, clientId));
+        saved = { workspace, stamp: workspaceStamp() };
+        broadcastEvent('workspace-updated', { clientId, updatedAt });
+        return updatedAt;
+      };
+
       const broadcastEvent = (event: string, payload: unknown) => {
         const frame = `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`;
         for (const client of Array.from(clients)) {
@@ -138,7 +154,8 @@ export function diaflexAiBridgePlugin(): Plugin {
       const dispatchToTab = (
         action: string,
         args: Record<string, unknown>,
-        timeoutMs = 15000
+        timeoutMs = 15000,
+        waited = false
       ): Promise<{ ok: boolean; result?: unknown; error?: string }> => {
         if (action === 'health') {
           return Promise.resolve({ ok: true, result: health() });
@@ -158,6 +175,17 @@ export function diaflexAiBridgePlugin(): Plugin {
         }
 
         const tab = pickTab();
+        // The page reconnects within a moment of a reload or an app update. Wait for it once.
+        if (!tab && !waited) {
+          return new Promise(resolve => {
+            const started = Date.now();
+            const check = setInterval(() => {
+              if (!pickTab() && Date.now() - started < 5000) return;
+              clearInterval(check);
+              resolve(dispatchToTab(action, args, timeoutMs, true));
+            }, 50);
+          });
+        }
         if (!tab) {
           return Promise.resolve({
             ok: false,
@@ -454,6 +482,13 @@ export function diaflexAiBridgePlugin(): Plugin {
             }
             try {
               const raw = fs.readFileSync(workspaceFile, 'utf8');
+              // Files written here are already the reply. The browser checks the JSON.
+              if (raw.startsWith('{"version":')) {
+                res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                res.write('{"ok":true,"exists":true,');
+                res.end(raw.slice(1));
+                return;
+              }
               const parsedDoc = JSON.parse(raw) as {
                 updatedAt?: number;
                 clientId?: string;
@@ -480,6 +515,7 @@ export function diaflexAiBridgePlugin(): Plugin {
               const raw = await readBody(req);
               const body = JSON.parse(raw) as {
                 clientId?: string;
+                revision?: string;
                 state?: { pages?: unknown; panes?: unknown };
               };
               if (
@@ -492,13 +528,8 @@ export function diaflexAiBridgePlugin(): Plugin {
                 sendJson(res, 400, { ok: false, error: 'Invalid workspace state payload' });
                 return;
               }
-              const updatedAt = Date.now();
               const clientId = typeof body.clientId === 'string' ? body.clientId : '';
-              writeFileAtomic(
-                workspaceFile,
-                JSON.stringify({ version: 1, updatedAt, clientId, state: body.state })
-              );
-              broadcastEvent('workspace-updated', { clientId, updatedAt });
+              const updatedAt = saveWorkspace(new SavedWorkspace(body.state, body.revision ?? ''), clientId);
               sendJson(res, 200, { ok: true, updatedAt });
             } catch (err) {
               sendJson(res, 400, {
@@ -508,6 +539,24 @@ export function diaflexAiBridgePlugin(): Plugin {
             }
             return;
           }
+        }
+
+        // 8b. The same save as a change to the previous one. The file on disk stays whole.
+        if (pathname === '/__diaflex/storage/workspace' && req.method === 'PATCH') {
+          try {
+            const { clientId = '', revision, ...change } = JSON.parse(await readBody(req)) as
+              WorkspaceChange & { clientId?: string; revision?: string };
+            if (!saved || !revision || !change.base || saved.workspace.revision !== change.base ||
+                !fs.existsSync(workspaceFile) || workspaceStamp() !== saved.stamp) {
+              sendJson(res, 409, { ok: false, error: 'This change builds on another save. Send the whole workspace.' });
+              return;
+            }
+            const updatedAt = saveWorkspace(saved.workspace.apply(change, revision), clientId);
+            sendJson(res, 200, { ok: true, updatedAt });
+          } catch (err) {
+            sendJson(res, 400, { ok: false, error: err instanceof Error ? err.message : 'Failed to save workspace' });
+          }
+          return;
         }
 
         if (pathname === '/__diaflex/storage/sketch-files') {

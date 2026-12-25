@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createServer } from 'vite';
-import { layoutGraph, mappingGraph } from '../src/mappings/graph.ts';
+import { firstSentence, layoutGraph, mappingGraph } from '../src/mappings/graph.ts';
 
 const page = (id, title, parentId, blocks = []) => ({ id, title, parentId, order: 0, updatedAt: 1, blocks });
 const node = (id, label, drillDownPageId) => ({ id, label, drillDownPageId });
@@ -44,6 +44,60 @@ test('Overview follows local nesting, mixed tabs and groups, with external links
   assert.ok(graph.links.some(l => l.kind === 'nested' && l.target.label === 'Nested'));
   assert.deepEqual(pages, snapshot);
   assert.deepEqual(layoutGraph(mappingGraph(pages, 'root')), graph);
+});
+
+test('Concepts lead, and the unlinked parts of a worked example step back', () => {
+  const pages = {
+    root: page('root', 'Mappings', null, [diagram('top', data([node('S','Storage','storage')]))]),
+    storage: page('storage', 'Storage', 'root', [diagram('map', data([
+      node('S','Storage'), node('O','Object storage'), node('F','FastFS','fast'),
+    ], [{ source: 'S', target: 'O', kind: 'solid' }, { source: 'S', target: 'F', kind: 'solid' }]))]),
+    fast: page('fast', 'FastFS', 'storage', [diagram('example', data([
+      node('W','Worker A'), node('D','Record store','db'),
+    ], [{ source: 'W', target: 'D', kind: 'solid' }], [{ id: 'G', title: 'Rack' }]))]),
+    db: page('db', 'Record store', 'fast'),
+  };
+  const { nodes } = layoutGraph(mappingGraph(pages, 'root'));
+  assert.deepEqual(nodes.filter(n => n.detail).map(n => n.label).sort(), ['Rack', 'Worker A']);
+  assert.ok(nodes.every(n => n.from === 0), 'a small map is never thinned');
+});
+
+test('A page is introduced by its first plain sentence', () => {
+  const says = content => firstSentence(page('p', 'P', null, [
+    diagram('d', data([])), { type: 'markdown', id: 'm', content },
+  ]), { s3: page('s3', 'Amazon S3', null) });
+  assert.equal(says('# Heading\n\n**Database** · KV\n\nA transactional [key-value](https://x.y) database for [[s3]] and [[q|others]]. More.'),
+    'A transactional key-value database for Amazon S3 and others.');
+  assert.equal(says('**Do I need one? Not for a small team. You do once teams compete.** Rest.'),
+    'Do I need one? Not for a small team. You do once teams compete.');
+  assert.equal(says('- only\n- a list'), undefined);
+});
+
+test('A large map reveals subjects first and keeps its places after an edit', () => {
+  const pages = { root: page('root', 'Mappings', null) };
+  const add = (id, parent, count) => {
+    pages[id] = page(id, 'Topic ' + id, parent, [diagram('d' + id, data(
+      Array.from({ length: count }, (_, i) => node('n' + i, i ? id + ' part ' + i : 'Topic ' + id)),
+      Array.from({ length: count - 1 }, (_, i) => ({ source: 'n0', target: 'n' + (i + 1), kind: 'solid' })),
+    ))]);
+  };
+  for (let i = 0; i < 40; i++) add('t' + i, i < 4 ? 'root' : 't' + i % 4, 12);
+  const graph = layoutGraph(mappingGraph(pages, 'root'));
+  assert.ok(graph.nodes.filter(n => n.major).length === 4 && graph.nodes.every(n => !n.major || n.from === 0));
+  const early = graph.nodes.filter(n => n.from === 0).length;
+  assert.ok(early < graph.nodes.length / 4, early + ' points in the first view');
+  assert.ok(graph.nodes.every(n => Number.isFinite(n.x + n.y) && n.from <= .5));
+
+  const before = new Map(graph.nodes.map(n => [n.id, [n.x, n.y]]));
+  add('fresh', 't2', 6);
+  delete pages.t39;
+  const next = layoutGraph(mappingGraph(pages, 'root'), graph);
+  const fresh = next.nodes.filter(n => !before.has(n.id));
+  assert.equal(fresh.length, 6);
+  for (const n of next.nodes) {
+    if (before.has(n.id)) assert.deepEqual([n.x, n.y], before.get(n.id));
+    else for (const o of next.nodes) assert.ok(o === n || Math.hypot(o.x - n.x, o.y - n.y) > 30, 'overlaps ' + o.label);
+  }
 });
 
 const require = createRequire(import.meta.url);

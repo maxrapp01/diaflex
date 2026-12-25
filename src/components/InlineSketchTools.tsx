@@ -64,7 +64,7 @@ export function InlineSketchTools({ api }: { api: ExcalidrawImperativeAPI }) {
   }
 
   // Keep pointer clicks from stealing the canvas's tool shortcuts.
-  return <div className="inline-sketch-tools" role="group" aria-label="Diagram aids"
+  return <div className="inline-sketch-tools" role="group" aria-label="Sketch aids"
     onMouseDown={event => {
       if ((event.target as Element).closest('button')) event.preventDefault();
     }}>

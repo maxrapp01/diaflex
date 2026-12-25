@@ -22,7 +22,7 @@ Keep this tab open with \`pnpm dev\` running. Open this project in a coding agen
 
 “Read AGENTS.md. In Diaflex, show me a new page comparing two orders with risk scores of 69 and 70. Use the Order Engine diagram.”
 
-For a follow-up, highlight text and press **Space**. **Send** saves your question locally. If no chat is listening, ask your agent to “answer my sent Diaflex notes”. Press **N** for the queue and answer history.
+For a follow-up, highlight text and press **Space**, or press **Space** twice to ask without selecting anything. **Send** saves your question locally. If no chat is listening, ask your agent to “answer my sent Diaflex notes”. Press **N** for the queue and answer history.
 
 ## Build a lesson
 
@@ -31,12 +31,12 @@ For a follow-up, highlight text and press **Space**. **Send** saves your questio
 ## Choose a canvas
 
 - [[pg-grammar|Visual Grammar]] · Compare message order with swimlanes, then drill into a node.
-- [[pg-sketches|Sketches & Whiteboards]] · Draw a worked example and annotate it.
+- [[pg-sketches|Sketches]] · Draw a worked example and annotate it.
 - [[pg-ce474050|3D Scenes]] · Rotate a spiral to see what a top view hides.
 
 ## Use them together
 
-**Can two turns look like one circle?** Start with the prediction in [[pg-132c8345|Markdown]], compare the four views in [[pg-sketches|Sketches & Whiteboards]], then tilt the spiral in [[pg-ce474050|3D Scenes]].
+**Can two turns look like one circle?** Start with the prediction in [[pg-132c8345|Markdown]], compare the four views in [[pg-sketches|Sketches]], then tilt the spiral in [[pg-ce474050|3D Scenes]].
 
 Use **Add** on a canvas to put alternate views in tabs. Use **Nest** on a selected object in Edit when the reader should follow that specific object into a closer view.`
       }
@@ -246,14 +246,14 @@ Click inside the scene, scroll to zoom and right-drag to pan. **Reset** restores
   },
   "pg-aaa7b6d1": {
     "id": "pg-aaa7b6d1",
-    "title": "Drawing overlays",
+    "title": "Diagram overlays",
     "parentId": "pg-sketches",
     "order": 3,
     "blocks": [
       {
         "id": "blk-31cafc7d",
         "type": "markdown",
-        content: `**Same request, different route.** You look up book 42 twice. The cache starts empty. Hide the drawing with the stacked layers button and predict which two steps disappear on the second lookup. Show the drawing to compare both trips.`
+        content: `**Same request, different route.** You look up book 42 twice. The cache starts empty. Hide the overlay with the stacked layers button and predict which two steps disappear on the second lookup. Show the overlay to compare both trips.`
       },
       {
         "id": "blk-a5009add",
@@ -511,14 +511,14 @@ Click inside the scene, scroll to zoom and right-drag to pan. **Reset** restores
         "type": "markdown",
         content: `The dashed arrow connects **two separate requests**. The first saves $18 under \`book:42\`. The second finds that entry, skipping the database query and the cache write. [How lazy loading works](https://docs.aws.amazon.com/AmazonElastiCache/latest/dg/Strategies.html)
 
-**Try a change.** Press Space, select the diamond, then press Enter. Choose **Draw → On diagram** and ask “The database price changed to $21, but the cached $18 hasn't expired. Show which price the next reader sees and why.”
+**Try a change.** Press Space, select the diamond, then press Enter. Choose **Sketch → On diagram** and ask “The database price changed to $21, but the cached $18 hasn't expired. Show which price the next reader sees and why.”
 
 ## Shipping sandbox`
       },
       {
         "id": "blk-78d92e0c",
         "type": "markdown",
-        content: `**Does a $50 cart qualify?** Click the stacked layers icon in the diagram toolbar to **Hide drawing**. Follow the rule, then click **Show drawing** to check your answer.`
+        content: `**Does a $50 cart qualify?** Click the stacked layers icon in the diagram toolbar to **Hide overlay**. Follow the rule, then click **Show overlay** to check your answer.`
       },
       {
         "id": "blk-d20fd1d0",
@@ -719,11 +719,11 @@ Click inside the scene, scroll to zoom and right-drag to pan. **Reset** restores
       {
         "id": "blk-cc6bf635",
         "type": "markdown",
-        content: `**Try another case.** Press Space, select the diamond and press Enter. Choose **Draw → On diagram** and send “Replace the $50 example with a $49 cart. Circle the outcome and show how much more I need.”
+        content: `**Try another case.** Press Space, select the diamond and press Enter. Choose **Sketch → On diagram** and send “Replace the $50 example with a $49 cart. Circle the outcome and show how much more I need.”
 
-The drawing follows the diamond if you move it. Hiding it leaves the [Mermaid flowchart](https://mermaid.js.org/syntax/flowchart.html) intact.
+The overlay follows the diamond if you move it. Hiding it leaves the [Mermaid flowchart](https://mermaid.js.org/syntax/flowchart.html) intact.
 
-[[pg-sketches|Back to Sketches & Whiteboards]]`
+[[pg-sketches|Back to Sketches]]`
       }
     ],
     "createdAt": 1764060000000,
@@ -759,7 +759,7 @@ export const spiralSketch: SketchData = {
     {"id":"ov_sketch","type":"rectangle","x":540,"y":66,"width":231,"height":58,"angle":0,"strokeColor":"#087f5b","backgroundColor":"#b2f2bb","fillStyle":"solid","strokeWidth":2,"strokeStyle":"solid","roughness":1,"opacity":100,"groupIds":[],"frameId":null,"index":"aM","roundness":null,"seed":671884841,"version":3,"versionNonce":220022471,"isDeleted":false,"boundElements":[{"type":"text","id":"dX6b8PgrsY4IIbEnm3WDy"}],"updated":1797421913318,"link":"diaflex://pg-sketch-canvas","locked":false},
     {"id":"pza2_S0z4fh0QCJl0T5gt","type":"text","x":81.10102844238281,"y":83.75,"width":84.79794311523438,"height":22.5,"angle":0,"strokeColor":"#364152","backgroundColor":"transparent","fillStyle":"solid","strokeWidth":2,"strokeStyle":"solid","roughness":1,"opacity":100,"groupIds":[],"frameId":null,"index":"aN","roundness":null,"seed":678785001,"version":4,"versionNonce":1398058281,"isDeleted":false,"boundElements":[],"updated":1797421913318,"link":null,"locked":false,"text":"Markdown","fontSize":18,"fontFamily":5,"textAlign":"center","verticalAlign":"middle","containerId":"ov_md","originalText":"Markdown","autoResize":true,"lineHeight":1.25},
     {"id":"SNcCOCCugFkjJWblCotrG","type":"text","x":317.77904510498047,"y":83.75,"width":143.44190979003906,"height":22.5,"angle":0,"strokeColor":"#1864ab","backgroundColor":"transparent","fillStyle":"solid","strokeWidth":2,"strokeStyle":"solid","roughness":1,"opacity":100,"groupIds":[],"frameId":null,"index":"aO","roundness":null,"seed":1576110793,"version":4,"versionNonce":997643751,"isDeleted":false,"boundElements":[],"updated":1797421913318,"link":null,"locked":false,"text":"Mermaid Diagram","fontSize":18,"fontFamily":5,"textAlign":"center","verticalAlign":"middle","containerId":"ov_diag","originalText":"Mermaid Diagram","autoResize":true,"lineHeight":1.25},
-    {"id":"dX6b8PgrsY4IIbEnm3WDy","type":"text","x":576.2190475463867,"y":83.75,"width":158.56190490722656,"height":22.5,"angle":0,"strokeColor":"#087f5b","backgroundColor":"transparent","fillStyle":"solid","strokeWidth":2,"strokeStyle":"solid","roughness":1,"opacity":100,"groupIds":[],"frameId":null,"index":"aP","roundness":null,"seed":115820969,"version":4,"versionNonce":2088181769,"isDeleted":false,"boundElements":[],"updated":1797421913318,"link":null,"locked":false,"text":"Excalidraw Sketch","fontSize":18,"fontFamily":5,"textAlign":"center","verticalAlign":"middle","containerId":"ov_sketch","originalText":"Excalidraw Sketch","autoResize":true,"lineHeight":1.25}
+    {"id":"dX6b8PgrsY4IIbEnm3WDy","type":"text","x":576.2190475463867,"y":83.75,"width":158.56190490722656,"height":22.5,"angle":0,"strokeColor":"#087f5b","backgroundColor":"transparent","fillStyle":"solid","strokeWidth":2,"strokeStyle":"solid","roughness":1,"opacity":100,"groupIds":[],"frameId":null,"index":"aP","roundness":null,"seed":115820969,"version":4,"versionNonce":2088181769,"isDeleted":false,"boundElements":[],"updated":1797421913318,"link":null,"locked":false,"text":"Sketch","fontSize":18,"fontFamily":5,"textAlign":"center","verticalAlign":"middle","containerId":"ov_sketch","originalText":"Sketch","autoResize":true,"lineHeight":1.25}
   ],
   appState: { viewBackgroundColor: '#ffffff' },
 };

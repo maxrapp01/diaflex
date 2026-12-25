@@ -63,7 +63,7 @@ export const SketchCodeDrawer: React.FC<SketchCodeDrawerProps> = ({ sketch, onAp
     <div className="mermaid-drawer">
       <div className="mermaid-drawer-bar">
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-          <strong style={{ fontSize: 11.5 }}>Excalidraw Source</strong>
+          <strong style={{ fontSize: 11.5 }}>Sketch source</strong>
           <label
             style={{
               display: 'inline-flex',
@@ -73,7 +73,7 @@ export const SketchCodeDrawer: React.FC<SketchCodeDrawerProps> = ({ sketch, onAp
               cursor: 'pointer',
               color: 'var(--text-muted)',
             }}
-            title="Compact (AI) strips Excalidraw boilerplate and collapses labels/bindings. Raw shows full Excalidraw JSON. Both full JSON and { add, update, remove } patches are accepted."
+            title="Compact (AI) strips boilerplate and collapses labels/bindings. Raw shows full Excalidraw JSON. Both full JSON and { add, update, remove } patches are accepted."
           >
             <input
               type="checkbox"
@@ -131,7 +131,7 @@ export const SketchCodeDrawer: React.FC<SketchCodeDrawerProps> = ({ sketch, onAp
       <textarea
         className="mermaid-code-area scroller"
         spellCheck={false}
-        placeholder='Paste compact Excalidraw JSON ({ "elements": [...] }) or an in-place patch ({ "add": [...], "update": [...], "remove": [...] }) and press Cmd+Enter'
+        placeholder='Paste compact sketch JSON ({ "elements": [...] }) or an in-place patch ({ "add": [...], "update": [...], "remove": [...] }) and press Cmd+Enter'
         value={draft}
         onChange={(e) => {
           setDraft(e.target.value);

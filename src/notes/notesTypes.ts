@@ -13,8 +13,8 @@ export type NoteStatus = 'queued' | 'sent' | 'working' | 'done';
 /** How the user wants the answer. `auto` lets the AI pick the best form and place. */
 export type NoteIntentMode = 'auto' | 'draw' | 'diagram' | 'write';
 
-export type DrawVariant = 'overlay' | 'extend' | 'redraw' | 'reframe' | 'new-tab' | 'nest' | 'map';
-export type WriteVariant = 'beside' | 'below' | 'concise' | 'new-page' | 'map';
+export type DrawVariant = 'overlay' | 'extend' | 'redraw' | 'reframe' | 'new-tab' | 'nest' | 'toggle' | 'map';
+export type WriteVariant = 'beside' | 'below' | 'concise' | 'new-page' | 'toggle' | 'map';
 
 export const DEPTH_LABELS = { deeper: 'Deeper', simpler: 'Simpler' } as const;
 
@@ -34,6 +34,10 @@ export interface NoteBlockHit {
   blockId: string;
   blockType: string;
   title?: string;
+  /** Visible canvas tab, recorded when the question was asked without a selection. */
+  tabId?: string;
+  /** Rendered Markdown that was on screen, when asked without a selection. */
+  text?: string;
   /** Fraction (0..1) of the captured region this block covers. */
   coverage: number;
 }
@@ -62,7 +66,8 @@ export interface NoteAnchor {
 }
 
 export interface NoteCapture {
-  kind: 'text' | 'region';
+  /** `page`: a question typed with nothing selected. The anchor says what was on screen. */
+  kind: 'text' | 'region' | 'page';
   /** Highlighted text (text captures), or text found inside the region if cheap to get. */
   text?: string;
   /** Region in CSS pixels of the window at capture time. */
@@ -167,12 +172,13 @@ export interface CreateNoteInput {
 }
 
 export const DRAW_VARIANT_LABELS: Record<DrawVariant, string> = {
-  overlay: 'Draw on diagram',
+  overlay: 'On diagram',
   extend: 'Extend it',
   redraw: 'Redraw clearer',
   reframe: 'Different angle',
   'new-tab': 'New tab',
   nest: 'Nest',
+  toggle: 'Toggle',
   map: 'Mappings',
 };
 
@@ -181,6 +187,7 @@ export const WRITE_VARIANT_LABELS: Record<WriteVariant, string> = {
   below: 'Section below',
   concise: 'Short answer',
   'new-page': 'New page',
+  toggle: 'Toggle',
   map: 'Mappings',
 };
 

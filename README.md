@@ -22,11 +22,11 @@ Open the **Local** URL printed by Vite, usually [localhost:5173](http://localhos
 In a second terminal in the same folder, try the [sample lesson](examples/checkout.md).
 
 ```sh
-pnpm diaflex health
+pnpm diaflex start
 pnpm diaflex create --title "Who reviews the order?" --file examples/checkout.md --reveal
 ```
 
-The first command should report at least one connected tab. The second opens the lesson shown above. It creates a new page each time.
+The first command shows what an agent sees: the page you have open, what is on your screen and which guide covers which task. The second opens the lesson shown above. It creates a new page each time.
 
 ## Ask for an explanation
 
@@ -36,21 +36,39 @@ Open this **same folder** in an agent that can read files and run local commands
 
 For a follow-up, try “Add a sequence diagram in another tab showing both requests” or “Show me what happens if the price changes.” The agent can inspect the open page and edit it in place. Click the browser tab you want it to follow if several are open.
 
+Everything an agent needs comes with the clone, with nothing to install or configure. The instructions are plain Markdown, and the live connection is a terminal command.
+
+| Tool | What it picks up by itself |
+| --- | --- |
+| Claude Code | `CLAUDE.md`, `.claude/skills/` (links to `.agents/skills/`) and the optional hooks in `.claude/settings.json` |
+| Codex, OpenCode, Antigravity | `AGENTS.md` and `.agents/skills/` |
+| Gemini CLI | `GEMINI.md`, which includes `AGENTS.md` |
+| GitHub Copilot | `.github/copilot-instructions.md` |
+| Anything else that can run commands | Ask it to read `AGENTS.md`, as in the prompt above |
+
 ### Ask about one part of a page or PDF
 
-1. Highlight text and press **Space**, or press **Space** and mark a region. Type a question and choose **Send**. **Queue** saves a draft for later.
+1. Highlight text and press **Space**, or press **Space** and mark a region. To ask about anything else, press **Space** twice with nothing selected. It works for a new topic or a follow-up such as “I’m lost”. Type a question and choose **Send**. **Queue** saves a draft for later.
 2. **Send saves a local request.** If no chat is listening, tell your agent “Read AGENTS.md and answer my sent Diaflex notes.” It can do this once without a background process.
 3. Press **N** for the queue. Open **History** to jump to the answer. The pinned **Notes** page is a separate study index. Ask “add this to Notes” for a reminder or “map this” for a concept in **Mappings**.
 
 For automatic pickup, explicitly ask the agent to “listen for my Diaflex notes” or use `/listen` if available. Background support varies by tool. See the [listener instructions](.agents/skills/listen/SKILL.md) for setup and stopping.
 
+### Keep an explanation folded into the page
+
+Highlight a phrase and press **Space**. Choose **Write**, **Sketch** or **Diagram**, then **Toggle**. Ask your agent to answer the sent note. The answer appears collapsed below the selected paragraph. Click the chevron or open the answer from History.
+
+To make one yourself, switch to **Edit** and choose **Add Toggle**. Name it, press **Enter**, then use **+** beside the title to add text, diagrams, sketches, 3D scenes, columns or another toggle. Add images in the sketch editor. **Wrap in toggle** folds an existing block, and **Unwrap toggle** puts the contents back on the page. Each pane remembers which toggles you opened during this session.
+
+[See a Markdown example and the command for inserting an explanation](.agents/skills/diaflex/references/actions.md#collapsible-explanations).
+
 ### Using a chat without terminal access
 
-Ask for “Markdown with a fenced mermaid flowchart, one statement per line, using simple node IDs.” Click **+** beside **Pages**, paste the Markdown including the fence into the text editor, then press **Esc**. You can also use **Import file** beside **Pages** to load a `.md` file. Diaflex supports flowcharts and a [subset of sequence diagrams](.agents/skills/diaflex/SKILL.md#3-diaflex-mermaid-conventions-for-diagram-blocks).
+Ask for “Markdown with a fenced mermaid flowchart, one statement per line, using simple node IDs.” Click **+** beside **Pages**, paste the Markdown including the fence into the text editor, then press **Esc**. You can also use **Import file** beside **Pages** to load a `.md` file. Diaflex supports flowcharts and a [subset of sequence diagrams](.agents/skills/diaflex/references/diagrams.md#diaflex-mermaid-conventions-for-diagram-blocks).
 
 ## Where your work goes
 
-- `pnpm dev` saves the workspace, imported files, shared sketch library and captured questions under **`.diaflex-data/`**. The CLI exchanges commands in **`.diaflex-bridge/`**. Git ignores both. Forks and clones start with the example pages.
+- `pnpm dev` saves the workspace, imported files, shared sketch library, captured questions and your drawing preferences under **`.diaflex-data/`**. The CLI exchanges commands in **`.diaflex-bridge/`**. Git ignores both. Forks and clones start with the example pages.
 - Stop the server and copy `.diaflex-data/` before deleting a checkout. The browser also stores local state, including preferences and 3D presets. An empty checkout can import existing browser data from the same origin. Use a separate browser profile or a separate port for an independent workspace.
 - Keep the dev server local. Tools with access to the project can read and change the workspace. A region capture can include a screenshot of the whole Diaflex window. Only share material you want your chosen agent to process.
 - **Export → Copy .md** gives editable page source. Review exports, screenshots and changes to agent instructions before sharing them.

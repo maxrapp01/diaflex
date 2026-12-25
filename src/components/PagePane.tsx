@@ -7,32 +7,26 @@ import { SceneEditor } from '../scene/SceneEditor';
 import { isCanvas, canvasView } from '../utils/sketchTabs';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Box,
-  ArrowDown,
   ArrowLeft,
   ArrowRight,
-  ArrowUp,
   ArrowUpLeft,
   ChevronRight,
   Columns2,
   Crosshair,
   Download,
-  FilePlus,
   FileText,
   Folder,
-  Network,
   MoreVertical,
-  PenTool,
   Pin,
   PinOff,
   Plus,
-  Trash2,
   X,
 } from 'lucide-react';
 import { useWorkspace } from '../store/workspaceStore';
 import type { DrillLink, LeafBlock, PaneItem } from '../types/model';
 import { findBlockById, flattenLeafBlocks } from '../utils/pageBlocks';
-import { ColumnsBlockView } from './ColumnsBlockView';
+import { BlockList } from './BlockList';
+import { useToggleState, revealTogglePath } from './useToggleState';
 import { DiagramEditor } from './DiagramEditor';
 import { EmptyPanePicker } from './EmptyPanePicker';
 import { MarkdownBlockView } from './MarkdownBlock';
@@ -135,12 +129,8 @@ export const PagePane: React.FC<PagePaneProps> = ({
     goForwardPane,
     renamePage,
     createPage,
-    addBlock,
-    splitBlockIntoColumns,
     updateMarkdownBlock,
     commitMarkdownBlock,
-    deleteBlock,
-    moveBlock,
     getPagePath,
     hoveredLinkPageId,
     setActiveSketchTab,
@@ -151,6 +141,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
   const [toolbarHost, setToolbarHost] = useState<HTMLElement | null>(null);
 
   const page = pane.pageId ? state.pages[pane.pageId] : undefined;
+  const toggles = useToggleState(pane, page);
   const path = useMemo(() => (page ? getPagePath(page.id) : []), [page, getPagePath]);
   const childPages = useMemo(
     () =>
@@ -420,8 +411,11 @@ export const PagePane: React.FC<PagePaneProps> = ({
                 requestAnimationFrame(() => {
                   const parent = CSS.escape(primaryParent.parentPageId);
                   const source = CSS.escape(primaryParent.blockId);
-                  document.querySelector(`.pane-shell[data-page-id="${parent}"] [data-block-id="${source}"]`)
-                    ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+                  const shell = document.querySelector(`.pane-shell[data-page-id="${parent}"]`);
+                  if (!shell) return;
+                  revealTogglePath(shell, primaryParent.blockId);
+                  requestAnimationFrame(() => shell.querySelector(`[data-block-id="${source}"]`)
+                    ?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
                 });
               }}
             >
@@ -538,207 +532,9 @@ export const PagePane: React.FC<PagePaneProps> = ({
             <PageTitle title={page.title} editable={editMode} onRename={(t) => renamePage(page.id, t)} />
           </div>
 
-          <div className={`block-list${editMode ? ' is-editing' : ''}`}>
-            {editMode && (
-              <div className="block-insert-zone">
-                <div className="block-insert-line" />
-                <div className="block-insert-pills">
-                  <button
-                    type="button"
-                    className="insert-pill"
-                    onClick={() => addBlock(page.id, 'markdown', '__START__')}
-                  >
-                    <Plus size={11} /> Text
-                  </button>
-                  <button
-                    type="button"
-                    className="insert-pill"
-                    onClick={() => addBlock(page.id, 'diagram', '__START__')}
-                  >
-                    <Plus size={11} /> Diagram
-                  </button>
-                  <button
-                    type="button"
-                    className="insert-pill"
-                    onClick={() => addBlock(page.id, 'sketch', '__START__')}
-                  >
-                    <Plus size={11} /> Sketch
-                  </button>
-                  <button
-                    type="button"
-                    className="insert-pill"
-                    onClick={() => addBlock(page.id, 'scene', '__START__')}
-                  >
-                    <Plus size={11} /> 3D
-                  </button>
-                  <button
-                    type="button"
-                    className="insert-pill"
-                    onClick={() => addBlock(page.id, 'columns', '__START__')}
-                  >
-                    <Plus size={11} /> Columns
-                  </button>
-                </div>
-                <div className="block-insert-line" />
-              </div>
-            )}
-
-            {page.blocks.map((block, idx) => (
-              <React.Fragment key={block.id}>
-                <div
-                  className="block-wrapper"
-                  data-block-id={block.id}
-                  data-block-type={block.type}
-                >
-                  {editMode && (
-                    <div className="block-controls">
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        style={{ width: 22, height: 22, minWidth: 22 }}
-                        disabled={idx === 0}
-                        title="Move block up"
-                        onClick={() => moveBlock(page.id, block.id, 'up')}
-                      >
-                        <ArrowUp size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        style={{ width: 22, height: 22, minWidth: 22 }}
-                        disabled={idx === page.blocks.length - 1}
-                        title="Move block down"
-                        onClick={() => moveBlock(page.id, block.id, 'down')}
-                      >
-                        <ArrowDown size={12} />
-                      </button>
-                      {block.type !== 'columns' && (
-                        <button
-                          type="button"
-                          className="icon-btn"
-                          style={{ width: 22, height: 22, minWidth: 22 }}
-                          title="Split into 2 side-by-side columns"
-                          onClick={() => splitBlockIntoColumns(page.id, block.id)}
-                        >
-                          <Columns2 size={12} />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="icon-btn danger"
-                        style={{ width: 22, height: 22, minWidth: 22 }}
-                        title="Delete block"
-                        onClick={() => deleteBlock(page.id, block.id)}
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
-                  )}
-
-                  {block.type === 'columns' ? (
-                    <ColumnsBlockView
-                      pageId={page.id}
-                      block={block}
-                      renderLeaf={renderLeafBlock}
-                    />
-                  ) : (
-                    renderLeafBlock(block)
-                  )}
-                </div>
-
-                {editMode && (
-                  <div className="block-insert-zone">
-                    <div className="block-insert-line" />
-                    <div className="block-insert-pills">
-                      <button
-                        type="button"
-                        className="insert-pill"
-                        onClick={() => addBlock(page.id, 'markdown', block.id)}
-                      >
-                        <Plus size={11} /> Text
-                      </button>
-                      <button
-                        type="button"
-                        className="insert-pill"
-                        onClick={() => addBlock(page.id, 'diagram', block.id)}
-                      >
-                        <Plus size={11} /> Diagram
-                      </button>
-                      <button
-                        type="button"
-                        className="insert-pill"
-                        onClick={() => addBlock(page.id, 'sketch', block.id)}
-                      >
-                        <Plus size={11} /> Sketch
-                      </button>
-                      <button
-                        type="button"
-                        className="insert-pill"
-                        onClick={() => addBlock(page.id, 'scene', block.id)}
-                      >
-                        <Plus size={11} /> 3D
-                      </button>
-                      <button
-                        type="button"
-                        className="insert-pill"
-                        onClick={() => addBlock(page.id, 'columns', block.id)}
-                      >
-                        <Plus size={11} /> Columns
-                      </button>
-                    </div>
-                    <div className="block-insert-line" />
-                  </div>
-                )}
-              </React.Fragment>
-            ))}
-          </div>
-
-          {editMode && (
-            <div className="add-block-row">
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => addBlock(page.id, 'diagram')}
-              >
-                <Network size={13} /> Add Diagram
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => addBlock(page.id, 'sketch')}
-              >
-                <PenTool size={13} /> Add Sketch
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => addBlock(page.id, 'scene')}
-              >
-                <Box size={13} /> Add 3D
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => addBlock(page.id, 'markdown')}
-              >
-                <FileText size={13} /> Add Text
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => addBlock(page.id, 'columns')}
-              >
-                <Columns2 size={13} /> Add Columns
-              </button>
-              <button
-                type="button"
-                className="btn btn-sm btn-ghost"
-                onClick={() => createPage(page.id, 'Untitled Subpage', undefined, { sourcePaneId: pane.id })}
-              >
-                <FilePlus size={13} /> New Subpage
-              </button>
-            </div>
-          )}
+          <BlockList pageId={page.id} blocks={page.blocks} renderLeaf={renderLeafBlock}
+            toggles={toggles} isActive={isActive}
+            onAddPage={() => createPage(page.id, 'Untitled Subpage', undefined, { sourcePaneId: pane.id })} />
 
           {childPages.length > 0 && (
             <section className="subpages-section">
@@ -764,10 +560,10 @@ export const PagePane: React.FC<PagePaneProps> = ({
                     (p) => p.parentId === child.id
                   ).length;
                   const metaParts = [
-                    diagCount > 0 ? `${diagCount} diag` : '',
+                    diagCount > 0 ? `${diagCount} diagram${diagCount === 1 ? '' : 's'}` : '',
                     sceneCount > 0 ? sceneCount + ' 3D' : '',
-                    sketchCount > 0 ? `${sketchCount} sketch` : '',
-                    grandCount > 0 ? `${grandCount} sub` : '',
+                    sketchCount > 0 ? `${sketchCount} sketch${sketchCount === 1 ? '' : 'es'}` : '',
+                    grandCount > 0 ? `${grandCount} subpage${grandCount === 1 ? '' : 's'}` : '',
                   ].filter(Boolean);
                   const link = openDrillLinkMap[child.id];
                   return (

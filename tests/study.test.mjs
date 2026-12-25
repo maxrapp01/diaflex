@@ -4,6 +4,7 @@ import { DAY, expireTrash, restoreBranch, shelve } from '../src/store/pageShelf.
 import { linkChoices } from '../src/utils/pageLinks.ts';
 
 import { copyItem, searchLibrary } from '../src/store/library.ts';
+import { rankItems, wordy } from '../scripts/libraryCatalog.mjs';
 import { inlineSketches, inlineToken } from '../src/utils/inlineSketches.ts';
 
 const pages = Object.fromEntries([
@@ -61,6 +62,30 @@ test('copies keep geometry, group and internal bindings without sharing IDs or m
   assert.notEqual(box.id,copyItem(item, 0, 0)[0].id);
   box.boundElements[0].id = 'changed';
   assert.deepEqual(item,before);
+});
+
+test('scaled copies keep proportions, and hatching survives', () => {
+  const [line] = copyItem({ elements: [{ id: 'a', type: 'line', x: 100, y: 40, width: 200, height: 80, strokeWidth: 1,
+    groupIds: [], roundness: { type: 3 }, points: [[0, 0], [200, 80]] }] }, 5, 5, 0.6);
+  assert.deepEqual([line.x, line.y, line.width, line.height], [65, 29, 120, 48]);
+  assert.deepEqual(line.points, [[0, 0], [120, 48]]);
+  assert.equal(line.strokeWidth * 4 % 1, 0);
+  assert.equal(line.roundness.value, 32 * 0.6);
+});
+
+test('everyday words find library pictures by whole words, then by other names for the same thing', () => {
+  const items = [['User', 12], ['Personal Area Network'], ['person'], ['Database Migration Service', 12], ['Order database'],
+    ['Database'], ['Carbon'], ['CloudWatch'], ['Cloud']].map(([title, boost]) => ({ id: title, title, boost }));
+  const find = words => rankItems(words, items).map(i => i.id);
+  assert.deepEqual(find('a person').slice(0, 2), ['person', 'User']);
+  assert.equal(find('databases')[0], 'Database');
+  assert.equal(find('order database')[0], 'Order database');
+  assert.equal(find('zebra database')[0], 'Database');
+  assert.deepEqual(find('clouds'), ['Cloud', 'CloudWatch']);
+  assert.deepEqual(find('car'), []);
+  assert.deepEqual(find('zebra'), []);
+  assert.equal(wordy('Database', 'Database SQL'), false);
+  assert.equal(wordy('Person', 'User [person] Who it is or what it does?'), true);
 });
 
 test('inline tokens keep backticks and edit one occurrence without touching fenced examples', () => {

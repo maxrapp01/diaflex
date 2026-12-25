@@ -8,15 +8,15 @@ description: >-
 
 # Drawing in Diaflex
 
-How to draw (commands, compact Excalidraw JSON, layout hygiene) lives in the `diaflex` skill. This guide is about **what** to draw. Read **Learned preferences** below before every drawing.
+How to draw (commands, compact Excalidraw JSON, layout hygiene) lives in the `diaflex` skill. This guide is about **what** to draw. Before every drawing, read the general lessons below and, if it exists, `.diaflex-data/drawing-taste.md`, which holds what this reader liked and disliked.
 
 > Never use em-dashes (U+2014) in labels or text.
 
-## Where the drawing goes
+## Where the sketch goes
 
-For **Draw on diagram**, use the Diaflex skill's `setOverlay` command. One circle, path or tiny worked value can answer a question about a specific step. Keep the diagram's labels legible with the drawing visible, and the graph understandable with it hidden. Use a tab for a new scene.
+For **Sketch → On diagram** (an overlay), use the `setOverlay` command. One circle, path or tiny worked value can answer a question about a specific step. Keep the diagram's labels legible with the overlay visible, and the graph understandable with it hidden. Use a tab for a new scene.
 
-For a familiar icon or reusable component, check `pnpm diaflex library <query>` and inspect a `pnpm diaflex preview <itemId> /tmp/item.png` before drawing from scratch. If a recognizable symbol is missing, search `pnpm diaflex catalog <query>` and inspect `pnpm diaflex import-library <source> --list`. Import a small selection with `--items 'Server,Client'`. Use the Diaflex skill's `insertLibrary` example to place independent editable copies. Mix in your own arrows, labels and worked examples. Draw from scratch whenever custom geometry makes the idea clearer.
+For a familiar thing (a person, server, database, laptop), place a ready-made picture: `pnpm diaflex insert "person=Reader" "server=API" --page pg-...`, or look at the choices first with `pnpm diaflex library "server" --png /tmp/pick.png`. See "Use ready-made pictures" in the Diaflex skill's `references/canvases.md`. Save a drawing of your own that will come up again with `pnpm diaflex save-item "<name>" --page pg-... --block blk-...`, then insert it by name. Keep the style consistent within one sketch, and mix in your own arrows, labels and worked examples. Draw from scratch whenever custom geometry makes the idea clearer.
 
 For a tiny picture inside one sentence, use the inline sketch syntax in the Diaflex skill. For a small, focused sketch, prefer two columns with the related explanation or worked example beside it on either side. Start at 50/50 and adjust for legibility. A page can have several small sketches, each next to the point it explains. Give a drawing the full width when its detail, labels or spatial relationships need the room.
 
@@ -24,9 +24,9 @@ Put the key explanation where the reader needs it. A short sentence beside a cha
 
 For a close-up, attach the branch to the object it explains. Patch a sketch shape with `{"update":[{"id":"worker","link":"diaflex://pg-..."}]}` or link a whole Mermaid node or subgraph with `%% @drill Worker pg-...`. Check existing links first. Put the target sketch, diagram or 3D scene first on its page for focused navigation. A 3D object can carry the child ID in `drillDownPageId`. Carry the same example into the close-up. In View, a reader can Cmd/Ctrl-click a linked sketch shape or a linked diagram box to split, then hover the child header or edge to trace the source.
 
-For **Draw → Nest**, use `pnpm diaflex nest <noteId> --title "<concept>" < answer.md` with the Excalidraw fence first. This creates a linked child page in the background. Render it by page, block and tab ID, then record those IDs with `pnpm diaflex done` for History.
+For **Sketch → Nest**, use `pnpm diaflex nest <noteId> --title "<concept>" < answer.md` with the Excalidraw fence first. This creates a linked child page in the background. Render it by page, block and tab ID, then record those IDs with `pnpm diaflex done` for History.
 
-When asked for a drawing tab, use the active canvas even if the visible tab is Mermaid. Run `pnpm diaflex context --brief` and `pnpm diaflex tabs`, then `pnpm diaflex cmd addTab` with the same `pageRef` and `blockId`, `type` set to `sketch`, a unique `title` and the `elements`. Render the returned tab ID and inspect it. Keep the original tab intact.
+When asked for a sketch tab, use the active canvas even if the visible tab is Mermaid. Run `pnpm diaflex context --brief` and `pnpm diaflex tabs`, then `pnpm diaflex cmd addTab` with the same `pageRef` and `blockId`, `type` set to `sketch`, a unique `title` and the `elements`. Render the returned tab ID and inspect it. Keep the original tab intact.
 
 ## First question: what shape does this idea have?
 
@@ -68,33 +68,25 @@ Mix freely: one canvas can hold a big picture plus a small zoom-in, a caption wi
 ## Variety rules (so the guide does not collapse to one style)
 
 - When drawing a concept **N ways**, each version uses a **different kind** from the table.
-- At least one version uses a kind **not used in the last 5 rounds** (see Recent rounds), and one version is a **wildcard** that tries something new.
+- At least one version uses a kind **not used in the last 5 rounds** (see Recent rounds in the taste file), and one version is a **wildcard** that tries something new.
 - At most one version may be "boxes connected by arrows". Other versions need a real picture: a scene, a shape, a quantity, a spatial layout.
-- Learned preferences say **why** something worked. Apply the reason to new kinds of picture; never copy a past layout as a template.
+- Lessons and preferences say **why** something worked. Apply the reason to new kinds of picture; never copy a past layout as a template.
 
 ## Draw it N ways (default N = 4)
 
 1. Make a child page of the page the concept comes from, titled `<Concept>: N ways`, with one sketch block. Each version is a **tab** titled `<n>. <Kind>: <hook>` (for example `3. Metaphor: a library`). Put one short caption under each drawing saying what to look for.
 2. Choose the N kinds with the variety rules. Ground each in the real material: check the page (and the web if needed) so numbers and names are right.
 3. Draw each tab, render it (`pnpm diaflex render ... --tab "<tab>"`), look at the PNG and fix overlaps or cramped spots before moving on.
-4. Add a row to **Recent rounds** below (date, concept, kinds tried; picks left blank).
+4. Add a row to **Recent rounds** in `.diaflex-data/drawing-taste.md` (date, concept, kinds tried; picks left blank).
 5. Ask the user one line: which versions work, and why. When they answer, they can type `/good ...` or `/bad ...` (for example "/good 2 and 4, because...", "/bad 3, too wordy") to save the lesson.
 
-## Learned preferences
+## General lessons
 
-Principles distilled from the user's picks (newest first). Each says why, so it transfers. Keep at most about 15: merge and rewrite rather than append.
+- **Make long sketches easy to follow while scrolling.** Give each step of a walkthrough one focal point, a large number and a clear lead to the next step. Leave more space between steps than within them. Inspect the render at reading size with only part of the canvas visible. Can you find the start, follow 1 → 2 → 3 and tell which labels belong together? For independent topics, separate the clusters without implying a sequence.
+- **Be creative; the guide is a nudge, not a template.** Different kinds of picture, each grounded in real facts and numbers, matter more than any specific layout.
+- **Visual first, minimal text.** Pictures, vector arrows, bit rows, curves, stacked bars; equations only as small captions. A square page of text boxes is a slide pretending to be a drawing.
+- **Layout follows the idea.** Wide strip, one big canvas with several drawings in different spots, a single focused picture or a comparison, whatever fits. No fixed square page and no always-four-equal-panels template.
 
-- **Make long sketches easy to follow while scrolling.** The seven testing questions blended together when packed into one view. For a walkthrough, give each step one focal point, a large number and a clear lead to the next step. Leave more space between steps than within them. Inspect the render at reading size with only part of the canvas visible. Can you find the start, follow 1 → 2 → 3 and tell which labels belong together? For independent topics, separate the clusters without implying a sequence. *(2026-12-16)*
-- **Be creative; the guide is a nudge, not a template.** All four TabPFN versions (metaphor scene, mechanism grids, worked example, wildcard plot) landed. Different kinds of picture, each grounded in real facts and numbers, matter more than any specific layout. *(2026-12-11)*
-- **Visual first, minimal text.** Pictures, vector arrows, bit rows, curves, stacked bars; equations only as small captions. A square, text-heavy sketch did much worse than a wide visual story strip. *(2026-12-05)*
-- **Layout follows the idea.** Wide strip, one big canvas with several drawings in different spots, a single focused picture or a comparison, whatever fits. No fixed square page and no always-four-equal-panels template. *(2026-12-05)*
+## This reader's taste
 
-## Disliked
-
-- Square pages of text boxes ("a slide pretending to be a drawing"). *(2026-12-05)*
-
-## Recent rounds
-
-| Date | Concept | Kinds tried | Picked (and why) |
-| --- | --- | --- | --- |
-| 2026-12-11 | TabPFN: zero-shot in-context learning on tables | Metaphor scene (case-file detective), Mechanism close-up (row and column attention grids), Worked example (one fake causal world with numbers), Wildcard (regression plot with output histograms) | All four liked: variety plus grounding in real numbers worked; keep it creative |
+What this reader liked and disliked is in `.diaflex-data/drawing-taste.md`, under **Learned preferences**, **Disliked** and **Recent rounds** (a table of date, concept, kinds tried, and picks with the reason). It is private to this checkout and Git ignores it. Read it if it exists. In a fresh clone it does not: use the lessons above, and create it with those three headings the first time there is something to record.

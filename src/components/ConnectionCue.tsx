@@ -1,3 +1,4 @@
+import { revealTogglePath } from './useToggleState';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useWorkspace } from '../store/workspaceStore';
 import type { DrillLink, PaneItem } from '../types/model';
@@ -79,6 +80,7 @@ export function ConnectionCue({ pane, sources, links }: {
     const focus = pane.focusedBlockId;
     if (focus && focus !== s.blockId) setPaneFocusedBlock(pane.id, undefined);
     if (s.tabId) setActiveSketchTab(s.blockId, s.tabId);
+    revealTogglePath(shell, s.blockId);
     let restore: Shift['restore'];
     const jump = () => {
       if (!shell.isConnected) return;

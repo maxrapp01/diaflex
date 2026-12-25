@@ -56,7 +56,7 @@ export function CanvasTabs({ block, pageId, focused }: { block: CanvasView; page
           }
           return <div key={tab.id} role="tab" aria-selected={tab.id === active} tabIndex={0}
             className={`sketch-tab${tab.id === active ? ' active' : ''}${tab.id === MAIN_SKETCH_TAB_ID ? ' is-main' : ''}`}
-            title={`${tab.title} · ${'diagram' in tab ? 'Mermaid' : 'scene' in tab ? '3D' : 'Excalidraw'} · double-click to rename · [ ] to switch`}
+            title={`${tab.title} · ${'diagram' in tab ? 'Mermaid' : 'scene' in tab ? '3D' : 'Sketch'} · double-click to rename · [ ] to switch`}
             onClick={() => setActiveSketchTab(block.id, tab.id)}
             onKeyDown={(e) => {
               if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -86,7 +86,7 @@ export function AddTabButtons({pageId, blockId}: {pageId: string; blockId: strin
   return <>{(['sketch', 'diagram', 'scene'] as const).map((type) => {
       const Icon = type === 'diagram' ? Workflow : type === 'scene' ? Box : PenTool;
       return <button key={type} type="button" className="sketch-tab-add"
-        title={type === 'scene' ? 'Add a 3D tab' : type === 'diagram' ? 'Add a Mermaid diagram tab' : 'Add an Excalidraw drawing tab'}
+        title={type === 'scene' ? 'Add a 3D tab' : type === 'diagram' ? 'Add a Mermaid diagram tab' : 'Add a sketch tab'}
         aria-label={`Add a ${type} tab`} onClick={() => addSketchTab(pageId, blockId, { type })}>
         <Plus size={11} /><Icon size={14} />
       </button>;

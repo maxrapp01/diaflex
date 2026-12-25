@@ -209,6 +209,11 @@ button {
   background: var(--bg-hover);
 }
 
+.btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
 .btn-primary {
   background: var(--accent-fill);
   border-color: var(--accent-fill);
@@ -341,9 +346,35 @@ button {
 }
 
 .tree-scroll {
+  --scrollbar-thumb: transparent;
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 2px 4px 16px;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-padding: 34px 0 80px;
+  padding: 0 0 0 4px;
+}
+
+.tree-scroll::after {
+  content: '';
+  display: block;
+  height: 16px;
+}
+
+.tree-scroll:hover,
+.tree-scroll:focus-within {
+  --scrollbar-thumb: light-dark(#c3cad6, #4a4e66);
+}
+
+/* Headings stay in reach: at the top once passed, and at the bottom while a long pinned folder is open */
+.tree-scroll .sidebar-section-bar {
+  position: sticky;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  min-height: 30px;
+  background: var(--bg-sidebar);
 }
 
 .tree-row {
@@ -984,6 +1015,9 @@ dialog.diagram-lightbox::backdrop {
 .crumb-btn.current {
   color: var(--text-primary);
   font-weight: 600;
+  max-width: none;
+  min-width: 0;
+  flex-shrink: 0.3;
 }
 
 .pane-header-actions {
@@ -994,10 +1028,49 @@ dialog.diagram-lightbox::backdrop {
 }
 
 .pane-body {
+  --reading-width: 530px;
+  --text-inset: 7px; /* Markdown padding plus its transparent border */
+  --reading-block: calc(var(--reading-width) + 2 * var(--text-inset));
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
   padding: 10px 12px 32px;
+}
+
+.full-width-text .pane-body {
+  --reading-width: 100%;
+}
+
+/* Keep canvases and authored columns at pane width. A wide table can grow
+   its block without lengthening the lines of prose above or below it. */
+.page-title-row,
+.subpages-section {
+  max-width: var(--reading-block);
+  margin-inline: auto;
+  padding-inline: var(--text-inset);
+  overflow-wrap: anywhere;
+}
+
+.block-list > [data-block-type="markdown"] {
+  width: fit-content;
+  min-width: min(100%, var(--reading-block));
+  max-width: 100%;
+  margin-inline: auto;
+}
+
+.block-list > .block-wrapper > .md-prose > * {
+  max-width: var(--reading-width);
+  margin-inline: auto;
+}
+
+.md-prose > :not(pre, .md-table-block) {
+  overflow-wrap: anywhere;
+}
+
+.block-list > .block-wrapper > .md-prose > .md-table-block {
+  width: fit-content;
+  min-width: min(100%, var(--reading-width));
+  max-width: 100%;
 }
 
 .pane-body-focused {
@@ -1016,13 +1089,18 @@ dialog.diagram-lightbox::backdrop {
   margin-bottom: 6px;
 }
 
+/* A leading text block has its own inset below the title. */
+.page-title-row:has(+ .block-list:not(.is-editing) > [data-block-type="markdown"]:first-child) {
+  margin-bottom: 2px;
+}
+
 .page-title-input {
   flex: 1;
   min-width: 0;
   border: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: 19px;
+  font-size: 21px;
   font-weight: 700;
   letter-spacing: -0.02em;
   outline: none;
@@ -1076,7 +1154,7 @@ dialog.diagram-lightbox::backdrop {
   margin: 0;
   flex: 1;
   min-width: 0;
-  font-size: 19px;
+  font-size: 21px;
   font-weight: 700;
   letter-spacing: -0.02em;
   color: var(--text-primary);
@@ -1227,8 +1305,8 @@ dialog.diagram-lightbox::backdrop {
   transition: opacity 120ms ease;
 }
 
-.block-wrapper:has(> .block-controls):has(> .diagram-card) { padding-top: 16px; }
-.block-wrapper:has(> .diagram-card) > .block-controls { top: -12px; }
+.block-wrapper:has(> .block-controls):has(> :is(.diagram-card, .toggle-block)) { padding-top: 16px; }
+.block-wrapper:has(> :is(.diagram-card, .toggle-block)) > .block-controls { top: -12px; }
 
 .block-wrapper:hover > .block-controls,
 .block-wrapper:focus-within > .block-controls {
@@ -1254,7 +1332,7 @@ dialog.diagram-lightbox::backdrop {
   cursor: text;
 }
 
-.md-block-view:hover {
+.md-block-view:is(.is-editable:hover, :focus-within) {
   border-color: var(--border-subtle);
 }
 
@@ -1303,6 +1381,7 @@ dialog.diagram-lightbox::backdrop {
 .page-shelf span { text-align: left; flex: 1; overflow-wrap: anywhere; }
 .page-shelf small { padding: 2px 0; }
 .sidebar-footer > .icon-btn { width: 24px; height: 26px; padding: 0; }
+.sidebar.compact .sidebar-footer > .icon-btn { width: 22px; min-width: 0; }
 .md-editor-actions { flex-wrap: wrap; }
 .md-editor-actions .icon-btn { font-size: 11.5px; white-space: nowrap; }
 
@@ -1481,15 +1560,40 @@ dialog.diagram-lightbox::backdrop {
   outline: none;
 }
 
-/* Rendered Markdown Typography */
-.md-prose h1 { font-size: 1.35em; margin: 0.4em 0; font-weight: 700; }
-.md-prose h2 { font-size: 1.15em; margin: 0.6em 0 0.35em; font-weight: 650; }
-.md-prose h3 { font-size: 1.02em; margin: 0.55em 0 0.3em; font-weight: 600; color: var(--text-primary); }
-.md-prose h4, .md-prose h5, .md-prose h6 { font-size: 0.95em; margin: 0.5em 0 0.25em; font-weight: 600; color: var(--text-secondary); }
-.md-prose li > ul, .md-prose li > ol { margin: 0.1em 0; }
-.md-prose p { margin: 0.35em 0; color: var(--text-primary); }
-.md-prose ul, .md-prose ol { margin: 0.35em 0; padding-left: 1.35em; }
-.md-prose li { margin: 0.2em 0; }
+/* Rendered Markdown typography */
+.md-prose {
+  font-size: 14.5px;
+  line-height: 1.63;
+  color: light-dark(#202124, #eceef4);
+}
+
+.md-prose :is(h1, h2, h3, h4, h5, h6) {
+  margin-block: 1.25em 0;
+  line-height: 1.36;
+  font-weight: 600;
+  text-wrap: pretty;
+}
+
+.md-prose h1 { font-size: 1.36em; font-weight: 700; }
+.md-prose h2 { font-size: 1.24em; font-weight: 675; letter-spacing: -0.015em; }
+.md-prose h3 { font-size: 1.04em; }
+.md-prose :is(h4, h5, h6) { font-size: 1em; color: var(--text-secondary); }
+.md-prose strong { font-weight: 625; }
+.md-prose :is(p, ul, ol) { margin-block: 0.85em 0; }
+.md-prose :is(p, li) { text-wrap: pretty; }
+.md-prose ul { padding-left: 1.75em; }
+.md-prose ol { padding-left: 2.1em; }
+.md-prose li { padding-left: 0.25em; }
+.md-prose li::marker { font-weight: 600; }
+.md-prose li > :is(ul, ol), .md-prose blockquote > p { margin-block: 0; }
+
+/* Keep headings close to their subtitle or first line. Start new sections
+   with a larger gap only when they follow other content. */
+.md-prose :is(h1, h2, h3, h4, h5, h6) + * {
+  margin-top: 0.25em;
+}
+
+.md-prose > :first-child { margin-top: 0; }
 .md-prose li.md-task { list-style: none; margin-left: -1.1em; }
 .md-prose li.md-task > ul, .md-prose li.md-task > ol { margin-left: 1.1em; }
 .md-prose code {
@@ -3215,7 +3319,14 @@ kbd {
   color: var(--text-muted);
 }
 
-.capture-hint kbd,
+/* The keys still work when the hint has no room. */
+@media (max-width: 960px) {
+  .capture-hint {
+    display: none;
+  }
+}
+
+.capture-toolbar kbd,
 .ask-popup kbd,
 .notes-empty kbd {
   font-family: var(--font-sans);
@@ -3414,6 +3525,7 @@ kbd {
 
 /* Notes panel */
 .notes-panel {
+  outline: none;
   position: fixed;
   top: 0;
   right: 0;
@@ -3798,6 +3910,24 @@ kbd {
   pointer-events: auto;
 }
 
+.save-warning {
+  position: fixed;
+  left: 50%;
+  top: 10px;
+  transform: translateX(-50%);
+  z-index: 3200;
+  max-width: min(560px, calc(100vw - 24px));
+  padding: 8px 14px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-md);
+  font-size: 12.5px;
+}
+
+.save-warning strong { color: var(--danger); }
+
 /* Flash a block when jumping to it from a note */
 @keyframes note-flash {
   0% {
@@ -3989,19 +4119,6 @@ kbd {
 .note-parts .ask-shot,
 .note-parts .ask-shot img {
   height: 48px;
-}
-
-/* Pinned folders: their own short list above the page tree, reordered by dragging */
-.tree-pinned,
-.tree-scroll {
-  --scrollbar-track: light-dark(#fff, transparent);
-}
-
-.tree-pinned {
-  padding: 0 4px 4px;
-  max-height: 40%;
-  overflow-y: auto;
-  flex-shrink: 0;
 }
 
 .tree-row[data-tree-drop="before"] {

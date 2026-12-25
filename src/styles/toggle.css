@@ -1,0 +1,123 @@
+/* Only the summary and prose follow the reading column. Visual blocks can
+   still fill the entire pane, even inside a collapsed explanation. */
+.toggle-heading,
+.toggle-empty {
+  max-width: var(--reading-block);
+  margin-inline: auto;
+  padding-inline: var(--text-inset);
+}
+
+.toggle-heading,
+.toggle-summary {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.toggle-summary,
+.toggle-title-input {
+  border: none;
+  background: none;
+  font: 600 14.5px/1.5 var(--font-sans);
+  color: light-dark(#202124, #eceef4);
+  text-align: left;
+  border-radius: 5px;
+  min-width: 0;
+}
+
+.toggle-summary {
+  flex: 1;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.toggle-summary:has(+ .toggle-title-input) {
+  flex: none;
+  padding-right: 7px;
+}
+
+.toggle-summary > svg {
+  margin-top: 3px;
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.toggle-summary[aria-expanded="true"] > svg {
+  transform: rotate(90deg);
+  color: var(--accent);
+}
+
+.toggle-summary:hover { background: var(--bg-subtle); }
+.toggle-summary:focus-visible,
+.toggle-title-input:focus { outline: 2px solid var(--border-accent); outline-offset: 1px; }
+
+.toggle-title-input {
+  flex: 1;
+  padding: 4px;
+}
+
+.toggle-block { --parent-inset: var(--toggle-inset, 0px); }
+.toggle-content { --toggle-inset: min(69px, var(--parent-inset) + 23px); }
+
+.toggle-empty {
+  display: block;
+  color: var(--text-muted);
+  padding-inline-start: calc(var(--text-inset) + var(--toggle-inset));
+}
+
+/* Indent the text under its title and continue the chevron as a faint rule. */
+.toggle-content > .block-list > .block-wrapper > .md-block-view {
+  padding-inline-start: calc(6px + var(--toggle-inset));
+}
+
+/* Reserve the indent inside the reading measure, even for long paragraphs. */
+.workspace-main:not(.full-width-text) .toggle-content > .block-list > .block-wrapper > .md-prose > :not(.md-table-block) {
+  max-width: calc(var(--reading-width) - var(--toggle-inset));
+}
+
+.toggle-content > .block-list > .block-wrapper > .md-block-view::before {
+  content: '';
+  position: absolute;
+  inset: 4px auto 4px calc(var(--toggle-inset) - 9px);
+  border-inline-start: 1px solid var(--border-strong);
+}
+
+.toggle-content > .block-list > .block-wrapper > .toggle-block > .toggle-heading {
+  padding-inline-start: calc(var(--text-inset) + var(--toggle-inset));
+}
+
+.add-block-row {
+  flex-wrap: wrap;
+}
+
+.toggle-content > .block-list.is-editing:has(.block-wrapper) {
+  padding-top: 16px;
+}
+
+.block-controls > .icon-btn {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+}
+
+.block-insert-pills {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.block-insert-pills > button { flex-shrink: 0; }
+
+.block-wrapper:has(> .toggle-block) > .block-controls {
+  top: -18px;
+  right: max(8px, (100% - var(--reading-block)) / 2);
+}
+
+/* Don't float a stack of ancestor toolbars over the explanation being edited. */
+.block-wrapper:has(.toggle-content:hover, .toggle-content:focus-within) > .block-controls {
+  opacity: 0;
+  pointer-events: none;
+}

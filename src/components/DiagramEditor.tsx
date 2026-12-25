@@ -420,9 +420,9 @@ export const DiagramEditor: React.FC<DiagramEditorProps> = ({
           zoom={dir => setZoomControl(z => ({ dir, seq: z.seq + 1 }))}
           layers={!!block.diagram.overlays?.length && (
             <button type="button" className={'icon-btn' + (drawing.shown ? ' active' : '')}
-              aria-label="Drawing overlay" aria-pressed={drawing.shown}
-              title={drawing.failed ? 'Unable to display drawing. Check @overlay in source.'
-                : drawing.shown ? 'Hide drawing' : 'Show drawing'} onClick={drawing.toggle}>
+              aria-label="Diagram overlay" aria-pressed={drawing.shown}
+              title={drawing.failed ? 'Unable to display the overlay. Check @overlay in source.'
+                : drawing.shown ? 'Hide overlay' : 'Show overlay'} onClick={drawing.toggle}>
               <Layers size={15} />{drawing.failed && '!'}
             </button>
           )}

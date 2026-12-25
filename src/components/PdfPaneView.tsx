@@ -499,7 +499,7 @@ export const PdfPaneView: React.FC<PdfPaneViewProps> = ({ page, paneId, isSticky
       '',
       '## Questions & Diagrams',
       '',
-      'Ask your AI to explain sections or draw a Mermaid flowchart / Excalidraw sketch right here while you read.',
+      'Ask your AI to explain sections or add a Mermaid flowchart or a sketch right here while you read.',
     ].join('\n');
 
     createPage(

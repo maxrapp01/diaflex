@@ -102,13 +102,13 @@ export const ExportModal: React.FC<ExportModalProps> = ({
 
   const page = state.pages[selectedPageId] ?? Object.values(state.pages)[0];
   const markdown = useMemo(() => {
-    if (!page) return '';
+    if (!open || !page) return '';
     return exportPageToMarkdown(page, state.pages, {
       includeLayoutComments,
       includeStyles,
       colorKey: state.colorKey,
     });
-  }, [page, state.pages, state.colorKey, includeLayoutComments, includeStyles]);
+  }, [open, page, state.pages, state.colorKey, includeLayoutComments, includeStyles]);
 
   const handleCopy = async () => {
     try {
@@ -281,7 +281,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
         </button>
         {!page?.pdf && (
           <button type="button" className="btn" disabled={!!zipping} onClick={() => handleDownloadZip('page')}
-            title="One Markdown page with Mermaid diagrams and PNG images for sketches, 3D scenes and annotated diagrams">
+            title="One Markdown page with Mermaid diagrams and PNG images for sketches, 3D scenes and diagrams with overlays">
             <FolderArchive size={14} /> {zipping === 'page' ? 'Building ZIP…' : 'Page + images (.zip)'}
           </button>
         )}

@@ -1,8 +1,8 @@
 ---
 name: bad
 description: >-
-  /bad: save what the user did NOT like about Diaflex drawings into the diaflex-drawing guide as general,
-  transferable lessons. Only when the user invokes it, e.g. "/bad 3, too wordy, I can't see the flow".
+  /bad: save what the user did NOT like about Diaflex drawings as general, transferable lessons in
+  the local drawing taste file. Only when the user invokes it, e.g. "/bad 3, too wordy, I can't see the flow".
 disable-model-invocation: true
 ---
 

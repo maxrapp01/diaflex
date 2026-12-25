@@ -385,6 +385,8 @@ export function noteBlockIds(n) {
   };
   add(n.anchor?.blockId);
   for (const p of n.capture?.parts ?? []) add(p.anchor?.blockId);
+  // Asked with nothing selected: the blocks that were on screen.
+  if (n.capture?.kind === 'page') for (const h of n.anchor?.hits ?? []) add(h.blockId);
   return ids;
 }
 
@@ -424,7 +426,14 @@ export function describeNote(root, n) {
       ...(a.sketchTabId ? { sketchTabId: a.sketchTabId, sketchTab: a.sketchTabTitle || a.sketchTabId } : {}),
       ...(a.pdfPage ? { pdfPage: a.pdfPage } : {}),
       ...(a.selectedIds?.length ? { selectedIds: a.selectedIds } : {}),
-      ...(a.hits && a.hits.length > 1
+      ...(n.capture?.kind === 'page' && a.hits?.length
+        ? {
+            onScreen: a.hits.map((h) => ({
+              blockId: h.blockId, blockType: h.blockType, ...(h.title ? { title: h.title } : {}), ...(h.tabId ? { tabId: h.tabId } : {}),
+              ...(h.text ? { text: h.text } : {}),
+            })),
+          }
+        : a.hits && a.hits.length > 1
         ? { alsoCovers: a.hits.slice(1, 4).map((h) => `${h.blockId} (${h.blockType}, ${Math.round(h.coverage * 100)}%)`) }
         : {}),
     },

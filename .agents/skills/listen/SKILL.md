@@ -18,7 +18,7 @@ Only run this when the user invoked `/listen` or asked you in words to listen fo
    - **Any other tool:** use `wait` if it wakes you when a background command exits. If not, run `pnpm diaflex inbox` at the start of each turn and tell the user. If the tool exposes no session id, set `DIAFLEX_SESSION_ID` to a stable value for this chat.
 3. **Pick up sent notes.** `wait` prints the claimed notes when it exits; after a `subscribe` wake-up run `pnpm diaflex inbox`. Answer them. Check `pnpm diaflex notes` for any outstanding claims from your own prior one-shot listener. Leave queued drafts alone.
 4. **See where the user is:** `pnpm diaflex context`.
-5. Read the `diaflex` skill (`.agents/skills/diaflex/SKILL.md`) if you have not yet, especially section 5 (how to answer notes).
+5. Read the `diaflex` skill (`.agents/skills/diaflex/SKILL.md`) if you have not yet, and `references/captures.md` beside it (how to answer notes).
 
 Verify the name and current session with `pnpm diaflex listeners`. Tell the user the name shown beside Send. When multiple chats listen, the user can choose the destination in Ask or Queue. Only the chosen chat can claim a directed request. The app's **Focus** pill (top right) turns light green while a session listens, in the tab agents follow (the one the user last clicked in).
 

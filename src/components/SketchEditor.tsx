@@ -489,7 +489,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
           zoom={!editMode && elementCount ? zoomBy : undefined}
           view={[
             { label: 'Minimap', icon: MapIcon, run: () => setShowMinimap(v => !v), active: showMinimap, disabled: editMode },
-            { label: 'Excalidraw source', icon: Code2, run: () => setShowCode(v => !v), active: showCode },
+            { label: 'Sketch source', icon: Code2, run: () => setShowCode(v => !v), active: showCode },
             { label: 'Download editable SVG', icon: Download, run: handleDownloadSvg, disabled: !elementCount },
           ]}
         />
@@ -504,7 +504,7 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
           <Suspense
             fallback={
               <div className="sketch-loading">
-                <span>Loading Excalidraw…</span>
+                <span>Loading sketch…</span>
               </div>
             }
           >
@@ -527,13 +527,13 @@ export const SketchEditor: React.FC<SketchEditorProps> = ({
         ) : elementCount === 0 ? (
           <div className="sketch-empty">
             <PenTool size={22} style={{ color: 'var(--text-muted)', opacity: 0.7 }} />
-            <p>Blank sketch canvas. Draw freehand, drop shapes, or paste screenshots.</p>
+            <p>Blank sketch canvas. Draw freehand, add shapes or library pictures, or paste screenshots.</p>
             <button
               type="button"
               className="btn btn-sm"
               onClick={() => setEditMode(true)}
             >
-              <Pencil size={12} /> Start Sketching
+              <Pencil size={12} /> Start sketching
             </button>
           </div>
         ) : (

@@ -11,7 +11,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { OPEN_CAPTURE_EVENT, TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
+import { OPEN_ASK_EVENT, OPEN_CAPTURE_EVENT, TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
 import { useWorkspace } from '../store/workspaceStore';
 import { toggleColorScheme } from '../utils/theme';
 
@@ -98,6 +98,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
   }, [onClose]);
 
   const items = useMemo<PaletteItem[]>(() => {
+    if (!open) return [];
     const q = query.trim().toLowerCase();
     const pageItems: PaletteItem[] = Object.values(state.pages)
       .sort((a, b) => a.title.localeCompare(b.title))
@@ -140,9 +141,16 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       {
         id: 'act-import',
         label: 'Import .pdf / .md / .excalidraw File',
-        sub: 'Import PDF, Markdown, Mermaid, or Excalidraw into a page',
+        sub: 'Import PDF, Markdown, Mermaid or a sketch into a page',
         kind: 'action',
         run: () => onTriggerImport(),
+      },
+      {
+        id: 'act-ask',
+        label: 'Ask Anything (Space, Space)',
+        sub: 'Start a new topic or follow up on this page, with nothing selected',
+        kind: 'action',
+        run: () => window.dispatchEvent(new CustomEvent(OPEN_ASK_EVENT)),
       },
       {
         id: 'act-capture',
@@ -189,7 +197,7 @@ export const CommandPalette: React.FC<CommandPaletteProps> = ({
       (item) =>
         item.label.toLowerCase().includes(q) || (item.sub?.toLowerCase().includes(q) ?? false)
     );
-  }, [autoZoom, createPage, getPagePath, onOpenExport, onTriggerImport, openPage, query, state.pages, toggleAutoZoom, toggleSidebar]);
+  }, [autoZoom, createPage, getPagePath, onOpenExport, onTriggerImport, open, openPage, query, state.pages, toggleAutoZoom, toggleSidebar]);
 
   useEffect(() => {
     setSelectedIndex(0);

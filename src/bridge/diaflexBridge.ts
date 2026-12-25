@@ -3,7 +3,7 @@ import { components, loadPresets, savePreset, insertPreset } from '../scene/libr
 import { patchScene, readScene } from '../scene/scene';
 import type { RenderOptions } from '../scene/geometry';
 import { inlineSketches } from '../utils/inlineSketches';
-import { importLibrary, readLibrary, copyItem, searchLibrary } from '../store/library';
+import { importLibrary, readLibrary, placeItems, contactSheet, loadLabelFont, saveItem, searchLibrary, shapesToSave } from '../store/library';
 import { readOverlay, replaceOverlay } from '../utils/diagramOverlays';
 import { overlayImages } from '../utils/overlayImages';
 import type { NestSource } from '../notes/nest';
@@ -21,9 +21,14 @@ import { savePdfFile } from '../store/pdfFilesDb';
 import { saveSketchFiles } from '../store/sketchFilesDb';
 import { useWorkspace, type WorkspaceContextValue } from '../store/workspaceStore';
 import type { PageBlock, PageItem, CanvasBlock, SketchData, CanvasTab } from '../types/model';
-import { MAIN_SKETCH_TAB_ID, findCanvasTab, listCanvasTabs, isCanvas, canvasView } from '../utils/sketchTabs';
-import { findBlockById, flattenLeafBlocks } from '../utils/pageBlocks';
+import { mapDiagrams, MAIN_SKETCH_TAB_ID, findCanvasTab, listCanvasTabs, isCanvas, canvasView } from '../utils/sketchTabs';
+import type { LibraryItem } from '@excalidraw/excalidraw/types';
+import type { TogglePosition } from '../utils/insertToggle';
+import { findBlockById, flattenLeafBlocks, locateBlock, mapLeafBlocks } from '../utils/pageBlocks';
 import { resolvePageRef } from '../utils/pageLinks';
+import { findInPages, fitOutline, pagePath } from '../utils/findInPages';
+import { blocksOnScreen } from '../notes/captureContext';
+import { autoLayoutDiagram } from '../mermaid/layout';
 import { getOrExtractPdfTexts, renderPdfPageToPngDataUrl } from '../utils/pdfEngine';
 import {
   applySketchPatch,
@@ -64,6 +69,10 @@ export interface DiaflexLiveApi {
   renamePage: (ref: string, title: string) => { pageId: string; title: string };
   movePage: (ref: string, parent: string | null) => { pageId: string; parentId: string | null };
   deletePage: (ref: string) => { deletedPageId: string };
+  insertToggle: (
+    pageRef: string,
+    opts: TogglePosition & { title: string; markdown: string }
+  ) => Promise<{ pageId: string; blockId: string; blockIds: string[] }>;
   addMarkdown: (
     pageRef: string,
     opts: { content: string; afterBlockId?: string }
@@ -71,7 +80,9 @@ export interface DiaflexLiveApi {
   updateMarkdown: (
     pageRef: string,
     blockId: string,
-    content: string
+    content: string,
+    /** The content this replaces. A block that changed in between is left alone. */
+    was?: string
   ) => { pageId: string; blockId: string };
   splitBlockIntoColumns: (
     pageRef: string,
@@ -208,6 +219,9 @@ function findPage(ctx: WorkspaceContextValue, ref?: string): PageItem {
 }
 
 function summarizeBlock(block: PageBlock): Record<string, unknown> {
+  if (block.type === 'toggle') return {
+    id: block.id, type: block.type, title: block.title, blocks: block.blocks.map(summarizeBlock),
+  };
   if (block.type === 'columns') {
     return {
       id: block.id,
@@ -281,6 +295,14 @@ function requireCanvasTab(block: CanvasBlock, ref: string): CanvasTab {
 }
 
 /** Computes which blocks inside a pane are currently scrolled into view in the DOM. */
+const isTypingIn = (blockId: string) =>
+  Boolean(document.activeElement?.closest(`.md-textarea, .md-cell-editor`)?.closest(`[data-block-id="${CSS.escape(blockId)}"]`));
+
+/** Anything else in a Markdown block would break the page for the reader. */
+function requireText(content: unknown): asserts content is string {
+  if (typeof content !== 'string') throw new Error('Supply the Markdown as "content".');
+}
+
 function measureVisibleBlocksInPane(paneId: string): Map<string, number> {
   const out = new Map<string, number>();
   const paneEl = document.querySelector<HTMLElement>(`[data-pane-id="${paneId}"]`);
@@ -305,6 +327,10 @@ function measureVisibleBlocksInPane(paneId: string): Map<string, number> {
 }
 
 function serializeBlockFull(c: WorkspaceContextValue, block: PageBlock, activeOnly = false, brief = false): Record<string, unknown> {
+  if (block.type === 'toggle') return {
+    id: block.id, type: block.type, title: block.title,
+    blocks: block.blocks.map(inner => serializeBlockFull(c, inner, activeOnly, brief)),
+  };
   if (block.type === 'columns') {
     return {
       id: block.id,
@@ -415,6 +441,11 @@ export function useDiaflexLiveBridge(): void {
           }
         }
         if (best) return { page: activePage, block: best.block };
+        // A page containing only collapsed prompts has no visible leaves.
+        for (const id of vis.keys()) {
+          const block = findBlockById(activePage.blocks, id);
+          if (block?.type === 'toggle') return { page: activePage, block };
+        }
         if (leaves[0]) return { page: activePage, block: leaves[0] };
       }
       return null;
@@ -460,11 +491,15 @@ export function useDiaflexLiveBridge(): void {
           }
 
           const vis = measureVisibleBlocksInPane(pane.id);
+          const el = document.querySelector<HTMLElement>(`.app-shell [data-pane-id="${CSS.escape(pane.id)}"]`);
+          const seen = new Map(el && pg ? blocksOnScreen(el, pg).map(hit => [hit.blockId, hit]) : []);
           const visibleBlocks = flattenLeafBlocks(pg?.blocks ?? [])
             .filter((b) => (pane.focusedBlockId ? b.id === pane.focusedBlockId : (vis.get(b.id) ?? 0) > 0))
             .map((b) => ({
               ...summarizeBlock(b),
               ...(isCanvas(b) ? activeTabInfo(b, c.activeSketchTabs[b.id]) : {}),
+              // The part being read, which on a long page is not the block's first line.
+              ...(seen.get(b.id)?.text ? { section: seen.get(b.id)!.title, text: seen.get(b.id)!.text } : {}),
               visibility: pane.focusedBlockId === b.id ? 1 : vis.get(b.id) ?? 0,
               selection: getBlockSelection(b.id),
               liveScene: liveSceneView(b.id, pane.id),
@@ -476,9 +511,13 @@ export function useDiaflexLiveBridge(): void {
             sticky: pane.sticky,
             pageId: pane.pageId,
             pageTitle: pg?.title ?? '',
+            ...(pg?.parentId ? { path: pagePath(c.state.pages, pg.id).join(' › '), parentId: pg.parentId } : {}),
             kind: 'page' as const,
             focusedBlockId: pane.focusedBlockId ?? null,
             visibleBlocks,
+            ...([...seen.values()].some(hit => hit.blockType === 'toggle')
+              ? { closedToggles: [...seen.values()].filter(hit => hit.blockType === 'toggle').map(hit => ({ id: hit.blockId, title: hit.title })) }
+              : {}),
           };
         });
 
@@ -646,27 +685,52 @@ export function useDiaflexLiveBridge(): void {
       },
 
       deletePage(ref) {
+        // An empty ref means the active page elsewhere. Never guess what to delete.
+        if (!ref?.trim()) throw new Error('Supply ref with the page ID or title to delete.');
         const c = ctxRef.current;
         const page = findPage(c, ref);
         c.deletePage(page.id);
         return { deletedPageId: page.id };
       },
 
+      async insertToggle(pageRef, opts) {
+        const page = findPage(ctxRef.current, pageRef);
+        if (page.pdf) throw new Error('Choose a page with editable blocks.');
+        const title = opts.title?.trim();
+        if (!title || /[\r\n]/.test(title)) throw new Error('Give the toggle a one-line title.');
+        if (!opts.markdown?.trim()) throw new Error('Supply Markdown for the toggle body.');
+        const body = await hydrateParsedSketchBlocks(splitMarkdownIntoBlocks(opts.markdown));
+        const c = ctxRef.current;
+        const blocks = mapLeafBlocks(body, block => mapDiagrams(block, diagram =>
+          resolveDrillTargets({ ...diagram, legend: stripInheritedLegend(diagram.legend, c.state.colorKey) },
+            c.state.pages, page.id).diagram));
+        const blockId = 'blk-' + crypto.randomUUID().slice(0, 8);
+        c.insertToggle(page.id, { id: blockId, type: 'toggle', title, blocks }, opts);
+        return { pageId: page.id, blockId, blockIds: blocks.map(b => b.id) };
+      },
+
       addMarkdown(pageRef, opts) {
         const c = ctxRef.current;
         const page = findPage(c, pageRef);
+        requireText(opts?.content);
         // AI-added text renders right away instead of opening in the editor
         const blockId = c.addBlock(page.id, 'markdown', opts.afterBlockId, { autoEdit: false });
         c.updateMarkdownBlock(page.id, blockId, opts.content);
         return { pageId: page.id, blockId };
       },
 
-      updateMarkdown(pageRef, blockId, content) {
+      updateMarkdown(pageRef, blockId, content, was) {
         const c = ctxRef.current;
         const page = findPage(c, pageRef);
         const found = findBlockById(page.blocks, blockId);
         if (!found || found.type !== 'markdown') {
           throw new Error(`No markdown block "${blockId}" on page "${page.title}".`);
+        }
+        requireText(content);
+        // Never replace words the reader typed after the agent last read the block.
+        if (was !== undefined ? found.content !== was : isTypingIn(blockId)) {
+          throw new Error(was !== undefined ? 'The block changed since it was read. Run the command again.'
+            : 'The reader is typing in this block. Change just your part with pnpm diaflex edit, which keeps their words.');
         }
         c.updateMarkdownBlock(page.id, blockId, content);
         return { pageId: page.id, blockId };
@@ -675,8 +739,9 @@ export function useDiaflexLiveBridge(): void {
       splitBlockIntoColumns(pageRef, blockId, content) {
         const c = ctxRef.current;
         const page = findPage(c, pageRef);
-        if (!page.blocks.some(b => b.id === blockId && b.type !== 'columns'))
-          throw new Error('Choose a top-level block outside a column.');
+        const target = locateBlock(page.blocks, blockId);
+        if (!target || target.block.type === 'columns' || target.inColumn)
+          throw new Error('Choose a block outside a column.');
         return { pageId: page.id, ...c.splitBlockIntoColumns(page.id, blockId, { content }) };
       },
 
@@ -696,10 +761,15 @@ export function useDiaflexLiveBridge(): void {
         if (!targetId && opts.tab) throw new Error('Supply blockId when targeting a tab. Use title for a new block.');
         const tab = isCanvas(rawExisting) ? findCanvasTab(rawExisting, opts.tab?.trim() || MAIN_SKETCH_TAB_ID) : undefined;
         if (tab && !('diagram' in tab)) throw new Error('Choose a diagram tab or a new tab title.');
+        if (typeof opts.mermaid !== 'string' || !opts.mermaid.trim()) throw new Error('Supply mermaid with the full diagram source.');
         const parsed = parseMermaidToDiagram(opts.mermaid, tab?.diagram);
+        // Positions made for one direction do not fit another. The editor's direction switch does the same.
+        const turned = tab?.diagram && !parsed.diagram.sequence && parsed.diagram.direction !== tab.diagram.direction &&
+          !/^\s*%%\s*@(pos|sg)\s/m.test(opts.mermaid);
+        const placed = turned ? autoLayoutDiagram(parsed.diagram) : parsed.diagram;
         const own = {
-          ...parsed.diagram,
-          legend: stripInheritedLegend(parsed.diagram.legend, c.state.colorKey),
+          ...placed,
+          legend: stripInheritedLegend(placed.legend, c.state.colorKey),
         };
         const { diagram: resolved, unresolved } = resolveDrillTargets(own, c.state.pages, page.id);
 
@@ -1070,10 +1140,11 @@ export function useDiaflexLiveBridge(): void {
         const c = ctxRef.current;
         const page = findPage(c, pageRef);
         if (direction !== 'up' && direction !== 'down') throw new Error('Use direction "up" or "down".');
-        const index = page.blocks.findIndex(b => b.id === blockId);
-        if (index < 0) throw new Error('Expected a top-level block on this page.');
+        const target = locateBlock(page.blocks, blockId);
+        if (!target) throw new Error('Expected a block on this page.');
+        const index = target.siblings.indexOf(target.block);
         const next = index + (direction === 'up' ? -1 : 1);
-        if (next < 0 || next >= page.blocks.length) return { pageId: page.id, blockId, index };
+        if (next < 0 || next >= target.siblings.length) return { pageId: page.id, blockId, index };
         c.moveBlock(page.id, blockId, direction);
         return { pageId: page.id, blockId, index: next };
       },
@@ -1170,6 +1241,23 @@ export function useDiaflexLiveBridge(): void {
             case 'getContext':
               result = api.getContext(Boolean(args.brief));
               break;
+            case 'find': {
+              const { pages } = ctxRef.current.state;
+              result = findInPages(pages, String(args.query ?? ''), {
+                root: args.root ? findPage(ctxRef.current, String(args.root)).id : undefined,
+                limit: Number(args.limit) || undefined,
+              });
+              break;
+            }
+            case 'mappings': {
+              const { pages } = ctxRef.current.state;
+              const root = Object.values(pages).find(p => !p.parentId && p.title.trim().toLowerCase() === 'mappings');
+              const query = String(args.query ?? '').trim();
+              result = !root ? { rootId: null, lines: [] } : query
+                ? { rootId: root.id, ...findInPages(pages, query, { root: root.id }) }
+                : { rootId: root.id, ...fitOutline(pages, args.page ? findPage(ctxRef.current, String(args.page)).id : root.id) };
+              break;
+            }
             case 'listPages':
               result = api.listPages();
               break;
@@ -1203,9 +1291,18 @@ export function useDiaflexLiveBridge(): void {
             case 'deletePage':
               result = api.deletePage(String(args.ref ?? ''));
               break;
+            case 'insertToggle':
+              result = await api.insertToggle(String(args.pageRef ?? args.page ?? ''), {
+                title: String(args.title ?? ''), markdown: String(args.markdown ?? ''),
+                afterBlockId: args.afterBlockId as string | undefined,
+                afterText: args.afterText as string | undefined,
+                textOffset: args.textOffset as number | undefined,
+                parentToggleId: args.parentToggleId as string | undefined,
+              });
+              break;
             case 'addMarkdown':
               result = api.addMarkdown(String(args.pageRef ?? args.page ?? ''), {
-                content: String(args.content ?? ''),
+                content: args.content as string,
                 afterBlockId: args.afterBlockId as string | undefined,
               });
               break;
@@ -1213,7 +1310,8 @@ export function useDiaflexLiveBridge(): void {
               result = api.updateMarkdown(
                 String(args.pageRef ?? args.page ?? ''),
                 String(args.blockId ?? ''),
-                String(args.content ?? '')
+                args.content as string,
+                args.was as string | undefined
               );
               break;
             case 'splitBlockIntoColumns':
@@ -1291,36 +1389,67 @@ export function useDiaflexLiveBridge(): void {
               result = { added, total: (await readLibrary()).length };
               break;
             }
+            case 'saveLibraryItem': {
+              const page = findPage(ctxRef.current, String(args.pageRef ?? ''));
+              const block = findBlockById(page.blocks, String(args.blockId ?? ''));
+              if (!isCanvas(block)) throw new Error('Supply the pageRef and blockId of a sketch.');
+              const tab = requireCanvasTab(block, String(args.tab ?? MAIN_SKETCH_TAB_ID));
+              if (!('sketch' in tab)) throw new Error(`"${tab.title}" is not a sketch.`);
+              const shapes = tab.sketch.elements as unknown as LibraryItem['elements'];
+              result = await saveItem(String(args.name), shapesToSave(shapes, args.ids as string[] | undefined), Boolean(args.replace));
+              break;
+            }
             case 'searchLibrary':
               result = searchLibrary(await readLibrary(), String(args.query ?? ''));
               break;
             case 'previewLibrary':
             case 'insertLibrary': {
-              const item = (await readLibrary()).find(i => i.id === args.id);
-              if (!item) throw new Error('Choose a saved item by ID from searchLibrary.');
-              const { getCommonBounds, restoreElements } = await import('@excalidraw/excalidraw');
-              const [left, top, right, bottom] = getCommonBounds(item.elements);
-              const size = { width: right - left, height: bottom - top };
+              // Each entry is a saved item by id, or an item the CLI just downloaded from the catalog.
+              type Pick = { id?: string; label?: string; title?: string; item?: LibraryItem & { catalog?: { name: string } } };
+              const picks = (Array.isArray(args.items) ? args.items : [args]) as Pick[];
+              if (!picks.length) throw new Error('Supply an id or items.');
+              const saved = picks.some(p => !p.item) ? await readLibrary() : [];
+              const chosen = picks.map(({ id, label, title, item }) => {
+                const found = item ?? saved.find(i => i.id === id) as typeof item;
+                if (!found) throw new Error(`No saved library item "${id ?? ''}". Find one with: pnpm diaflex library <words>.`);
+                return { found, title: title || found.name || found.id, elements: found.elements,
+                  ...(label ? { label: String(label) } : {}), ...(found.catalog ? { from: found.catalog.name } : {}) };
+              });
+              const kit = await import('@excalidraw/excalidraw');
               if (msg.action === 'previewLibrary') {
-                const image = await renderSketchToPngDataUrl({ elements: [...item.elements] });
+                const [first] = chosen;
+                const [left, top, right, bottom] = kit.getCommonBounds(first.elements);
+                const one = chosen.length === 1;
+                const image = await renderSketchToPngDataUrl({ elements: one ? [...first.elements] as unknown as SketchData['elements'] : contactSheet(kit, chosen) });
                 if (!image) throw new Error('The saved item is empty.');
-                result = { id: item.id, title: item.name ?? item.id, blockType: 'library', ...image, size };
+                result = { title: one ? first.title : chosen.length + ' items', blockType: 'library', ...image,
+                  ...(one ? { id: first.found.id, size: { width: right - left, height: bottom - top } } : {}) };
                 break;
               }
+              const place = { size: args.size, x: args.x, y: args.y } as { size?: number; x?: number; y?: number };
+              if (Object.values(place).some(n => n !== undefined && !Number.isFinite(n)) || Number(place.size ?? 1) <= 0) throw new Error('Expected finite x, y and a positive size.');
+              // Downloaded items join the shared library, so the reader can reuse them in the editor.
+              const fresh = chosen.flatMap((c, i) => picks[i].item ? [c.found] : []);
+              if (fresh.length) await importLibrary(new Blob([JSON.stringify({ type: 'excalidrawlib', version: 2, libraryItems: fresh })], { type: 'application/json' }));
+              await loadLabelFont(kit, chosen.flatMap(p => p.label ?? []));
               const c = ctxRef.current;
               const page = findPage(c, String(args.pageRef ?? ''));
-              const block = findBlockById(page.blocks, String(args.blockId ?? ''));
-              if (!isCanvas(block)) throw new Error('Supply an existing canvas blockId.');
-              const tab = requireCanvasTab(block, String(args.tab ?? MAIN_SKETCH_TAB_ID));
-              if (!('sketch' in tab)) throw new Error('Choose a sketch tab.');
-              const x = Number(args.x ?? 0), y = Number(args.y ?? 0);
-              if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Expected finite x and y.');
-              const copies = copyItem(item, x - left, y - top);
-              const scene = [...tab.sketch.elements, ...copies];
-              const elements = restoreElements(scene as unknown as Parameters<typeof restoreElements>[0], null);
-              c.updateSketchData(page.id, block.id, { ...tab.sketch, elements }, true, tab.id);
-              result = { pageId: page.id, blockId: block.id, tabId: tab.id, x, y, ...size,
-                elements: copies.map(({ id, type, text }) => ({ id, type, text })) };
+              const block = args.blockId ? findBlockById(page.blocks, String(args.blockId)) : undefined;
+              if (args.blockId && !isCanvas(block)) throw new Error(`No canvas block "${args.blockId}" on page "${page.title}".`);
+              const wanted = String(args.tab ?? '').trim();
+              if (!isCanvas(block) && wanted) throw new Error('Supply blockId when targeting a tab.');
+              const tab = isCanvas(block) ? findCanvasTab(block, wanted || MAIN_SKETCH_TAB_ID) : undefined;
+              if (tab && !('sketch' in tab)) throw new Error(`"${tab.title}" is not a sketch. Choose a sketch tab, or pass a new tab title to add one.`);
+              const sketch: SketchData = tab?.sketch ?? { elements: [] };
+              const placed = placeItems(kit, chosen, sketch.elements, place);
+              const elements = kit.restoreElements([...sketch.elements, ...placed.elements] as unknown as Parameters<typeof kit.restoreElements>[0], null);
+              const next = { ...sketch, elements } as unknown as SketchData;
+              const blockId = isCanvas(block) ? block.id : c.addBlock(page.id, 'sketch', undefined, { autoEdit: false });
+              let tabId = tab?.id ?? MAIN_SKETCH_TAB_ID;
+              if (isCanvas(block) && !tab) tabId = c.addSketchTab(page.id, blockId, { title: wanted, sketch: next, background: true });
+              else c.updateSketchData(page.id, blockId, next, true, tabId);
+              if (!isCanvas(block) && args.title) c.updateSketchBlockMeta(page.id, blockId, { title: String(args.title) });
+              result = { pageId: page.id, blockId, tabId, items: placed.items };
               break;
             }
             case 'setOverlay': {

@@ -265,7 +265,7 @@ export function renderDiagramToSvgString(
 
   if (sequence) parts.push(`<path d="${sequence.lifelines}" stroke="${edgeStroke}" fill="none" stroke-dasharray="5 5"/>`);
   // 2. Edges (defer label pills until after nodes so no crossing arrow or node clips a label)
-  const paths: ReadonlyMap<string, EdgePath> = sequence?.messages ?? routeEdges(diagram.nodes, diagram.edges);
+  const paths: ReadonlyMap<string, EdgePath> = sequence?.messages ?? routeEdges(diagram.nodes, diagram.edges, diagram);
   const edgeLabelParts: string[] = [];
   for (const edge of diagram.edges) {
     const path = paths.get(edge.id);

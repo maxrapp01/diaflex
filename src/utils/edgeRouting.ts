@@ -1,7 +1,18 @@
 import { getShapePortOffset, type PortName } from '../components/ShapeSvg';
-import type { DiagramEdge, DiagramNode } from '../types/model';
+import type { DiagramEdge, DiagramNode, DiagramSubgraph, FlowDirection } from '../types/model';
+
+/**
+ * How an arrow finds its way:
+ * 1. It uses the sides that face each other along the flow (left/right in LR and RL, top/bottom in
+ *    TD and BT). Only nodes that overlap along the flow use the other pair of sides.
+ * 2. If one curve between them is clear, that is the arrow. Otherwise it runs flat past whatever is
+ *    in the way and turns only in the open channels between columns.
+ * 3. Arrows sharing a side spread along it in the order they fan out, so siblings do not cross.
+ * 4. A label takes the clear spot nearest the middle of its own arrow.
+ */
 
 type Point = { x: number; y: number };
+export type Box = { x: number; y: number; width: number; height: number };
 
 export interface EdgePath {
   d: string;
@@ -10,72 +21,600 @@ export interface EdgePath {
   tightSpan?: number;
 }
 
-interface Contact {
-  node: DiagramNode;
-  port: PortName;
-  delta: number;
-  slide: number;
+export type RoutedEdge = EdgePath & { p1: Point; p2: Point; sp: PortName; tp: PortName };
+
+export interface FlowContext {
+  direction?: FlowDirection;
+  subgraphs?: DiagramSubgraph[];
+  /** The last result, while something is being dragged: only arrows near the change are routed again. */
+  previous?: ReadonlyMap<string, EdgePath>;
 }
+
+/** Room kept between an arrow and the nodes it passes, and between arrows running side by side. */
+const CLEAR = 6;
+const LANE = 8;
+const LANE_GAP = 9;
+const LABEL_GAP = 24;
 
 export function getPortPoint(node: DiagramNode, port: PortName, slide = 0): Point {
   const offset = getShapePortOffset(node.shape, node.width, node.height, port, slide);
   return { x: node.x + offset.x, y: node.y + offset.y };
 }
 
-/** Place both ends together, regardless of which way each arrow points. */
-export function routeEdges(nodes: DiagramNode[], edges: DiagramEdge[]) {
-  const byId = new Map(nodes.map(node => [node.id, node]));
-  const sides = new Map<string, Contact[]>();
-  const pairs = new Map<string, { start: Contact; end: Contact }>();
+/** Buckets boxes by area, so a lookup only visits what is nearby. */
+export class BoxIndex<T> {
+  private cells = new Map<number, { box: Box; item: T }[]>();
 
-  function contact(node: DiagramNode, port: PortName, dx: number, dy: number) {
-    const key = node.id + ':' + port;
-    const contacts = sides.get(key) ?? [];
-    const delta = port === 'n' || port === 's' ? dx : dy;
-    const item = { node, port, delta, slide: 0 };
-    contacts.push(item);
-    sides.set(key, contacts);
-    return item;
+  constructor(private size = 160) {}
+
+  add(box: Box, item: T) {
+    const s = this.size, entry = { box, item };
+    const right = Math.floor((box.x + box.width) / s), bottom = Math.floor((box.y + box.height) / s);
+    for (let cx = Math.floor(box.x / s); cx <= right; cx++) {
+      for (let cy = Math.floor(box.y / s); cy <= bottom; cy++) {
+        const cell = this.cells.get(cx * 1e6 + cy);
+        if (cell) cell.push(entry);
+        else this.cells.set(cx * 1e6 + cy, [entry]);
+      }
+    }
+  }
+
+  /** First box closer than `pad` that `accept` agrees to. */
+  find(area: Box, pad: number, accept: (item: T, box: Box) => boolean): T | undefined {
+    const s = this.size;
+    const x0 = area.x - pad, y0 = area.y - pad, x1 = area.x + area.width + pad, y1 = area.y + area.height + pad;
+    const right = Math.floor(x1 / s), bottom = Math.floor(y1 / s);
+    for (let cx = Math.floor(x0 / s); cx <= right; cx++) {
+      for (let cy = Math.floor(y0 / s); cy <= bottom; cy++) {
+        const cell = this.cells.get(cx * 1e6 + cy);
+        if (!cell) continue;
+        for (const { box, item } of cell) {
+          if (x0 < box.x + box.width && box.x < x1 && y0 < box.y + box.height && box.y < y1 && accept(item, box)) return item;
+        }
+      }
+    }
+    return undefined;
+  }
+
+  all(area: Box): Set<T> {
+    const found = new Set<T>();
+    this.find(area, 0, item => { found.add(item); return false; });
+    return found;
+  }
+}
+
+const between = (a: Point, b: Point): Box =>
+  ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) });
+const grow = (b: Box, pad: number): Box =>
+  ({ x: b.x - pad, y: b.y - pad, width: b.width + pad * 2, height: b.height + pad * 2 });
+const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+function segmentHits(a: Point, b: Point, box: Box, pad: number) {
+  let from = 0, to = 1;
+  const enter = (start: number, delta: number, low: number, high: number) => {
+    if (delta === 0) return start > low && start < high;
+    const t1 = (low - start) / delta, t2 = (high - start) / delta;
+    from = Math.max(from, Math.min(t1, t2));
+    to = Math.min(to, Math.max(t1, t2));
+    return from < to;
+  };
+  return enter(a.x, b.x - a.x, box.x - pad, box.x + box.width + pad) &&
+    enter(a.y, b.y - a.y, box.y - pad, box.y + box.height + pad);
+}
+
+export function subgraphTitleBox(sg: DiagramSubgraph): Box {
+  return { x: sg.x + 10, y: sg.y + 8, width: Math.min(sg.width - 20, Math.max(64, sg.title.length * 7 + 18)), height: 22 };
+}
+
+/** The stretch of a side, in slides, that is not behind a subgraph title. */
+interface Reach { from: number; to: number }
+const FULL: Reach = { from: -0.6, to: 0.6 };
+
+/** One end of an arrow. `ahead` and `aside` say where it goes first, along and across its side's outward direction. */
+interface Contact {
+  node: DiagramNode;
+  port: PortName;
+  ahead: number;
+  aside: number;
+  slide: number;
+}
+
+/** A flat run past obstacles, in flow coordinates. */
+interface Lane {
+  from: number;
+  to: number;
+  at: number;
+  /** No room to turn before (or after) this run, so it follows that end of the arrow. */
+  held?: 'start' | 'end';
+}
+
+interface Route {
+  edge: DiagramEdge;
+  start: Contact;
+  end: Contact;
+  lanes: Lane[];
+  /** Runs from one facing side to the other, so it can be routed in flow coordinates. */
+  facing: boolean;
+  /** Unchanged since the previous result, which it reuses. */
+  kept?: Route;
+  points: Point[];
+  path?: RoutedEdge;
+  label?: Box;
+}
+
+/** What a result was made from, so the next one can tell what changed. */
+interface Memory {
+  nodes: Map<string, DiagramNode>;
+  subgraphs: DiagramSubgraph[];
+  along?: boolean;
+  routes: Map<string, Route>;
+}
+const memories = new WeakMap<ReadonlyMap<string, EdgePath>, Memory>();
+
+type Obstacle = { box: Box; node?: DiagramNode };
+
+const horizontalPort = (port: PortName) => port === 'e' || port === 'w';
+const OPPOSITE: Record<PortName, PortName> = { e: 'w', w: 'e', n: 's', s: 'n' };
+
+/** Turns the page so that a route always runs forward along `u` and drifts across along `v`. */
+function flowFrame(port: PortName) {
+  const sign = port === 'e' || port === 's' ? 1 : -1;
+  const across = horizontalPort(port);
+  return {
+    enter: (p: Point) => across ? { u: p.x * sign, v: p.y } : { u: p.y * sign, v: p.x },
+    leave: (u: number, v: number): Point => across ? { x: u * sign, y: v } : { x: v, y: u * sign },
+    span(b: Box) {
+      const [u, length, v, breadth] = across ? [b.x, b.width, b.y, b.height] : [b.y, b.height, b.x, b.width];
+      return { u0: sign > 0 ? u : -u - length, u1: sign > 0 ? u + length : -u, v0: v, v1: v + breadth };
+    },
+    area(u0: number, u1: number, v0: number, v1: number): Box {
+      const u = sign > 0 ? u0 : -u1;
+      return across ? { x: u, y: v0, width: u1 - u0, height: v1 - v0 } : { x: v0, y: u, width: v1 - v0, height: u1 - u0 };
+    },
+  };
+}
+
+/** Place all arrows together, regardless of which way each one points. */
+export function routeEdges(nodes: DiagramNode[], edges: DiagramEdge[], flow: FlowContext = {}) {
+  const byId = new Map(nodes.map(node => [node.id, node]));
+  const obstacles = new BoxIndex<Obstacle>();
+  for (const node of nodes) obstacles.add(node, { box: node, node });
+  for (const sg of flow.subgraphs ?? []) {
+    const box = subgraphTitleBox(sg);
+    obstacles.add(box, { box });
+  }
+  const along = flow.direction ? (flow.direction === 'LR' || flow.direction === 'RL') : mainAxis(byId, edges);
+
+  const sides = new Map<string, Contact[]>();
+  const routes: Route[] = [];
+  const memory = flow.previous && memories.get(flow.previous);
+  const changed = memory && memory.along === along ? changes(memory, byId, flow.subgraphs ?? []) : undefined;
+
+  function connect(route: Route, sp: PortName, tp: PortName) {
+    const ends = route.start === route.end ? [[route.start, sp]] as const : [[route.start, sp], [route.end, tp]] as const;
+    for (const [contact, port] of ends) {
+      const old = sides.get(contact.node.id + ':' + contact.port);
+      if (old?.includes(contact)) old.splice(old.indexOf(contact), 1);
+      contact.port = port;
+      const key = contact.node.id + ':' + port;
+      const side = sides.get(key);
+      if (side) side.push(contact);
+      else sides.set(key, [contact]);
+    }
+    route.facing = tp === OPPOSITE[sp];
+    aim(route);
   }
 
   for (const edge of edges) {
     const src = byId.get(edge.source);
     const tgt = byId.get(edge.target);
     if (!src || !tgt) continue;
-    const dx = tgt.x + tgt.width / 2 - (src.x + src.width / 2);
-    const dy = tgt.y + tgt.height / 2 - (src.y + src.height / 2);
-    // Let box proportions decide diagonals, but keep a clear left/right
-    // or top/bottom fan on its facing side even for very elongated nodes.
-    const aspect = (src.width + tgt.width) / (src.height + tgt.height);
-    const across = Math.abs(dx) >= Math.abs(dy) * Math.max(0.5, Math.min(2, aspect));
-    const sp = edge.sourcePort ?? (across ? (dx >= 0 ? 'e' : 'w') : (dy >= 0 ? 's' : 'n'));
-    const tp = edge.targetPort ?? (across ? (dx >= 0 ? 'w' : 'e') : (dy >= 0 ? 'n' : 's'));
-    pairs.set(edge.id, { start: contact(src, sp, dx, dy), end: contact(tgt, tp, -dx, -dy) });
+    const contact = (node: DiagramNode): Contact => ({ node, port: 'n', ahead: 0, aside: 0, slide: 0 });
+    const start = contact(src);
+    const route: Route = { edge, start, end: src === tgt ? start : contact(tgt), lanes: [], facing: false, points: [] };
+    const last = changed && memory?.routes.get(edge.id);
+    if (last && last.edge === edge && last.start.node === src && last.end.node === tgt && !changed.some(box => passes(last.points, box))) {
+      route.kept = last;
+      route.lanes = last.lanes;
+    }
+    if (src === tgt) {
+      // A loop stays off the flow sides, on whichever free side is open.
+      const [first, second]: PortName[] = along === false ? ['e', 'w'] : ['n', 's'];
+      const room = (port: PortName) => !obstacles.find(loopBox(src, port), 4, o => o.node !== src);
+      const port = route.kept?.start.port ?? (room(first) || !room(second) ? first : second);
+      obstacles.add(loopBox(src, port), { box: loopBox(src, port), node: src });
+      connect(route, port, port);
+    } else {
+      const [sp, tp] = route.kept ? [route.kept.start.port, route.kept.end.port] : facingSides(src, tgt, along);
+      connect(route, edge.sourcePort ?? sp, edge.targetPort ?? tp);
+    }
+    routes.push(route);
+  }
+  for (const side of sides.values()) spread(side, reachOf(side));
+  for (const route of routes) {
+    // A neighbour on the same side may have pushed it along.
+    if (route.kept && (route.kept.start.slide !== route.start.slide || route.kept.end.slide !== route.end.slide)) route.kept = undefined;
   }
 
-  for (const contacts of sides.values()) {
-    if (contacts.length < 2) continue;
-    // Stable sort keeps parallel arrows in the same order at both ends.
-    contacts.sort((a, b) => a.delta - b.delta);
-    const aligned = contacts.filter(c => Math.abs(c.delta) < 0.5);
-    const last = contacts.length - 1;
-    const center = aligned.length === 1 ? contacts.indexOf(aligned[0]) : last / 2;
-    contacts.forEach((c, i) => {
-      const count = i < center ? center : last - center;
-      c.slide = 0.6 * (i - center) / Math.max(1, count);
+  // Short arrows choose first and keep closest to the nodes they pass; longer ones nest outside them.
+  const reach = (r: Route) => Math.abs(r.start.node.x - r.end.node.x) + Math.abs(r.start.node.y - r.end.node.y);
+  const ordered = routes.map(route => ({ route, reach: reach(route) }))
+    .sort((a, b) => a.reach - b.reach || (a.route.edge.id < b.route.edge.id ? -1 : 1)).map(o => o.route);
+  // Flat stretches already in use, sideways and upright, so arrows run beside each other and never merge.
+  const taken = { sideways: new BoxIndex<Route>(), upright: new BoxIndex<Route>() };
+  const sidesOf = ({ start, end }: Route) => [sides.get(start.node.id + ':' + start.port)!, sides.get(end.node.id + ':' + end.port)!];
+  for (const route of ordered) if (route.kept) claim(route);
+  let unchecked = ordered.filter(route => !route.kept && !route.lanes.length && route.facing && route.start !== route.end);
+  // Spreading a side again moves the arrows on it, so those get a second look.
+  for (let pass = 0; pass < 2 && unchecked.length; pass++) {
+    const moved = new Set<Contact[]>();
+    for (const route of unchecked.filter(route => !clear(route))) {
+      const before = sidesOf(route);
+      if (detour(route)) for (const side of [...before, ...sidesOf(route)]) moved.add(side);
+    }
+    for (const side of moved) spread(side, reachOf(side));
+    unchecked = unchecked.filter(route => !route.lanes.length && sidesOf(route).some(side => moved.has(side)));
+  }
+
+  /** A title sits just above the first row of its members. Their arrows arrive beside it when there is room. */
+  function reachOf([contact]: Contact[]): Reach {
+    if (contact?.port !== 'n') return FULL;
+    const { x, y, width } = contact.node;
+    let reach = FULL;
+    obstacles.find({ x, y: y - 40, width, height: 40 }, 0, ({ node, box }) => {
+      if (node) return false;
+      const slide = (at: number) => (at - x) / width * 2 - 1;
+      const left = { from: reach.from, to: Math.min(reach.to, slide(box.x - 10)) };
+      const right = { from: Math.max(reach.from, slide(box.x + box.width + 10)), to: reach.to };
+      const best = right.to - right.from >= left.to - left.from ? right : left;
+      if (best.to - best.from > 0.1) reach = best;
+      return false;
     });
+    return reach;
   }
 
-  const paths = new Map<string, EdgePath & { p1: Point; p2: Point; sp: PortName; tp: PortName }>();
-  for (const [id, { start, end }] of pairs) {
-    const sp = start.port;
-    const tp = end.port;
-    const p1 = getPortPoint(start.node, sp, start.slide);
-    const p2 = getPortPoint(end.node, tp, end.slide);
-    paths.set(id, { p1, p2, sp, tp, ...buildEdgePath(p1, p2, sp, tp) });
+  function clear(route: Route) {
+    const points = trace(pieces(route));
+    for (let i = 1; i < points.length; i++) if (blocker(points[i - 1], points[i], route)) return false;
+    for (let i = 1; i < points.length; i++) {
+      const area = between(points[i - 1], points[i]);
+      if (area.height < area.width / 6) taken.sideways.add(area, route);
+      else if (area.width < area.height / 6) taken.upright.add(area, route);
+    }
+    return true;
   }
+
+  function claim(route: Route) {
+    const frame = flowFrame(route.start.port), used = taken[horizontalPort(route.start.port) ? 'sideways' : 'upright'];
+    for (const lane of route.lanes) used.add(frame.area(lane.from, lane.to, lane.at, lane.at), route);
+  }
+
+  function blocker(a: Point, b: Point, { start, end }: Route) {
+    return obstacles.find(between(a, b), CLEAR, ({ node }, box) =>
+      node !== start.node && node !== end.node && segmentHits(a, b, box, node ? CLEAR : 1));
+  }
+
+  function detour(route: Route) {
+    const { start, end } = route;
+    const sp = start.port, tp = end.port;
+    const other = facingSides(start.node, end.node, !horizontalPort(sp));
+    const turns = !route.edge.sourcePort && !route.edge.targetPort && other[0] !== sp;
+    // Prefer the flow sides, then the other pair. Cross a title only when there is no way around it,
+    // and squeeze the last turn only when there is no other way at all.
+    for (const [titles, room] of [[true, 14], [false, 14], [false, 2]] as const) {
+      for (const [from, to] of turns ? [[sp, tp], other] : [[sp, tp]]) {
+        const lanes = findLanes(getPortPoint(start.node, from, from === sp ? start.slide : 0),
+          getPortPoint(end.node, to, to === tp ? end.slide : 0), from, route, titles, room);
+        if (!lanes) continue;
+        route.lanes = lanes;
+        if (from !== sp) connect(route, from, to);
+        else aim(route);
+        claim(route);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** Cheapest way through the columns of obstacles between two points, as one lane per column. */
+  function findLanes(p1: Point, p2: Point, port: PortName, { start, end, edge }: Route, titles: boolean, turnRoom: number): Lane[] | undefined {
+    const frame = flowFrame(port), used = taken[horizontalPort(port) ? 'sideways' : 'upright'];
+    const a = frame.enter(p1), b = frame.enter(p2);
+    const length = b.u - a.u;
+    if (length < 8) return undefined;
+    for (let room = 120; room < 8000; room *= 3) {
+      const low = Math.min(a.v, b.v) - room, high = Math.max(a.v, b.v) + room;
+      const found = [...obstacles.all(frame.area(a.u, b.u, low, high))]
+        .filter(o => o.node !== start.node && o.node !== end.node && (titles || o.node))
+        .map(o => {
+          const s = frame.span(o.box);
+          // Leave the turn as much of a tight channel as possible.
+          const pad = o.node ? 8 : 3;
+          return { from: s.u0 - pad, to: s.u1 + pad, v0: s.v0, v1: s.v1 };
+        })
+        .sort((x, y) => x.from - y.from);
+      const columns: { from: number; to: number; boxes: typeof found }[] = [];
+      for (const box of found) {
+        const last = columns.at(-1);
+        // A channel too thin to turn in is part of the column.
+        if (last && box.from < last.to + 6) {
+          last.to = Math.max(last.to, box.to);
+          last.boxes.push(box);
+        } else columns.push({ from: box.from, to: box.to, boxes: [box] });
+      }
+      const lanes = cheapest(columns.map(column => {
+        const stuckStart = column.from < a.u + 2, stuckEnd = column.to > b.u - turnRoom;
+        const gaps = openings(column.boxes, low, high);
+        const fits = (v: number) => gaps.some(g => v >= g.from && v <= g.to);
+        let options = [a.v, b.v].filter(fits);
+        if (stuckStart || stuckEnd) options = options.filter(v => (!stuckStart || v === a.v) && (!stuckEnd || v === b.v));
+        else {
+          const middle = (a.v + b.v) / 2;
+          const edges = gaps.flatMap(g => [Math.min(g.middle, g.from + 6), Math.max(g.middle, g.to - 6)]).filter(v => v > low && v < high);
+          options.push(...edges.sort((x, y) => Math.abs(x - middle) - Math.abs(y - middle)).slice(0, 14));
+        }
+        const from = Math.max(a.u, column.from), to = Math.min(b.u, column.to);
+        return { from, to, held: stuckStart ? 'start' as const : stuckEnd ? 'end' as const : undefined, gaps, options };
+      }), a.v, b.v);
+      if (!lanes) continue;
+      let previous: number | undefined;
+      return lanes.map(({ from, to, at, gap, held }) => {
+        // Run beside arrows already in this opening, never on top of them, with room for a label if possible.
+        const busy: { v0: number; v1: number }[] = [];
+        const free = (v: number, apart: number) => v >= gap.from && v <= gap.to && !busy.some(b => v > b.v0 - apart && v < b.v1 + apart);
+        const pick = () => {
+          const area = frame.area(from, to, Math.max(gap.from, at - 130), Math.min(gap.to, at + 130));
+          used.find(area, LABEL_GAP, (_, box) => { busy.push(frame.span(box)); return false; });
+          if (previous !== undefined && Math.abs(previous - at) < 40 && free(previous, LANE_GAP)) return previous;
+          for (const apart of edge.label ? [LABEL_GAP, LANE_GAP] : [LANE_GAP]) for (let i = 0; i < 40; i++) {
+            const v = at + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * 5;
+            if (free(v, apart)) return v;
+          }
+          return at;
+        };
+        return { from, to, at: previous = held ? at : pick(), held };
+      });
+    }
+    return undefined;
+  }
+
+  const lines = new BoxIndex<{ a: Point; b: Point; route: Route }>(48);
+  const labels = new BoxIndex<Route>();
+  const trail = (route: Route) => {
+    for (let i = 1; i < route.points.length; i++) {
+      const a = route.points[i - 1], b = route.points[i];
+      lines.add(between(a, b), { a, b, route });
+    }
+  };
+  // During a drag, labels also keep off the reused arrows that share a side with one drawn again.
+  const active = new Set(routes.filter(route => !route.kept).flatMap(sidesOf));
+  for (const route of routes) {
+    if (route.kept) {
+      Object.assign(route, { points: route.kept.points, path: route.kept.path, label: route.kept.label, kept: undefined });
+      if (route.label) labels.add(route.label, route);
+      if (sidesOf(route).some(side => active.has(side))) trail(route);
+      continue;
+    }
+    const parts = pieces(route);
+    route.points = trace(parts);
+    const d = parts.map((p, i) => (i ? '' : `M ${p[0].x} ${p[0].y} `) + (p.length === 2
+      ? `L ${p[1].x} ${p[1].y}` : `C ${p[1].x} ${p[1].y}, ${p[2].x} ${p[2].y}, ${p[3].x} ${p[3].y}`)).join(' ');
+    trail(route);
+    route.path = { p1: route.points[0], p2: route.points.at(-1)!, sp: route.start.port, tp: route.end.port, d, midX: 0, midY: 0 };
+  }
+  // Labels wait until every arrow is drawn, so they can keep off the others.
+  for (const route of ordered) if (!route.label && !(route.path!.midX || route.path!.midY)) {
+    const { x, y, tightSpan } = labelSpot(route);
+    route.path = { ...route.path!, midX: x, midY: y, tightSpan };
+  }
+  const paths = new Map(routes.map(route => [route.edge.id, route.path!]));
+  memories.set(paths, { nodes: byId, subgraphs: flow.subgraphs ?? [], along, routes: new Map(routes.map(route => [route.edge.id, route])) });
   return paths;
+
+  function labelSpot(route: Route) {
+    const { points } = route;
+    const p1 = points[0], p2 = points.at(-1)!;
+    const dx = Math.abs(p2.x - p1.x), dist = Math.hypot(dx, p2.y - p1.y);
+    const tight = dx > Math.abs(p2.y - p1.y) && dist < 116 ? dist : undefined;
+    const at = pointsAlong(points);
+    const text = route.edge.label?.trim();
+    if (!text) return { ...at(0.5), tightSpan: tight };
+
+    let best = { ...at(0.5), tightSpan: tight, cost: Infinity };
+    // Wrap a label only where its own gap is too narrow for one line.
+    for (const tightSpan of tight || dx > 200 ? [tight] : [undefined, Math.max(58, dx)]) {
+      const size = labelSize(text, tightSpan);
+      for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.27, 0.73, 0.2, 0.8, 0.14, 0.86, 0.91]) {
+        const { x, y } = at(t);
+        const box = { x: x - size.width / 2, y: y - size.height / 2, ...size };
+        let cost = Math.abs(t - 0.5) + (tightSpan === tight ? 0 : 0.5);
+        if (obstacles.find(box, 2, () => true)) cost += 100;
+        if (labels.find(box, 2, () => true)) cost += 100;
+        // Leave the arrowhead in sight.
+        if (overlaps(grow(box, 10), { ...p2, width: 0, height: 0 })) cost += 20;
+        if (cost >= best.cost) continue;
+        const crossed = new Set<Route>();
+        lines.find(box, 0, line => {
+          if (line.route !== route && segmentHits(line.a, line.b, box, 1)) crossed.add(line.route);
+          return cost + crossed.size * 5 >= best.cost || crossed.size > 9;
+        });
+        cost += crossed.size * 5;
+        if (cost < best.cost) best = { x, y, tightSpan, cost };
+        if (cost < 1) break;
+      }
+      if (best.cost < 100) break;
+    }
+    if (best.cost >= 1) best = { ...best, ...partedSpot(route, at, labelSize(text, best.tightSpan)) };
+    const size = labelSize(text, best.tightSpan);
+    route.label = { x: best.x - size.width / 2, y: best.y - size.height / 2, ...size };
+    labels.add(route.label, route);
+    return best;
+  }
+
+  /** Where a label touches no arrow but its own: along it first, then with the arrow nearer one end of the label. */
+  function partedSpot(route: Route, at: (t: number) => Point, size: { width: number; height: number }): Point | undefined {
+    const tip = route.points.at(-1)!, out = portDirection(route.end.port);
+    const head = grow(between(tip, { x: tip.x + out.x * 12, y: tip.y + out.y * 12 }), 4);
+    const steps = Array.from({ length: 30 }, (_, i) => at(0.5 + (i % 2 ? -1 : 1) * Math.ceil(i / 2) * 0.03));
+    for (const shift of [0, 0.2, -0.2, 0.36, -0.36, 0.44, -0.44]) {
+      const spot = steps.find(p => {
+        const box = { x: p.x + (shift - 0.5) * size.width, y: p.y - size.height / 2, ...size };
+        return !overlaps(head, box) && !obstacles.find(box, 2, () => true) && !labels.find(box, 2, () => true) &&
+          !lines.find(box, 2, line => line.route !== route && segmentHits(line.a, line.b, box, 2));
+      });
+      if (spot) return { x: spot.x + shift * size.width, y: spot.y };
+    }
+    return undefined;
+  }
 }
+
+/** Every place something left or arrived, or nothing when so much moved that starting over is quicker. */
+function changes(memory: Memory, nodes: Map<string, DiagramNode>, subgraphs: DiagramSubgraph[]): Box[] | undefined {
+  const boxes: Box[] = [];
+  for (const [id, node] of nodes) if (memory.nodes.get(id) !== node) boxes.push(node);
+  for (const [id, node] of memory.nodes) if (nodes.get(id) !== node) boxes.push(node);
+  if (subgraphs !== memory.subgraphs) {
+    const now = new Set(subgraphs), before = new Set(memory.subgraphs);
+    for (const sg of subgraphs) if (!before.has(sg)) boxes.push(subgraphTitleBox(sg));
+    for (const sg of memory.subgraphs) if (!now.has(sg)) boxes.push(subgraphTitleBox(sg));
+  }
+  return boxes.length < 80 ? boxes : undefined;
+}
+
+function passes(points: Point[], box: Box) {
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i], pad = 2 * LANE;
+    if (Math.max(a.x, b.x) < box.x - pad || Math.min(a.x, b.x) > box.x + box.width + pad) continue;
+    if (segmentHits(a, b, box, pad)) return true;
+  }
+  return false;
+}
+
+function mainAxis(byId: Map<string, DiagramNode>, edges: DiagramEdge[]): boolean | undefined {
+  let votes = 0;
+  for (const { source, target } of edges) {
+    const a = byId.get(source), b = byId.get(target);
+    if (a && b) votes += Number(gapAlong(a, b, true) > 0) - Number(gapAlong(a, b, false) > 0);
+  }
+  return votes ? votes > 0 : undefined;
+}
+
+/** Clear distance between two boxes along one axis, negative when they overlap on it. */
+function gapAlong(a: Box, b: Box, horizontal: boolean) {
+  return horizontal ? Math.max(b.x - a.x - a.width, a.x - b.x - b.width) : Math.max(b.y - a.y - a.height, a.y - b.y - b.height);
+}
+
+function facingSides(src: Box, tgt: Box, along?: boolean): [PortName, PortName] {
+  const dx = tgt.x + tgt.width / 2 - (src.x + src.width / 2);
+  const dy = tgt.y + tgt.height / 2 - (src.y + src.height / 2);
+  let across: boolean;
+  if (along === undefined) {
+    // No flow to follow: box proportions decide.
+    const aspect = (src.width + tgt.width) / (src.height + tgt.height);
+    across = Math.abs(dx) >= Math.abs(dy) * Math.max(0.5, Math.min(2, aspect));
+  } else {
+    // An arrow needs some room to turn, unless the other pair of sides has even less.
+    const main = gapAlong(src, tgt, along), other = gapAlong(src, tgt, !along);
+    across = main >= 24 || main >= other ? along : !along;
+  }
+  return across ? (dx >= 0 ? ['e', 'w'] : ['w', 'e']) : (dy >= 0 ? ['s', 'n'] : ['n', 's']);
+}
+
+/** Records where each end of a route heads first, which decides its place on its side. */
+function aim({ start, end, lanes, facing }: Route) {
+  if (start === end) {
+    start.aside = Infinity;
+    return;
+  }
+  const frame = flowFrame(start.port);
+  const a = frame.span(start.node), b = frame.span(end.node);
+  const va = (a.v0 + a.v1) / 2, vb = (b.v0 + b.v1) / 2;
+  const first = lanes.find(l => l.held !== 'start'), last = lanes.findLast(l => l.held !== 'end');
+  start.ahead = (first ? first.from : b.u0) - a.u1;
+  start.aside = (first ? first.at : vb) - va;
+  end.ahead = b.u0 - (last ? last.to : a.u1);
+  end.aside = (last ? last.at : va) - vb;
+  if (!facing) {
+    const back = flowFrame(end.port), from = back.span(start.node), to = back.span(end.node);
+    end.ahead = Math.abs(from.u0 - to.u0);
+    end.aside = (from.v0 + from.v1 - to.v0 - to.v1) / 2;
+  }
+}
+
+/** Orders a side by where its arrows are when the nearer one arrives, then spaces them evenly. */
+function spread(contacts: Contact[], reach: Reach) {
+  const drift = (c: Contact, ahead: number) => {
+    const t = c.ahead > 0 ? Math.min(1, Math.max(0, ahead / c.ahead)) : 1;
+    return c.aside * t * t * (3 - 2 * t);
+  };
+  // Stable sort keeps parallel arrows in the same order at both ends.
+  contacts.sort((a, b) => {
+    if (a.aside === b.aside) return 0;
+    const ahead = Math.min(a.ahead, b.ahead);
+    return drift(a, ahead) - drift(b, ahead);
+  });
+  const last = contacts.length - 1;
+  const middle = (reach.from + reach.to) / 2;
+  const aligned = contacts.filter(c => Math.abs(c.aside) < 0.5);
+  const center = aligned.length === 1 ? contacts.indexOf(aligned[0]) : last / 2;
+  contacts.forEach((c, i) => {
+    const [count, room] = i < center ? [center, middle - reach.from] : [last - center, reach.to - middle];
+    c.slide = middle + room * (i - center) / Math.max(1, count);
+  });
+}
+
+/** Free intervals between the boxes of one column. */
+function openings(boxes: { v0: number; v1: number }[], low: number, high: number) {
+  const gaps: Column['gaps'] = [];
+  let edge = -Infinity;
+  for (const { v0, v1 } of [...boxes, { v0: Infinity, v1: Infinity }].sort((a, b) => a.v0 - b.v0)) {
+    if (v0 - edge >= 12) {
+      const pad = Math.min(LANE, (v0 - edge) / 2);
+      const from = Math.max(low, edge + pad), to = Math.min(high, v0 - pad);
+      if (from <= to) gaps.push({ from, to, middle: (from + to) / 2 });
+    }
+    edge = Math.max(edge, v1);
+  }
+  return gaps;
+}
+
+interface Column {
+  from: number;
+  to: number;
+  held?: 'start' | 'end';
+  gaps: { from: number; to: number; middle: number }[];
+  options: number[];
+}
+
+/** One lane per column with the least sideways travel, or nothing when a column is closed. */
+function cheapest(columns: Column[], start: number, end: number) {
+  let states = [{ at: start, cost: 0 }];
+  const steps: { at: number; cost: number; from: number }[][] = [];
+  for (const { options } of columns) {
+    if (!options.length) return undefined;
+    const next = options.map(at => {
+      let best = { at, cost: Infinity, from: 0 };
+      states.forEach((s, from) => {
+        const cost = s.cost + step(s.at, at);
+        if (cost < best.cost) best = { at, cost, from };
+      });
+      return best;
+    });
+    steps.push(next);
+    states = next;
+  }
+  let pick = 0;
+  states.forEach((s, i) => { if (s.cost + step(s.at, end) < states[pick].cost + step(states[pick].at, end)) pick = i; });
+  const chosen: number[] = [];
+  for (let i = steps.length - 1; i >= 0; i--) {
+    chosen.unshift(steps[i][pick].at);
+    pick = steps[i][pick].from;
+  }
+  return columns.map((c, i) => ({ ...c, at: chosen[i], gap: c.gaps.find(g => chosen[i] >= g.from && chosen[i] <= g.to)! }));
+}
+
+const step = (from: number, to: number) => Math.abs(from - to) + (from === to ? 0 : 24);
 
 function portDirection(port: PortName): Point {
   if (port === 'e') return { x: 1, y: 0 };
@@ -84,51 +623,96 @@ function portDirection(port: PortName): Point {
   return { x: 0, y: -1 };
 }
 
-function buildEdgePath(
-  p1: Point,
-  p2: Point,
-  sp: PortName,
-  tp: PortName
-): EdgePath {
-  const dx = p2.x - p1.x;
-  const dy = p2.y - p1.y;
-  const dist = Math.hypot(dx, dy);
+function loopBox(node: Box, port: PortName): Box {
+  const flat = horizontalPort(port);
+  const x = port === 'e' ? node.x + node.width : port === 'w' ? node.x - 34 : node.x + node.width / 2 - 20;
+  const y = port === 's' ? node.y + node.height : port === 'n' ? node.y - 34 : node.y + node.height / 2 - 20;
+  return { x, y, width: flat ? 34 : 40, height: flat ? 40 : 34 };
+}
 
-  const tightSpan = Math.abs(dx) > Math.abs(dy) && dist < 116 ? dist : undefined;
-  const d1 = portDirection(sp);
-  const d2 = portDirection(tp);
-
-  // Straight aligned connection in the forward direction: draw a true line segment so
-  // short dashed edges never fold back on themselves or distort dash spacing.
-  const isStraightHorizontal =
-    ((sp === 'e' && tp === 'w' && dx > 0) || (sp === 'w' && tp === 'e' && dx < 0)) &&
-    Math.abs(dy) < 0.5;
-  const isStraightVertical =
-    ((sp === 's' && tp === 'n' && dy > 0) || (sp === 'n' && tp === 's' && dy < 0)) &&
-    Math.abs(dx) < 0.5;
-
-  if (isStraightHorizontal || isStraightVertical) {
-    return {
-      d: `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`,
-      tightSpan,
-      midX: (p1.x + p2.x) / 2,
-      midY: (p1.y + p2.y) / 2,
-    };
+/** The lines (two points) and cubic curves (four points) that make up an arrow. */
+function pieces({ start, end, lanes, facing }: Route): Point[][] {
+  const sp = start.port, tp = end.port;
+  if (start === end) {
+    const half = (horizontalPort(sp) ? start.node.height : start.node.width) / 2;
+    const reach = Math.min(0.3, 14 / half), out = portDirection(sp);
+    const p1 = getPortPoint(start.node, sp, start.slide - reach), p2 = getPortPoint(start.node, sp, start.slide + reach);
+    const bend = (p: Point, away: number): Point => horizontalPort(sp)
+      ? { x: p.x + out.x * 42, y: p.y + away } : { x: p.x + away, y: p.y + out.y * 42 };
+    return [[p1, bend(p1, -14), bend(p2, 14), p2]];
   }
+  const p1 = getPortPoint(start.node, sp, start.slide), p2 = getPortPoint(end.node, tp, end.slide);
+  if (!facing) {
+    const d1 = portDirection(sp), d2 = portDirection(tp);
+    const c = Math.max(36, Math.min(130, Math.hypot(p2.x - p1.x, p2.y - p1.y) * 0.42));
+    return [[p1, { x: p1.x + d1.x * c, y: p1.y + d1.y * c }, { x: p2.x + d2.x * c, y: p2.y + d2.y * c }, p2]];
+  }
+  const frame = flowFrame(sp);
+  const a = frame.enter(p1), b = frame.enter(p2);
+  const parts: Point[][] = [];
+  let at = a;
+  const go = (u: number, v: number) => {
+    const span = u - at.u, drift = Math.abs(v - at.v);
+    if (Math.abs(span) < 0.01 && drift < 0.01) return;
+    const from = frame.leave(at.u, at.v), to = frame.leave(u, v);
+    if (drift < 0.5 && span > 0) {
+      // A true line keeps short dashed arrows from folding back on themselves.
+      const line = parts.at(-1);
+      if (line?.length === 2 && drift === 0) line[1] = to;
+      else parts.push([from, to]);
+    } else {
+      // Handles stay shorter than the channel, so a steep arrow never swings outside it.
+      const dist = Math.hypot(span, drift);
+      const c = span > 0 ? Math.min(130, Math.max(Math.min(8, span), dist * 0.4), span * 0.8) : Math.max(36, Math.min(130, dist * 0.42));
+      parts.push([from, frame.leave(at.u + c, at.v), frame.leave(u - c, v), to]);
+    }
+    at = { u, v };
+  };
+  for (const lane of lanes) {
+    const v = lane.held === 'start' ? a.v : lane.held === 'end' ? b.v : lane.at;
+    go(Math.max(at.u, lane.from), v);
+    go(Math.max(at.u, lane.to), v);
+  }
+  go(b.u, b.v);
+  return parts;
+}
 
-  // Forward connections cap control handle length proportionally so short Beziers
-  // stay monotonic and never self-overlap; looping/backward edges keep a 36px bend.
-  const forward = d1.x * dx + d1.y * dy > 0 && -(d2.x * dx + d2.y * dy) > 0;
-  const c = forward
-    ? Math.min(130, Math.max(8, dist * 0.4))
-    : Math.max(36, Math.min(130, dist * 0.42));
+/** Points close enough together to stand in for the drawn shape. */
+function trace(parts: Point[][]): Point[] {
+  const points = [parts[0]?.[0] ?? { x: 0, y: 0 }];
+  for (const part of parts) {
+    if (part.length === 2) {
+      const [a, b] = part, count = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / 240) || 1;
+      for (let i = 1; i <= count; i++) points.push({ x: a.x + (b.x - a.x) * i / count, y: a.y + (b.y - a.y) * i / count });
+      continue;
+    }
+    const [a, b, c, d] = part;
+    const count = Math.min(24, Math.max(8, Math.ceil(Math.hypot(d.x - a.x, d.y - a.y) / 40)));
+    for (let i = 1; i <= count; i++) {
+      const t = i / count, r = 1 - t;
+      const mix = (k: 'x' | 'y') => r * r * r * a[k] + 3 * r * r * t * b[k] + 3 * r * t * t * c[k] + t * t * t * d[k];
+      points.push({ x: mix('x'), y: mix('y') });
+    }
+  }
+  return points;
+}
 
-  const c1 = { x: p1.x + d1.x * c, y: p1.y + d1.y * c };
-  const c2 = { x: p2.x + d2.x * c, y: p2.y + d2.y * c };
-  const d = `M ${p1.x} ${p1.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${p2.x} ${p2.y}`;
+function pointsAlong(points: Point[]) {
+  const reached = [0];
+  for (let i = 1; i < points.length; i++) reached.push(reached[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
+  return (t: number): Point => {
+    const want = reached.at(-1)! * t;
+    const i = Math.max(1, reached.findIndex(r => r >= want));
+    if (points.length < 2) return points[0];
+    const part = (want - reached[i - 1]) / (reached[i] - reached[i - 1] || 1);
+    return { x: points[i - 1].x + (points[i].x - points[i - 1].x) * part, y: points[i - 1].y + (points[i].y - points[i - 1].y) * part };
+  };
+}
 
-  // Cubic Bezier midpoint at t = 0.5
-  const midX = 0.125 * p1.x + 0.375 * c1.x + 0.375 * c2.x + 0.125 * p2.x;
-  const midY = 0.125 * p1.y + 0.375 * c1.y + 0.375 * c2.y + 0.125 * p2.y;
-  return { d, midX, midY, tightSpan };
+/** Size of a label's pill, wrapped to two lines when its gap is narrow. */
+function labelSize(text: string, tightSpan?: number) {
+  const width = (s: string) => Math.max(36, Math.round(s.length * 6.8 + 14));
+  if (tightSpan === undefined || width(text) <= tightSpan - 8 || !text.includes(' ')) return { width: width(text), height: 20 };
+  const words = text.split(/\s+/), half = Math.ceil(words.length / 2);
+  return { width: Math.max(width(words.slice(0, half).join(' ')), width(words.slice(half).join(' '))), height: 34 };
 }

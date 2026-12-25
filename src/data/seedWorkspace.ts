@@ -8,7 +8,7 @@ import {
 } from './seedSketches';
 
 const NOW = 1764060000000;
-const teamKey = { blue: 'Orders team', teal: 'Platform team', orange: 'Data team', purple: 'Third-party' };
+export const exampleTeamKey = { blue: 'Orders team', teal: 'Platform team', orange: 'Data team', purple: 'Third-party' };
 
 export function createSeedWorkspace(): WorkspaceState {
   const pages: Record<string, PageItem> = {
@@ -179,7 +179,7 @@ In text, a link such as \`[[Shapes]]\` works too. Clicking a missing page link c
 
 ### Work with an AI
 
-Use **Export → Copy .md** for editable source, including 3D scenes. Downloading Markdown embeds a still image for each 3D scene. Paste a fenced \`mermaid\` flowchart or \`excalidraw\` drawing into a text block and leave it to create a canvas. [[pg-sketch-ai|AI Co-Drawing]] shows how to patch a sketch without replacing existing strokes or images. During \`pnpm dev\`, agents can edit in place using \`.agents/skills/diaflex/SKILL.md\` and \`/__diaflex/command\`.
+Use **Export → Copy .md** for editable source, including 3D scenes. Downloading Markdown embeds a still image for each 3D scene. Paste a fenced \`mermaid\` flowchart or \`excalidraw\` sketch into a text block and leave it to create a canvas. [[pg-sketch-ai|Sketch with AI]] shows how to patch a sketch without replacing existing strokes or images. During \`pnpm dev\`, agents can edit in place using \`.agents/skills/diaflex/SKILL.md\` and \`/__diaflex/command\`.
 
 ### Quick controls
 
@@ -415,7 +415,7 @@ Diaflex suggests these meanings. Mermaid draws the line style you choose. For ex
           title: 'Color = who owns it (see the key)',
           diagram: {
             direction: 'LR',
-            legend: { ...teamKey },
+            legend: { ...exampleTeamKey },
             subgraphs: [
               { id: 'sg_same_shape', title: 'Same shape, four colors: four databases, four owners', color: 'gray', x: 20, y: 20, width: 690, height: 136 },
               { id: 'sg_same_color', title: 'Same color, four shapes: one owner, four kinds of thing', color: 'gray', x: 20, y: 176, width: 690, height: 126 },
@@ -526,7 +526,7 @@ In **Edit**, select a group and choose an existing **Drill-Down Page**. For an u
           title: 'L1: System Topology',
           diagram: {
             direction: 'LR',
-            legend: { ...teamKey },
+            legend: { ...exampleTeamKey },
             subgraphs: [
               {
                 id: 'sg_edge',
@@ -818,7 +818,7 @@ In **Edit**, select a group and choose an existing **Drill-Down Page**. For an u
 
     'pg-sketches': {
       id: 'pg-sketches',
-      title: 'Sketches & Whiteboards',
+      title: 'Sketches',
       parentId: GUIDE_ID,
       order: 1,
       icon: 'pen-tool',
@@ -830,9 +830,9 @@ In **Edit**, select a group and choose an existing **Drill-Down Page**. For an u
           type: 'markdown',
           content: `**Try a nested sketch.** Pin this pane with **Pin as sticky pane**, then double-click **Freeform Sketching** or click its pen icon. Cmd/Ctrl-click the box for a one-time split. Hover the box or the other pane’s header or edges to highlight both ends.
 
-The sketch opens in focus. Click the current breadcrumb to read the full [[Freeform Sketching]] guide. The ↘ links open [[Images & Annotations]] and [[AI Co-Drawing]] as full pages.
+The sketch opens in focus. Click the current breadcrumb to read the full [[Freeform Sketching]] guide. The ↘ links open [[Images & Annotations]] and [[Sketch with AI]] as full pages.
 
-Try [[pg-aaa7b6d1|Drawing overlays]] to hide and reveal a worked example on a diagram.`,
+Try [[pg-aaa7b6d1|Diagram overlays]] to hide and reveal a worked example on a diagram.`,
         },
         {
           id: 'blk-sk-map',
@@ -889,7 +889,7 @@ Try [[pg-aaa7b6d1|Drawing overlays]] to hide and reveal a worked example on a di
               },
               {
                 id: 'sk_ai',
-                label: 'AI Co-Drawing',
+                label: 'Sketch with AI',
                 shape: 'subroutine',
                 color: 'blue',
                 x: 276,
@@ -923,13 +923,13 @@ Try [[pg-aaa7b6d1|Drawing overlays]] to hide and reveal a worked example on a di
         {
           id: 'blk-sk-demo',
           type: 'sketch',
-          title: 'Live Excalidraw Canvas: When to use each block',
+          title: 'Live sketch: When to use each block',
           sketch: structuredClone(spiralSketch),
         },
         {
           id: 'blk-sk-controls',
           type: 'markdown',
-          content: `### Try the drawing above
+          content: `### Try the sketch above
 
 **Why does the sketch show only one circle?** In View, Cmd/Ctrl-click the purple **3D Scene** corner icon to open [[pg-ce474050|3D Scenes]] beside it. Look straight down, then tilt the camera to see the two turns separate.
 
@@ -962,7 +962,7 @@ Try [[pg-aaa7b6d1|Drawing overlays]] to hide and reveal a worked example on a di
 
 Use a sketch when placement matters. Use a diagram to trace a decision, or a 3D scene when changing the viewing angle reveals something.
 
-**Reuse a drawing.** Select the shapes, open **Library** and use **+** to save the selection. For an existing collection, use the library menu to import a library file. Drag a saved item onto the canvas to edit a copy.`,
+**Reuse a picture.** Select the shapes, open **Library** and use **+** to save the selection. **Browse libraries** adds ready-made packs from the official Excalidraw catalog, and the library menu imports a file. Click or drag a saved item to place an editable copy.`,
         },
         {
           id: 'blk-skc-keys',
@@ -994,7 +994,7 @@ Use a sketch when placement matters. Use a diagram to trace a decision, or a 3D 
           type: 'markdown',
           content: `**Try a screenshot.** In Edit, paste a figure with Cmd/Ctrl + V or press 9 to insert an image. Draw an arrow to the part you want explained. The arrow remains editable separately from the image.
 
-**Taking it elsewhere?** Choose **Download editable SVG** to carry the drawing and pasted image together. A compact JSON snippet alone can reference image files that exist only in your workspace.`,
+**Taking it elsewhere?** Choose **Download editable SVG** to carry the sketch and pasted image together. A compact JSON snippet alone can reference image files that exist only in your workspace.`,
         },
         {
           id: 'blk-ski-demo',
@@ -1018,7 +1018,7 @@ Use a sketch when placement matters. Use a diagram to trace a decision, or a 3D 
 
     'pg-sketch-ai': {
       id: 'pg-sketch-ai',
-      title: 'AI Co-Drawing',
+      title: 'Sketch with AI',
       parentId: 'pg-sketches',
       order: 2,
       icon: 'sparkles',
@@ -1030,12 +1030,12 @@ Use a sketch when placement matters. Use a diagram to trace a decision, or a 3D 
           type: 'markdown',
           content: `**Ask for a small change.** Try “Highlight the green box and draw a second arrow from it to the original sketch.” The agent can read this tab and change just those elements using their IDs.
 
-An agent can also reuse your sketch library, draw new shapes or add a 3D scene as a separate tab. For a close-up attached to one shape, use Nest.`,
+An agent can also place ready-made pictures. Try “Sketch a person, a server and a database, then connect them.” What it finds joins the same Library you see in the sketch editor. It can draw new shapes or add a 3D scene as a separate tab. For a close-up attached to one shape, use Nest.`,
         },
         {
           id: 'blk-ska-demo',
           type: 'sketch',
-          title: 'Live AI Co-Drawing Loop',
+          title: 'Sketching with AI, step by step',
           sketch: makeAiCodrawSketch(),
         },
         {
@@ -1043,14 +1043,14 @@ An agent can also reuse your sketch library, draw new shapes or add a 3D scene a
           type: 'markdown',
           content: `### Nest a detail where it belongs
 
-Pick one free shape with Space, press Enter and choose **Draw → Nest**. Ask for a close-up of that step. Send the request to an agent to link the child to that shape on this tab. An existing link is kept. To link an existing page, use a patch such as \`{"update":[{"id":"ai_you","link":"diaflex://pg-sketch-canvas"}]}\` in the source drawer. In View, click the new corner icon.
+Pick one free shape with Space, press Enter and choose **Sketch → Nest**. Ask for a close-up of that step. Send the request to an agent to link the child to that shape on this tab. An existing link is kept. To link an existing page, use a patch such as \`{"update":[{"id":"ai_you","link":"diaflex://pg-sketch-canvas"}]}\` in the source drawer. In View, click the new corner icon.
 
-### Two ways to co-draw with an AI
+### Two ways to sketch with an AI
 
 1. **Live in place (while \`pnpm dev\` is open):** Your AI agent uses \`.agents/skills/diaflex/SKILL.md\` to read \`/__diaflex/page\` and call \`POST /__diaflex/command\` (\`createPage\`, \`upsertDiagram\`, \`upsertSketch\`, \`patchSketch\`, \`addImageToSketch\`) so changes appear live on screen as you talk.
 2. **Copy / paste anywhere:** Click \`</>\` on any sketch to copy its compact JSON, or paste a fenced \`excalidraw\` block into Markdown.
 
-### In-place patch format (preserves your drawings & pasted images)
+### In-place patch format (preserves your sketch & pasted images)
 Paste this into a sketch's \`</>\` drawer (or let your AI send it via \`patchSketch\`):
 
 \`\`\`json
@@ -1099,5 +1099,6 @@ Paste this into a sketch's \`</>\` drawer (or let your AI send it via \`patchSke
     sidebarWidth: 256,
     sidebarCollapsed: false,
     colorKey: {},
+    colorKeyVersion: 1,
   };
 }

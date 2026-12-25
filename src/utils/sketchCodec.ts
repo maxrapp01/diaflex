@@ -2,6 +2,7 @@ import type { ExcalidrawElement } from '@excalidraw/excalidraw/element/types';
 import type { ExcalidrawElementSkeleton } from '@excalidraw/excalidraw/data/transform';
 import { saveSketchFiles, type StoredSketchFile } from '../store/sketchFilesDb';
 import type { SketchData } from '../types/model';
+import { loadLabelFont } from '../store/library';
 import { extractReferencedFileIds } from './sketchExport';
 
 export interface CompactSketchElement {
@@ -463,8 +464,15 @@ async function convertSkeletonsToElements(
 ): Promise<{ elements: Record<string, unknown>[]; warnings: string[] }> {
   const { skeletons, warnings } = normalizeSkeletons(items, referenceElements);
   if (skeletons.length === 0) return { elements: [], warnings };
+  // Excalidraw keeps only one element per ID.
+  const ids = items.map(item => item?.id).filter(Boolean);
+  const repeated = [...new Set(ids.filter((id, i) => ids.indexOf(id) !== i))];
+  if (repeated.length) warnings.push(`Repeated element IDs, only one of each was kept: ${repeated.join(', ')}. Give each element its own ID.`);
 
   const excalidrawMod = await import('@excalidraw/excalidraw');
+  const labels = items.flatMap(({ text, label }) => [text, typeof label === 'string' ? label : label?.text].filter(t => typeof t === 'string'));
+  // Without the font the text still appears, only its measured width can be off.
+  await loadLabelFont(excalidrawMod, labels).catch(() => {});
   const converted = excalidrawMod.convertToExcalidrawElements(skeletons, {
     regenerateIds: false,
   });

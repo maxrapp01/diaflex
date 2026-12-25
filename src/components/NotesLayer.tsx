@@ -7,13 +7,15 @@ import { createPortal } from 'react-dom';
 import { overlayHost } from '../notes/overlayHost';
 import {
   anchorForRegion,
+  anchorForView,
   cropAndBurn,
   readTextSelection,
   renderFullImage,
+  viewRect,
   type CaptureMark,
   type Rect,
 } from '../notes/captureContext';
-import { createNote, OPEN_CAPTURE_EVENT, TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
+import { createNote, OPEN_ASK_EVENT, OPEN_CAPTURE_EVENT, TOGGLE_NOTES_PANEL_EVENT } from '../notes/notesApi';
 import type { NoteIntent } from '../notes/notesTypes';
 import { recipientFor } from '../notes/recipient';
 import { refreshNotes, useNotesSnapshot } from '../notes/useNotes';
@@ -22,6 +24,7 @@ import { captureShellCanvas, prewarmScreenshot } from '../utils/viewportScreensh
 import { AskPopup, type CaptureDraft, type DraftImages, type DraftPart } from './AskPopup';
 import { CaptureOverlay, type CapturePick } from './CaptureOverlay';
 import { NotesPanel } from './NotesPanel';
+import { revealTogglePath } from './useToggleState';
 
 interface Toast {
   id: number;
@@ -81,7 +84,8 @@ export const NotesLayer: React.FC = () => {
       pushToast('That page no longer exists');
       return;
     }
-    const existing = c.state.panes.find((p) => p.pageId === target.pageId);
+    const existing = c.state.panes.find(p => p.id === c.state.activePaneId && p.pageId === target.pageId)
+      ?? c.state.panes.find(p => p.pageId === target.pageId);
     if (existing) {
       c.setActivePane(existing.id);
       if (existing.focusedBlockId) c.setPaneFocusedBlock(existing.id, undefined);
@@ -92,13 +96,17 @@ export const NotesLayer: React.FC = () => {
       const tab = isCanvas(block) && findCanvasTab(block, target.sketchTabId ?? 'main');
       if (tab) c.setActiveSketchTab(target.blockId, tab.id);
     }
-    if (!target.blockId) return;
+    const id = target.blockId;
+    if (!id) return;
     const started = performance.now();
     const tick = () => {
-      const el = document.querySelector<HTMLElement>(
-        `.app-shell [data-page-id="${CSS.escape(target.pageId)}"] [data-block-id="${CSS.escape(target.blockId!)}"]`
+      const pane = document.querySelector<HTMLElement>(
+        `.app-shell .pane-shell.is-active[data-page-id="${CSS.escape(target.pageId)}"]`
       );
-      if (el) {
+      const block = pane?.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(id)}"]`);
+      const summary = block?.dataset.blockType === 'toggle' ? block.querySelector<HTMLElement>('.toggle-summary') : null;
+      const el = summary ?? block;
+      if (el && summary?.getAttribute('aria-expanded') !== 'false') {
         el.scrollIntoView({ behavior: 'smooth', block: 'center' });
         el.classList.remove('note-flash');
         void el.offsetWidth;
@@ -106,6 +114,8 @@ export const NotesLayer: React.FC = () => {
         window.setTimeout(() => el.classList.remove('note-flash'), 1600);
         return;
       }
+      // A hidden answer mounts once its owning pane expands the path to it.
+      if (pane) revealTogglePath(pane, id);
       if (performance.now() - started < 1500) window.setTimeout(tick, 50);
     };
     window.setTimeout(tick, 30);
@@ -127,6 +137,21 @@ export const NotesLayer: React.FC = () => {
       return;
     }
     setPhase({ kind: 'region' });
+  }, [pushToast]);
+
+  /** The same Ask box with nothing selected: a new topic, or a follow-up on the open page */
+  const startAsk = useCallback(() => {
+    if (phaseRef.current.kind === 'ask') return;
+    if (!import.meta.env.DEV) {
+      pushToast('Asking needs the local app. Run pnpm dev and open its URL.');
+      return;
+    }
+    const c = wsRef.current;
+    const view = viewRect();
+    const rect = view ?? { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+    const anchor = view &&
+      anchorForView({ state: c.state, activeSketchTabs: c.activeSketchTabs, lightbox: c.lightboxTarget }, view);
+    setPhase({ kind: 'ask', draft: { kind: 'page', rect, anchor } });
   }, [pushToast]);
 
   const confirmPicks = useCallback(
@@ -279,14 +304,17 @@ export const NotesLayer: React.FC = () => {
       // Let the click that triggered this finish before the overlay mounts
       window.setTimeout(startCapture, 0);
     };
+    const onOpenAsk = () => { window.setTimeout(startAsk, 0); };
     const onTogglePanel = () => setPanelOpen((v) => !v);
     window.addEventListener(OPEN_CAPTURE_EVENT, onOpenCapture);
+    window.addEventListener(OPEN_ASK_EVENT, onOpenAsk);
     window.addEventListener(TOGGLE_NOTES_PANEL_EVENT, onTogglePanel);
     return () => {
       window.removeEventListener(OPEN_CAPTURE_EVENT, onOpenCapture);
+      window.removeEventListener(OPEN_ASK_EVENT, onOpenAsk);
       window.removeEventListener(TOGGLE_NOTES_PANEL_EVENT, onTogglePanel);
     };
-  }, [startCapture]);
+  }, [startAsk, startCapture]);
 
   // Toast when an AI answer lands
   const prevStatus = useRef<Map<string, string> | null>(null);
@@ -324,6 +352,7 @@ export const NotesLayer: React.FC = () => {
         <CaptureOverlay
           pickInput={{ state: ws.state }}
           onConfirm={confirmPicks}
+          onAsk={startAsk}
           onCancel={() => setPhase({ kind: 'idle' })}
         />
       )}

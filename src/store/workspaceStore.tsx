@@ -1,5 +1,7 @@
 import { moveInTree, type TreeDrop } from '../utils/treeDrop';
 import { useUnopenedPages } from './pageVisits';
+import { detachPages } from './undoPages';
+import { workspaceChange } from './workspaceSaves';
 import { migrateMappings } from './migrateMappings';
 import { expireTrash, restoreBranch, shelve } from './pageShelf';
 import { flipPanes, type FlipAxis } from '../utils/paneFlip';
@@ -7,12 +9,14 @@ import { linkCanvasPick, linkHighlight, type NestSource } from '../notes/nest';
 import { planPaneDrop } from '../utils/paneDrop';
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { GUIDE_ID, guidePages } from '../data/guidePages';
-import { createSeedWorkspace } from '../data/seedWorkspace';
+import { createSeedWorkspace, exampleTeamKey } from '../data/seedWorkspace';
 import { normalizeColorKey, normalizePages, stripInheritedLegend } from '../grammar/visualGrammar';
 import { hydrateParsedSketchBlocks, splitMarkdownIntoBlocks } from '../mermaid/markdown';
 import { rewriteWikiLinks } from '../utils/pageLinks';
+import { insertToggleIntoBlocks, type TogglePosition } from '../utils/insertToggle';
 import {
   deleteBlockById,
+  editBlockList,
   findBlockById,
   flattenLeafBlocks,
   mapLeafBlocks,
@@ -33,6 +37,9 @@ import type {
   DiagramEdge,
   DiagramNode,
   LeafBlock,
+  ToggleBlock,
+  ColumnChild,
+  ColumnsBlock,
   PageBlock,
   PageItem,
   PaneItem,
@@ -360,6 +367,34 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
   };
 }
 
+// Old snapshots shipped the Order Platform example's key as a workspace default.
+// Only retire the complete, unchanged preset. Later edits can use those same labels.
+function migrateWorkspaceColorKey(state: WorkspaceState): WorkspaceState {
+  const key = normalizeColorKey(state.colorKey);
+  const legacy = !state.colorKeyVersion &&
+    Object.keys(key).length === Object.keys(exampleTeamKey).length &&
+    Object.entries(exampleTeamKey).every(([color, label]) => key[color as ColorName] === label);
+  if (!legacy) return { ...state, colorKey: key, colorKeyVersion: 1 };
+
+  // Edited starter pages and imported backups may still rely on inheritance.
+  const localize = (pages: WorkspaceState['pages']) => {
+    const result = { ...pages };
+    for (const [id, blockId] of [['pg-order', 'blk-order-diag'], ['pg-colors', 'blk-colors-nodes-diag']]) {
+      const page = pages[id];
+      if (!page) continue;
+      const blocks = mapLeafBlocks(page.blocks, b => b.type === 'diagram' && b.id === blockId
+        ? { ...b, diagram: { ...b.diagram, legend: { ...key, ...b.diagram.legend } } }
+        : b);
+      result[id] = { ...page, blocks };
+    }
+    return result;
+  };
+  return {
+    ...state, colorKey: {}, colorKeyVersion: 1, pages: localize(state.pages),
+    shelf: state.shelf?.map(item => ({ ...item, pages: localize(item.pages) })),
+  };
+}
+
 function parseAndMigrateState(parsed: Partial<WorkspaceState>): WorkspaceState | null {
   if (!parsed || !parsed.pages || (!Object.keys(parsed.pages).length && !parsed.shelf) || !Array.isArray(parsed.panes)) {
     return null;
@@ -409,7 +444,7 @@ function parseAndMigrateState(parsed: Partial<WorkspaceState>): WorkspaceState |
     .filter((p) => p.pageId === null || migratedPages[p.pageId]);
   if (panes.length === 0) return seed;
   const topLevel = (id: string) => Boolean(migratedPages[id] && !migratedPages[id].parentId);
-  return {
+  return migrateWorkspaceColorKey({
     pages: normalizePages(migrateMappings(migratedPages)),
     shelf: parsed.shelf?.map(item => ({ ...item, pages: migrateMappings(item.pages) })),
     panes,
@@ -420,11 +455,11 @@ function parseAndMigrateState(parsed: Partial<WorkspaceState>): WorkspaceState |
     expandedPageIds: expanded,
     sidebarWidth: clampSidebarWidth(parsed.sidebarWidth ?? SIDEBAR_WIDTH.default),
     sidebarCollapsed: parsed.sidebarCollapsed ?? false,
-    // Saved before the workspace key existed: start from the built-in default
-    colorKey: 'colorKey' in parsed ? normalizeColorKey(parsed.colorKey) : seed.colorKey,
+    colorKey: parsed.colorKey,
+    colorKeyVersion: parsed.colorKeyVersion,
     pinnedPageIds: [...new Set(pins)].filter(topLevel),
     targetPaneId: panes.some((p) => p.id === parsed.targetPaneId) ? parsed.targetPaneId! : null,
-  };
+  });
 }
 
 function mergeUnmigratedLocalPages(
@@ -510,16 +545,20 @@ export interface WorkspaceContextValue {
   /** opts.autoEdit (default true) opens a new text block ready to type in; the AI bridge passes false */
   addBlock: (
     pageId: string,
-    type: 'markdown' | CanvasBlock['type'] | 'columns',
+    type: PageBlock['type'],
     afterBlockId?: string,
-    opts?: { autoEdit?: boolean }
+    opts?: { autoEdit?: boolean; parentToggleId?: string }
   ) => string;
   addBlockToColumn: (
     pageId: string,
     columnsBlockId: string,
     colIndex: number,
-    type: 'markdown' | CanvasBlock['type']
+    type: ColumnChild['type']
   ) => string;
+  setToggleTitle: (pageId: string, blockId: string, title: string) => void;
+  wrapInToggle: (pageId: string, blockId: string, title?: string) => string;
+  unwrapToggle: (pageId: string, blockId: string) => void;
+  insertToggle: (pageId: string, toggle: ToggleBlock, opts: TogglePosition) => void;
   splitBlockIntoColumns: (pageId: string, blockId: string, opts?: { content?: string }) => { columnsBlockId: string; blockId?: string };
   unwrapColumnsBlock: (pageId: string, columnsBlockId: string) => void;
   addColumnToColumnsBlock: (pageId: string, columnsBlockId: string) => void;
@@ -627,6 +666,9 @@ export const makeNewLeafBlock = (id: string, type: 'markdown' | CanvasBlock['typ
       ? { id, type: 'sketch', title: 'New Sketch', sketch: { elements: [] } }
       : { id, type: 'diagram', title: 'New Diagram', diagram: makeEmptyDiagram() };
 
+const makeColumnChild = (id: string, type: ColumnChild['type']): ColumnChild =>
+  type === 'toggle' ? { id, type, title: 'Explanation', blocks: [] } : makeNewLeafBlock(id, type);
+
 function makeEmptyDiagram(seedTitle?: string): DiagramData {
   if (seedTitle) {
     return {
@@ -691,7 +733,13 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const serverAvailableRef = useRef(false);
   const serverSyncReadyRef = useRef(false);
   const skipNextServerSaveRef = useRef(false);
-  const pendingServerSaveRef = useRef(false);
+  /** The newest edit that is not on disk yet */
+  const pendingServerSaveRef = useRef<WorkspaceState | null>(null);
+  /** The state the server holds, and its name for it. Null means the next save sends everything. */
+  const savedRef = useRef<{ state: WorkspaceState; revision: string } | null>(null);
+  const saveQueueRef = useRef<{ last: Promise<boolean>; turn: number }>({ last: Promise.resolve(true), turn: 0 });
+  const localCopyFitsRef = useRef(true);
+  const [saveFailed, setSaveFailed] = useState(false);
   const latestStateRef = useRef(state);
   latestStateRef.current = state;
 
@@ -705,18 +753,60 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     } catch { /* Storage can be disabled. */ }
   }, [workspaceReady, state.panes, state.activePaneId, state.layoutMode, state.splitColRatio, state.splitRowRatio, state.targetPaneId]);
 
-  const pushWorkspaceToServer = useCallback(async (nextState: WorkspaceState, keepalive = false) => {
+  const sendWorkspace = useCallback(async (state: WorkspaceState, leaving = false) => {
+    const put = async (method: 'PUT' | 'PATCH', payload: object) => {
+      const revision = crypto.randomUUID();
+      const previous = savedRef.current;
+      const body = JSON.stringify({ clientId: CLIENT_ID, revision, ...payload });
+      // Name this save before it lands, so one sent while leaving can build on it.
+      if (method === 'PATCH') savedRef.current = { state, revision };
+      try {
+        const res = await fetch('/__diaflex/storage/workspace', {
+          method, body,
+          headers: { 'Content-Type': 'application/json' },
+          // Browsers refuse to keep a request over 64 KB alive after the page is gone.
+          keepalive: leaving && body.length < 20_000,
+        });
+        if (res.ok && method === 'PUT' && savedRef.current === previous) savedRef.current = { state, revision };
+        if (!res.ok) savedRef.current = null;
+        return res.ok;
+      } catch (error) {
+        savedRef.current = null;
+        throw error;
+      }
+    };
     try {
-      await fetch('/__diaflex/storage/workspace', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clientId: CLIENT_ID, state: nextState }),
-        keepalive,
-      });
+      const saved = savedRef.current;
+      // The server refuses a change when another tab saved in between or it restarted.
+      const ok = Boolean(saved && await put('PATCH', workspaceChange(saved.state, state, saved.revision))) ||
+        await put('PUT', { state });
+      setSaveFailed(!ok);
+      return ok;
     } catch {
-      // ignore network errors in offline/static mode
+      setSaveFailed(true);
+      return false;
     }
   }, []);
+
+  // One save at a time, in order. A newer state replaces any that is still waiting.
+  const pushWorkspaceToServer = useCallback((state: WorkspaceState) => {
+    const queue = saveQueueRef.current;
+    const turn = ++queue.turn;
+    queue.last = queue.last.then(() => turn === queue.turn ? sendWorkspace(state) : false);
+    return queue.last;
+  }, [sendWorkspace]);
+
+  // Keep trying while the dev server is down, and ask before a reload drops the edits.
+  useEffect(() => {
+    if (!saveFailed) return;
+    const retry = window.setInterval(() => void pushWorkspaceToServer(latestStateRef.current), 2000);
+    const ask = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', ask);
+    return () => {
+      window.clearInterval(retry);
+      window.removeEventListener('beforeunload', ask);
+    };
+  }, [saveFailed, pushWorkspaceToServer]);
 
   const toggleEditMode = useCallback(() => setEditMode((v) => !v), []);
 
@@ -743,8 +833,23 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     });
   }, []);
 
+  const lightboxPageRef = useRef<string | undefined>(undefined);
+  lightboxPageRef.current = lightboxTarget?.pageId;
+  const shownPages = (panes: PaneItem[]) => [lightboxPageRef.current, ...panes.map(p => p.pageId)];
+
+  // A canvas that opens now can reach objects that older undo steps still share.
+  const shownKey = shownPages(state.panes).join('/');
+  const detachedRef = useRef<Set<string | null | undefined>>(new Set());
+  useLayoutEffect(() => {
+    const shown = shownPages(latestStateRef.current.panes);
+    const opened = shown.filter(id => !detachedRef.current.has(id));
+    detachedRef.current = new Set(shown);
+    if (!opened.length) return;
+    for (const step of [...undoRef.current.past, ...undoRef.current.future]) step.pages = detachPages(step.pages, opened);
+  }, [shownKey]);
+
   const recordUndoSnapshot = useCallback(
-    ({ pages: prevPages, pinnedPageIds }: Snapshot, coalesceKey?: string) => {
+    ({ pages: prevPages, pinnedPageIds, panes }: WorkspaceState, coalesceKey?: string) => {
       const now = Date.now();
       const stack = undoRef.current;
       // React runs state updaters twice in StrictMode; the same pages object means the same edit
@@ -761,7 +866,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         stack.lastCoalesceAt = now;
         return;
       }
-      stack.past.push({ pages: structuredClone(prevPages), pinnedPageIds });
+      stack.past.push({ pages: detachPages(prevPages, shownPages(panes)), pinnedPageIds });
       if (stack.past.length > 80) stack.past.shift();
       stack.future = [];
       stack.lastCoalesceKey = coalesceKey;
@@ -859,6 +964,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (cancelled || !data?.ok || !data.exists || !data.state) return;
         const serverState = parseAndMigrateState(data.state);
         if (!serverState) return;
+        savedRef.current = null;
         skipNextServerSaveRef.current = true;
         setState((prev) => {
           const validPanes = prev.panes.filter((p) => p.pageId === null || serverState.pages[p.pageId]);
@@ -885,8 +991,8 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
     const flushPendingSave = () => {
       if (pendingServerSaveRef.current && serverAvailableRef.current && serverSyncReadyRef.current) {
-        pendingServerSaveRef.current = false;
-        void pushWorkspaceToServer(latestStateRef.current, true);
+        pendingServerSaveRef.current = null;
+        void sendWorkspace(latestStateRef.current, true);
       }
     };
 
@@ -899,7 +1005,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       window.removeEventListener('pagehide', flushPendingSave);
       window.removeEventListener('beforeunload', flushPendingSave);
     };
-  }, [pushWorkspaceToServer]);
+  }, [pushWorkspaceToServer, sendWorkspace]);
 
   // Autosave to localStorage + shared local Vite disk store
   useEffect(() => {
@@ -909,17 +1015,22 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       skipNextServerSaveRef.current = false;
     }
     if (shouldPushServer) {
-      pendingServerSaveRef.current = true;
+      pendingServerSaveRef.current = state;
     }
     const timer = window.setTimeout(() => {
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-      } catch {
-        // quota exceeded or disabled storage
+      // Past the browser's quota every attempt fails, after encoding the whole workspace.
+      // Stop trying once the disk store has the pages.
+      if (localCopyFitsRef.current || !serverAvailableRef.current) {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch {
+          localCopyFitsRef.current = false;
+        }
       }
       if (shouldPushServer) {
-        pendingServerSaveRef.current = false;
-        void pushWorkspaceToServer(state);
+        void pushWorkspaceToServer(state).then(ok => {
+          if (ok && pendingServerSaveRef.current === state) pendingServerSaveRef.current = null;
+        });
       }
     }, 250);
     return () => window.clearTimeout(timer);
@@ -992,7 +1103,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         if (linkFrom && parentId) {
           const parent = prev.pages[parentId];
           const source = parent && findBlockById(parent.blocks, linkFrom.blockId);
-          if (!source || source.type === 'columns') return prev;
+          if (!source || source.type === 'columns' || source.type === 'toggle') return prev;
           const linked = source.type === 'markdown' && linkHighlight(source.content, linkFrom, id);
           const tab = isCanvas(source) && linkFrom.tabId
             ? findCanvasTab(source, linkFrom.tabId) : undefined;
@@ -1130,287 +1241,193 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     dropPage(pageId, parentId ? { id: parentId, position: 'inside' } : { section: 'pages' });
   }, [dropPage]);
 
-  const addBlock = useCallback(
-    (
-      pageId: string,
-      type: 'markdown' | CanvasBlock['type'] | 'columns',
-      afterBlockId?: string,
-      opts?: { autoEdit?: boolean }
-    ) => {
-      const id = newBlockId();
-      const autoEdit = opts?.autoEdit ?? true;
-      if (autoEdit && type === 'markdown') setAutoEditBlockId(id);
+  // All structural edits share recursive lookup, undo and focus cleanup.
+  const editPageBlocks = useCallback((
+    pageId: string,
+    edit: (blocks: PageBlock[]) => PageBlock[],
+    undoKey?: string | false
+  ) => {
+    setState(prev => {
+      const page = prev.pages[pageId];
+      if (!page) return prev;
+      const blocks = edit(page.blocks);
+      if (blocks === page.blocks) return prev;
+      if (undoKey !== false) recordUndoSnapshot(prev, undoKey);
+      return {
+        ...prev,
+        pages: { ...prev.pages, [pageId]: { ...page, blocks, updatedAt: Date.now() } },
+        panes: prev.panes.map(p =>
+          p.pageId === pageId && p.focusedBlockId && !findBlockById(blocks, p.focusedBlockId)
+            ? { ...p, focusedBlockId: undefined, diagramTrail: undefined }
+            : p
+        ),
+      };
+    });
+  }, [recordUndoSnapshot]);
 
-      setState((prev) => {
-        const page = prev.pages[pageId];
-        if (!page) return prev;
-        recordUndoSnapshot(prev);
-        const newBlock: PageBlock =
-          type === 'columns'
-            ? {
-                id,
-                type: 'columns',
-                columns: [[], []],
-                ratios: [0.5, 0.5],
-              }
-            : makeNewLeafBlock(id, type);
+  const addBlock = useCallback((
+    pageId: string,
+    type: PageBlock['type'],
+    afterBlockId?: string,
+    opts?: { autoEdit?: boolean; parentToggleId?: string }
+  ) => {
+    const id = newBlockId();
+    if (opts?.autoEdit !== false && (type === 'markdown' || type === 'toggle')) setAutoEditBlockId(id);
+    const next: PageBlock = type === 'columns'
+      ? { id, type, columns: [[], []], ratios: [0.5, 0.5] }
+      : makeColumnChild(id, type);
+    const insert = (blocks: PageBlock[]) => {
+      if (!afterBlockId) return [...blocks, next];
+      if (afterBlockId === '__START__') return [next, ...blocks];
+      return editBlockList(blocks, afterBlockId, (items, index, inColumn) =>
+        inColumn && next.type === 'columns' ? items : items.toSpliced(index + 1, 0, next));
+    };
+    editPageBlocks(pageId, blocks => {
+      if (!opts?.parentToggleId) return insert(blocks);
+      const parent = findBlockById(blocks, opts.parentToggleId);
+      if (parent?.type !== 'toggle') return blocks;
+      const nested = insert(parent.blocks);
+      return nested === parent.blocks ? blocks : replaceLeafBlock(blocks, parent.id, [{ ...parent, blocks: nested }]);
+    });
+    return id;
+  }, [editPageBlocks]);
 
-        let blocks = [...page.blocks];
-        if (afterBlockId === '__START__') {
-          blocks.unshift(newBlock);
-        } else if (afterBlockId) {
-          const idx = blocks.findIndex((b) => b.id === afterBlockId);
-          const nested = idx < 0 && findBlockById(blocks, afterBlockId);
-          if (nested && nested.type !== 'columns' && newBlock.type !== 'columns') {
-            blocks = replaceLeafBlock(blocks, afterBlockId, [nested, newBlock]);
-          } else if (idx >= 0) blocks.splice(idx + 1, 0, newBlock);
-          else blocks.push(newBlock);
-        } else {
-          blocks.push(newBlock);
-        }
-        return {
-          ...prev,
-          pages: {
-            ...prev.pages,
-            [pageId]: { ...page, blocks, updatedAt: Date.now() },
-          },
-        };
+  const setToggleTitle = useCallback((pageId: string, blockId: string, title: string) => {
+    editPageBlocks(pageId, blocks => {
+      const toggle = findBlockById(blocks, blockId);
+      if (toggle?.type !== 'toggle' || toggle.title === title) return blocks;
+      return replaceLeafBlock(blocks, blockId, [{ ...toggle, title }]);
+    }, 'toggle-title:' + blockId);
+  }, [editPageBlocks]);
+
+  const wrapInToggle = useCallback((pageId: string, blockId: string, title = 'Explanation') => {
+    const id = newBlockId();
+    setAutoEditBlockId(id);
+    editPageBlocks(pageId, blocks => {
+      const target = findBlockById(blocks, blockId);
+      if (!target) return blocks;
+      return replaceLeafBlock(blocks, blockId, [{ id, type: 'toggle', title, blocks: [target] }]);
+    });
+    return id;
+  }, [editPageBlocks]);
+
+  const unwrapToggle = useCallback((pageId: string, blockId: string) => {
+    editPageBlocks(pageId, blocks => {
+      const toggle = findBlockById(blocks, blockId);
+      return toggle?.type === 'toggle' ? replaceLeafBlock(blocks, blockId, toggle.blocks) : blocks;
+    });
+  }, [editPageBlocks]);
+
+  const insertToggle = useCallback((pageId: string, toggle: ToggleBlock, opts: TogglePosition) => {
+    // Validate the anchor before scheduling React work so callers get synchronous errors.
+    const page = latestStateRef.current.pages[pageId];
+    if (!page || page.pdf) throw new Error('Choose a non-PDF page for the toggle.');
+    const next = insertToggleIntoBlocks(page.blocks, toggle, opts);
+    editPageBlocks(pageId, blocks => {
+      if (blocks === page.blocks) return next;
+      // An earlier queued edit may have changed this page. Never overwrite it with a stale tree.
+      try { return insertToggleIntoBlocks(blocks, toggle, opts); }
+      catch { return blocks; }
+    });
+  }, [editPageBlocks]);
+
+  const editColumns = useCallback((
+    pageId: string, columnsBlockId: string,
+    edit: (target: ColumnsBlock) => PageBlock[],
+    undoKey?: false
+  ) => {
+    editPageBlocks(pageId, blocks => {
+      const target = findBlockById(blocks, columnsBlockId);
+      if (target?.type !== 'columns') return blocks;
+      const replacement = edit(target);
+      return replacement.length === 1 && replacement[0] === target
+        ? blocks : replaceLeafBlock(blocks, columnsBlockId, replacement);
+    }, undoKey);
+  }, [editPageBlocks]);
+
+  const addBlockToColumn = useCallback((
+    pageId: string, columnsBlockId: string, colIndex: number, type: ColumnChild['type']
+  ) => {
+    const id = newBlockId();
+    if (type === 'markdown' || type === 'toggle') setAutoEditBlockId(id);
+    const child = makeColumnChild(id, type);
+    editColumns(pageId, columnsBlockId, target => {
+      if (!target.columns[colIndex]) return [target];
+      const columns = target.columns.map((col, i) => i === colIndex ? [...col, child] : col);
+      return [{ ...target, columns }];
+    });
+    return id;
+  }, [editColumns]);
+
+  const splitBlockIntoColumns = useCallback((pageId: string, blockId: string, opts?: { content?: string }) => {
+    const columnsBlockId = newBlockId();
+    const content = opts?.content ?? '';
+    const rightBlockId = content.trim() ? newBlockId() : undefined;
+    editPageBlocks(pageId, blocks => editBlockList(blocks, blockId, (items, index, inColumn) => {
+      const target = items[index];
+      if (inColumn || target.type === 'columns') return items;
+      return items.toSpliced(index, 1, {
+        id: columnsBlockId,
+        type: 'columns',
+        columns: [[target], rightBlockId ? [{ id: rightBlockId, type: 'markdown', content }] : []],
+        ratios: [0.5, 0.5],
       });
-      return id;
-    },
-    [recordUndoSnapshot]
-  );
+    }));
+    return { columnsBlockId, blockId: rightBlockId };
+  }, [editPageBlocks]);
 
-  const addBlockToColumn = useCallback(
-    (
-      pageId: string,
-      columnsBlockId: string,
-      colIndex: number,
-      type: 'markdown' | CanvasBlock['type']
-    ) => {
-      const id = newBlockId();
-      if (type === 'markdown') setAutoEditBlockId(id);
-      setState((prev) => {
-        const page = prev.pages[pageId];
-        if (!page) return prev;
-        const target = page.blocks.find((b) => b.id === columnsBlockId && b.type === 'columns');
-        if (!target || target.type !== 'columns' || colIndex < 0 || colIndex >= target.columns.length) {
-          return prev;
-        }
-        recordUndoSnapshot(prev);
-        const leaf = makeNewLeafBlock(id, type);
-        const nextCols = target.columns.map((col, i) => (i === colIndex ? [...col, leaf] : col));
-        return {
-          ...prev,
-          pages: {
-            ...prev.pages,
-            [pageId]: {
-              ...page,
-              updatedAt: Date.now(),
-              blocks: page.blocks.map((b) =>
-                b.id === columnsBlockId && b.type === 'columns' ? { ...b, columns: nextCols } : b
-              ),
-            },
-          },
-        };
-      });
-      return id;
-    },
-    [recordUndoSnapshot]
-  );
+  const unwrapColumnsBlock = useCallback((pageId: string, columnsBlockId: string) => {
+    editColumns(pageId, columnsBlockId, target => target.columns.flat());
+  }, [editColumns]);
 
-  const splitBlockIntoColumns = useCallback(
-    (pageId: string, blockId: string, opts?: { content?: string }) => {
-      const colsId = newBlockId();
-      const content = opts?.content ?? '';
-      const rightBlockId = content.trim() ? newBlockId() : undefined;
-      setState((prev) => {
-        const page = prev.pages[pageId];
-        if (!page) return prev;
-        const idx = page.blocks.findIndex((b) => b.id === blockId);
-        if (idx < 0) return prev;
-        const target = page.blocks[idx];
-        if (target.type === 'columns') return prev;
+  const addColumnToColumnsBlock = useCallback((pageId: string, columnsBlockId: string) => {
+    editColumns(pageId, columnsBlockId, target => {
+      if (target.columns.length >= 3) return [target];
+      const columns = [...target.columns, []];
+      return [{ ...target, columns, ratios: normalizeColumnRatios(columns.length) }];
+    });
+  }, [editColumns]);
 
-        recordUndoSnapshot(prev);
-        const wrapped: PageBlock = {
-          id: colsId,
-          type: 'columns',
-          columns: [[target], rightBlockId ? [{ id: rightBlockId, type: 'markdown', content }] : []],
-          ratios: [0.5, 0.5],
-        };
-        const blocks = [...page.blocks];
-        blocks[idx] = wrapped;
-        return {
-          ...prev,
-          pages: {
-            ...prev.pages,
-            [pageId]: { ...page, blocks, updatedAt: Date.now() },
-          },
-        };
-      });
-      return { columnsBlockId: colsId, blockId: rightBlockId };
-    },
-    [recordUndoSnapshot]
-  );
+  const removeColumnFromColumnsBlock = useCallback((pageId: string, columnsBlockId: string, colIndex: number) => {
+    editColumns(pageId, columnsBlockId, target => {
+      if (!target.columns[colIndex]) return [target];
+      const columns = target.columns.filter((_, i) => i !== colIndex);
+      return columns.length <= 1 ? columns[0] ?? [] : [{ ...target, columns, ratios: normalizeColumnRatios(columns.length) }];
+    });
+  }, [editColumns]);
 
-  const unwrapColumnsBlock = useCallback(
-    (pageId: string, columnsBlockId: string) => {
-      setState((prev) => {
-        const page = prev.pages[pageId];
-        if (!page) return prev;
-        const target = page.blocks.find((b) => b.id === columnsBlockId && b.type === 'columns');
-        if (!target || target.type !== 'columns') return prev;
-        recordUndoSnapshot(prev);
-        const flattened = flattenLeafBlocks([target]);
-        const blocks = page.blocks.flatMap((b) => (b.id === columnsBlockId ? flattened : [b]));
-        return {
-          ...prev,
-          pages: {
-            ...prev.pages,
-            [pageId]: { ...page, blocks, updatedAt: Date.now() },
-          },
-        };
-      });
-    },
-    [recordUndoSnapshot]
-  );
+  const setColumnsRatios = useCallback((pageId: string, columnsBlockId: string, ratios: number[]) => {
+    editColumns(pageId, columnsBlockId, target => [
+      { ...target, ratios: normalizeColumnRatios(target.columns.length, ratios) },
+    ], false);
+  }, [editColumns]);
 
-  const addColumnToColumnsBlock = useCallback(
-    (pageId: string, columnsBlockId: string) => {
-      setState((prev) => {
-        const page = prev.pages[pageId];
-        if (!page) return prev;
-        const target = page.blocks.find((b) => b.id === columnsBlockId && b.type === 'columns');
-        if (!target || target.type !== 'columns' || target.columns.length >= 3) return prev;
-        recordUndoSnapshot(prev);
-        const nextCols = [...target.columns, []];
-        const nextRatios = normalizeColumnRatios(nextCols.length);
-        return {
-          ...prev,
-          pages: {
-            ...prev.pages,
-            [pageId]: {
-              ...page,
-              updatedAt: Date.now(),
-              blocks: page.blocks.map((b) =>
-                b.id === columnsBlockId && b.type === 'columns'
-                  ? { ...b, columns: nextCols, ratios: nextRatios }
-                  : b
-              ),
-            },
-          },
-        };
-      });
-    },
-    [recordUndoSnapshot]
-  );
-
-  const removeColumnFromColumnsBlock = useCallback(
-    (pageId: string, columnsBlockId: string, colIndex: number) => {
-      setState((prev) => {
-        const page = prev.pages[pageId];
-        if (!page) return prev;
-        const target = page.blocks.find((b) => b.id === columnsBlockId && b.type === 'columns');
-        if (!target || target.type !== 'columns' || colIndex < 0 || colIndex >= target.columns.length) {
-          return prev;
-        }
-        recordUndoSnapshot(prev);
-        const remainingCols = target.columns.filter((_, i) => i !== colIndex);
-        const nextBlocks =
-          remainingCols.length <= 1
-            ? page.blocks.flatMap((b) => (b.id === columnsBlockId ? remainingCols[0] ?? [] : [b]))
-            : page.blocks.map((b) =>
-                b.id === columnsBlockId && b.type === 'columns'
-                  ? { ...b, columns: remainingCols, ratios: normalizeColumnRatios(remainingCols.length) }
-                  : b
-              );
-        return {
-          ...prev,
-          pages: {
-            ...prev.pages,
-            [pageId]: { ...page, blocks: nextBlocks, updatedAt: Date.now() },
-          },
-        };
-      });
-    },
-    [recordUndoSnapshot]
-  );
-
-  const setColumnsRatios = useCallback(
-    (pageId: string, columnsBlockId: string, ratios: number[]) => {
-      setState((prev) => {
-        const page = prev.pages[pageId];
-        if (!page) return prev;
-        return {
-          ...prev,
-          pages: {
-            ...prev.pages,
-            [pageId]: {
-              ...page,
-              updatedAt: Date.now(),
-              blocks: page.blocks.map((b) =>
-                b.id === columnsBlockId && b.type === 'columns'
-                  ? { ...b, ratios: normalizeColumnRatios(b.columns.length, ratios) }
-                  : b
-              ),
-            },
-          },
-        };
-      });
-    },
-    []
-  );
-
-  const moveBlockInColumns = useCallback(
-    (
-      pageId: string,
-      columnsBlockId: string,
-      colIndex: number,
-      blockId: string,
-      direction: 'up' | 'down' | 'left' | 'right'
-    ) => {
-      setState((prev) => {
-        const page = prev.pages[pageId];
-        if (!page) return prev;
-        const target = page.blocks.find((b) => b.id === columnsBlockId && b.type === 'columns');
-        if (!target || target.type !== 'columns') return prev;
-        const col = target.columns[colIndex];
-        if (!col) return prev;
-        const idx = col.findIndex((inner) => inner.id === blockId);
-        if (idx < 0) return prev;
-
-        const nextCols = target.columns.map((c) => [...c]);
-        if (direction === 'up' || direction === 'down') {
-          const nextIdx = direction === 'up' ? idx - 1 : idx + 1;
-          if (nextIdx < 0 || nextIdx >= col.length) return prev;
-          const [moved] = nextCols[colIndex].splice(idx, 1);
-          nextCols[colIndex].splice(nextIdx, 0, moved);
-        } else {
-          const destCol = direction === 'left' ? colIndex - 1 : colIndex + 1;
-          if (destCol < 0 || destCol >= nextCols.length) return prev;
-          const [moved] = nextCols[colIndex].splice(idx, 1);
-          nextCols[destCol].push(moved);
-        }
-
-        recordUndoSnapshot(prev);
-        return {
-          ...prev,
-          pages: {
-            ...prev.pages,
-            [pageId]: {
-              ...page,
-              updatedAt: Date.now(),
-              blocks: page.blocks.map((b) =>
-                b.id === columnsBlockId && b.type === 'columns' ? { ...b, columns: nextCols } : b
-              ),
-            },
-          },
-        };
-      });
-    },
-    [recordUndoSnapshot]
-  );
+  const moveBlockInColumns = useCallback((
+    pageId: string,
+    columnsBlockId: string,
+    colIndex: number,
+    blockId: string,
+    direction: 'up' | 'down' | 'left' | 'right'
+  ) => {
+    editColumns(pageId, columnsBlockId, target => {
+      const col = target.columns[colIndex];
+      const idx = col?.findIndex(inner => inner.id === blockId) ?? -1;
+      if (idx < 0) return [target];
+      const columns = target.columns.map(c => [...c]);
+      if (direction === 'up' || direction === 'down') {
+        const nextIdx = direction === 'up' ? idx - 1 : idx + 1;
+        if (nextIdx < 0 || nextIdx >= col.length) return [target];
+        const [moved] = columns[colIndex].splice(idx, 1);
+        columns[colIndex].splice(nextIdx, 0, moved);
+      } else {
+        const destCol = direction === 'left' ? colIndex - 1 : colIndex + 1;
+        if (!columns[destCol]) return [target];
+        const [moved] = columns[colIndex].splice(idx, 1);
+        columns[destCol].push(moved);
+      }
+      return [{ ...target, columns }];
+    });
+  }, [editColumns]);
 
   const updateMarkdownBlock = useCallback((pageId: string, blockId: string, content: string) => {
     setState((prev) => {
@@ -1434,75 +1451,33 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [recordUndoSnapshot]);
 
   const commitMarkdownBlock = useCallback((pageId: string, blockId: string) => {
-    const sketchBlocksToHydrate: CanvasBlock[] = [];
-
-    setState((prev) => {
-      const page = prev.pages[pageId];
-      const block = page ? findBlockById(page.blocks, blockId) : undefined;
-      if (
-        !page ||
-        !block ||
-        block.type !== 'markdown' ||
-        (!block.content.includes('```mermaid') &&
-          !block.content.includes('```excalidraw') &&
-          !block.content.includes('```scene') &&
-          !block.content.includes('```sketch') &&
-          !block.content.includes('<!-- columns'))
-      ) {
-        return prev;
-      }
-      const parts = splitMarkdownIntoBlocks(block.content);
-      if (!parts.some((b) => isCanvas(b) || b.type === 'columns')) {
-        return prev;
-      }
-
-      recordUndoSnapshot(prev);
-      const replacement: PageBlock[] = mapLeafBlocks(parts, (b) => {
-        const canvas = mapDiagrams(b, (diagram) => ({
-          ...resolveDrillTargets(diagram, prev.pages, pageId).diagram,
-          legend: stripInheritedLegend(diagram.legend, prev.colorKey),
-        }));
-        if (isCanvas(canvas) && (canvas.type === 'sketch' || canvas.tabs?.some((t) => 'sketch' in t))) {
-          sketchBlocksToHydrate.push(canvas);
-        }
-        return canvas;
+    const snapshot = latestStateRef.current;
+    const page = snapshot.pages[pageId];
+    const source = page && findBlockById(page.blocks, blockId);
+    if (source?.type !== 'markdown' ||
+        !/```(?:mermaid|excalidraw|scene|sketch)|<!--\s*(?:columns|toggle)\b/.test(source.content)) return;
+    const parts = splitMarkdownIntoBlocks(source.content);
+    if (!parts.some(b => b.type !== 'markdown')) return;
+    // Keep the original text anchor when inserting a toggle or canvas into a paragraph.
+    if (parts[0].type === 'markdown') parts[0].id = blockId;
+    const apply = (ready: PageBlock[]) => {
+      const replacement = mapLeafBlocks(ready, b => mapDiagrams(b, diagram => ({
+        ...resolveDrillTargets(diagram, snapshot.pages, pageId).diagram,
+        legend: stripInheritedLegend(diagram.legend, snapshot.colorKey),
+      })));
+      editPageBlocks(pageId, blocks => {
+        const current = findBlockById(blocks, blockId);
+        // Loading Excalidraw can take a moment. Never overwrite a subsequent edit.
+        return current?.type === 'markdown' && current.content === source.content
+          ? replaceLeafBlock(blocks, blockId, replacement) : blocks;
       });
-      return {
-        ...prev,
-        pages: {
-          ...prev.pages,
-          [pageId]: {
-            ...page,
-            updatedAt: Date.now(),
-            blocks: replaceLeafBlock(page.blocks, blockId, replacement),
-          },
-        },
-      };
-    });
-
-    if (sketchBlocksToHydrate.length > 0) {
-      void hydrateParsedSketchBlocks(sketchBlocksToHydrate).then((hydrated) => {
-        const byId = new Map(flattenLeafBlocks(hydrated).map((b) => [b.id, b]));
-        setState((prev) => {
-          const page = prev.pages[pageId];
-          if (!page) return prev;
-          return {
-            ...prev,
-            pages: {
-              ...prev.pages,
-              [pageId]: {
-                ...page,
-                blocks: mapLeafBlocks(page.blocks, (b) => {
-                  const h = byId.get(b.id);
-                  return h && isCanvas(b) && sketchBlocksToHydrate.includes(b) ? h : b;
-                }),
-              },
-            },
-          };
-        });
-      });
-    }
-  }, [recordUndoSnapshot]);
+    };
+    // Keep ordinary paste synchronous. Hydrate nested sketches before mounting any of them.
+    const hasSketch = flattenLeafBlocks(parts).some(b =>
+      isCanvas(b) && (b.type === 'sketch' || b.tabs?.some(t => 'sketch' in t)));
+    if (hasSketch) void hydrateParsedSketchBlocks(parts).then(apply);
+    else apply(parts);
+  }, [editPageBlocks]);
 
   const updateDiagramBlockMeta = useCallback(
     (pageId: string, blockId: string, patch: Partial<Pick<DiagramBlock, 'title' | 'height'>>) => {
@@ -1699,13 +1674,15 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const stack = undoRef.current;
     const snapshot = stack[from].pop();
     if (!snapshot) return;
-    const target = snapshot.pages;
+    const target = detachPages(snapshot.pages, shownPages(latestStateRef.current.panes));
     stack.lastCoalesceKey = undefined;
     stack.lastSource = undefined;
     let saved = false;
     setState((prev) => {
       if (!saved) {
-        stack[from === 'past' ? 'future' : 'past'].push({ pages: structuredClone(prev.pages), pinnedPageIds: prev.pinnedPageIds });
+        stack[from === 'past' ? 'future' : 'past'].push({
+          pages: detachPages(prev.pages, shownPages(prev.panes)), pinnedPageIds: prev.pinnedPageIds,
+        });
         saved = true;
       }
       const fallbackId = Object.keys(target)[0];
@@ -1714,7 +1691,11 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         pages: target,
         pinnedPageIds: snapshot.pinnedPageIds,
         panes: prev.panes.map((p) =>
-          p.pageId === null || target[p.pageId] ? p : { ...p, pageId: fallbackId, focusedBlockId: undefined }
+          p.pageId === null ? p : !target[p.pageId]
+            ? { ...p, pageId: fallbackId, focusedBlockId: undefined, diagramTrail: undefined }
+            : p.focusedBlockId && !findBlockById(target[p.pageId].blocks, p.focusedBlockId)
+            ? { ...p, focusedBlockId: undefined, diagramTrail: undefined }
+            : p
         ),
       };
     });
@@ -1725,52 +1706,18 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   const redo = useCallback(() => travel('future'), [travel]);
 
   const deleteBlock = useCallback((pageId: string, blockId: string) => {
-    setState((prev) => {
-      const page = prev.pages[pageId];
-      if (!page) return prev;
-      recordUndoSnapshot(prev);
-      const removed = findBlockById(page.blocks, blockId);
-      const removedIds = new Set<string>([
-        blockId,
-        ...(removed && removed.type === 'columns' ? flattenLeafBlocks([removed]).map((b) => b.id) : []),
-      ]);
-      const blocks = deleteBlockById(page.blocks, blockId);
-      return {
-        ...prev,
-        pages: {
-          ...prev.pages,
-          [pageId]: { ...page, blocks, updatedAt: Date.now() },
-        },
-        panes: prev.panes.map((p) =>
-          p.pageId === pageId && p.focusedBlockId && removedIds.has(p.focusedBlockId)
-            ? { ...p, focusedBlockId: undefined }
-            : p
-        ),
-      };
-    });
-  }, [recordUndoSnapshot]);
+    editPageBlocks(pageId, blocks => deleteBlockById(blocks, blockId));
+  }, [editPageBlocks]);
 
   const moveBlock = useCallback((pageId: string, blockId: string, direction: 'up' | 'down') => {
-    setState((prev) => {
-      const page = prev.pages[pageId];
-      if (!page) return prev;
-      const idx = page.blocks.findIndex((b) => b.id === blockId);
-      if (idx < 0) return prev;
-      const nextIdx = direction === 'up' ? idx - 1 : idx + 1;
-      if (nextIdx < 0 || nextIdx >= page.blocks.length) return prev;
-      recordUndoSnapshot(prev);
-      const blocks = [...page.blocks];
-      const [item] = blocks.splice(idx, 1);
-      blocks.splice(nextIdx, 0, item);
-      return {
-        ...prev,
-        pages: {
-          ...prev.pages,
-          [pageId]: { ...page, blocks, updatedAt: Date.now() },
-        },
-      };
-    });
-  }, [recordUndoSnapshot]);
+    editPageBlocks(pageId, blocks => editBlockList(blocks, blockId, (items, index) => {
+      const next = direction === 'up' ? index - 1 : index + 1;
+      if (next < 0 || next >= items.length) return items;
+      const moved = [...items];
+      [moved[index], moved[next]] = [moved[next], moved[index]];
+      return moved;
+    }));
+  }, [editPageBlocks]);
 
   const canGoBack = useCallback(
     (paneId: string) => {
@@ -2112,7 +2059,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
 
   const replaceWorkspace = useCallback((next: WorkspaceState) => {
     undoRef.current = { past: [], future: [] };
-    setState({ ...next, pages: normalizePages(next.pages), colorKey: normalizeColorKey(next.colorKey) });
+    setState(migrateWorkspaceColorKey({ ...next, pages: normalizePages(next.pages) }));
   }, []);
 
   const resetToSeed = useCallback(() => {
@@ -2153,6 +2100,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       movePage,
       addBlock,
       addBlockToColumn,
+      setToggleTitle,
+      wrapInToggle,
+      unwrapToggle,
+      insertToggle,
       splitBlockIntoColumns,
       unwrapColumnsBlock,
       addColumnToColumnsBlock,
@@ -2234,6 +2185,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       movePage,
       addBlock,
       addBlockToColumn,
+      setToggleTitle,
+      wrapInToggle,
+      unwrapToggle,
+      insertToggle,
       splitBlockIntoColumns,
       unwrapColumnsBlock,
       addColumnToColumnsBlock,
@@ -2300,7 +2255,16 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     ]
   );
 
-  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
+  return (
+    <WorkspaceContext.Provider value={value}>
+      {children}
+      {saveFailed && (
+        <div className="save-warning" role="alert">
+          <strong>Not saving.</strong> Is <code>pnpm dev</code> still running? Keep this tab open: your edits are here and Diaflex keeps trying.
+        </div>
+      )}
+    </WorkspaceContext.Provider>
+  );
 };
 
 export function useWorkspace(): WorkspaceContextValue {

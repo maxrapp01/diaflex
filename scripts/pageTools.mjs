@@ -62,12 +62,32 @@ export function appendText(text, extra) {
   return src ? `${src}\n${add}` : add;
 }
 
+/**
+ * Added Mermaid lines whose content did not survive saving. The app rewrites statements into its own
+ * layout (declarations first, then arrows), so compare directives as text and the rest by IDs and labels.
+ */
+export function droppedLines(added, saved) {
+  const flat = (s) => s.replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ');
+  const text = flat(saved);
+  return added.split('\n').map((l) => l.trim()).filter((line) => {
+    if (!line || /^(flowchart|graph|sequenceDiagram|classDef|class|style|linkStyle|end\b)/.test(line)) return false;
+    // A position is rounded and gains a size.
+    if (/^%%\s*@(pos|sg)\b/.test(line)) return false;
+    if (line.startsWith('%%')) return !text.includes(flat(line));
+    const labels = [...line.matchAll(/"([^"]*)"/g)].map((m) => flat(m[1]));
+    const ids = line.replace(/"[^"]*"/g, ' ').replace(/\|[^|]*\||:::\w+|--.*?(?=-->)/g, ' ').match(/\b[A-Za-z_]\w*\b/g) ?? [];
+    return labels.some((l) => !text.includes(l)) || ids.some((id) => !new RegExp(`\\b${id}\\b`).test(text));
+  });
+}
+
 /** Every leaf source on a getPage result: markdown, or one entry per canvas tab. */
 export function pageSources(page) {
   const out = [];
   const walk = (blocks) => {
     for (const b of blocks ?? []) {
-      if (b.type === 'columns') {
+      if (b.type === 'toggle') {
+        walk(b.blocks);
+      } else if (b.type === 'columns') {
         for (const col of b.columns ?? []) walk(col);
       } else if (b.type === 'markdown') {
         out.push({ blockId: b.id, tabId: null, type: 'markdown', text: String(b.content ?? '') });

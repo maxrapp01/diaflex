@@ -168,16 +168,26 @@ export interface SketchBlock extends CanvasBase {
 
 export type LeafBlock = MarkdownBlock | CanvasBlock;
 
+export interface ToggleBlock {
+  id: string;
+  type: 'toggle';
+  title: string;
+  /** The disclosure's open state belongs to the reader, separate from page content. */
+  blocks: PageBlock[];
+}
+
+export type ColumnChild = LeafBlock | ToggleBlock;
+
 export interface ColumnsBlock {
   id: string;
   type: 'columns';
-  /** 2 or 3 side-by-side columns, each holding an ordered list of leaf blocks */
-  columns: LeafBlock[][];
+  /** 2 or 3 side-by-side columns. A toggle may contain its own column layout. */
+  columns: ColumnChild[][];
   /** Relative column width ratios summing to 1 (e.g. [0.5, 0.5]) */
   ratios?: number[];
 }
 
-export type PageBlock = LeafBlock | ColumnsBlock;
+export type PageBlock = ColumnChild | ColumnsBlock;
 
 export interface PdfMetadata {
   /** IndexedDB key in `diaflex-pdf-files` */
@@ -267,6 +277,8 @@ export interface WorkspaceState {
   sidebarCollapsed: boolean;
   /** Workspace default colour key, inherited by every diagram unless it overrides a colour */
   colorKey?: ColorKey;
+  /** Version 1 keeps the example team's key local to its diagrams. */
+  colorKeyVersion?: 1;
   /** Top-level pages pinned to the top of the sidebar, in display order */
   pinnedPageIds?: string[];
   /** The one pane that middle-click (and Cmd/Ctrl+click) on a page link opens pages in */

@@ -7,6 +7,7 @@ import {
   MARK_COLORS,
   marksBounds,
   padRect,
+  viewRect,
   type CaptureMark,
   type MarkPoint,
   type MarkTool,
@@ -26,6 +27,8 @@ export interface CapturePick {
 interface CaptureOverlayProps {
   pickInput: PickInput;
   onConfirm: (picks: CapturePick[], marks: CaptureMark[]) => void;
+  /** Ask with nothing selected */
+  onAsk: () => void;
   onCancel: () => void;
 }
 
@@ -54,18 +57,6 @@ function sameRect(a: Rect, b: Rect, tol = 8): boolean {
   );
 }
 
-/** What to capture when nothing was picked: the popped-out canvas, else the active pane */
-function defaultRect(): Rect | null {
-  const el =
-    document.querySelector<HTMLElement>('dialog.diagram-lightbox[open] .diagram-canvas-host') ??
-    document.querySelector<HTMLElement>('dialog.diagram-lightbox[open]') ??
-    document.querySelector<HTMLElement>('.app-shell .pane-shell.is-active') ??
-    document.querySelector<HTMLElement>('.app-shell [data-pane-id]');
-  if (!el) return null;
-  const r = el.getBoundingClientRect();
-  return { x: r.left, y: r.top, width: r.width, height: r.height };
-}
-
 function markPath(m: CaptureMark): React.ReactNode {
   if (m.kind === 'pen') {
     const d = m.points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p[0]},${p[1]}`).join(' ');
@@ -89,7 +80,7 @@ function markPath(m: CaptureMark): React.ReactNode {
   );
 }
 
-export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ pickInput, onConfirm, onCancel }) => {
+export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ pickInput, onConfirm, onAsk, onCancel }) => {
   const [tool, setTool] = useState<Tool>('select');
   const [color, setColor] = useState<string>(MARK_COLORS[0]);
   const [picks, setPicks] = useState<CapturePick[]>([]);
@@ -110,9 +101,11 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ pickInput, onCon
     }
     const fromMarks = marksBounds(marks);
     const r = (fromMarks ? padRect(fromMarks, 40) : null) ??
-      defaultRect() ?? { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
+      viewRect() ?? { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
     onConfirm([{ rect: r, label: fromMarks ? 'marked area' : 'view' }], marks);
   }, [marks, onConfirm, picks]);
+
+  const untouched = picks.length === 0 && marks.length === 0;
 
   const undo = useCallback(() => {
     const last = history[history.length - 1];
@@ -163,11 +156,17 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ pickInput, onCon
         e.preventDefault();
         setColor(MARK_COLORS[Number(e.key) - 1]);
       }
-      if (e.code === 'Space') e.preventDefault();
+      if (e.code === 'Space') {
+        e.preventDefault();
+        // Holding the key that opened the overlay should not skip past it.
+        if (e.repeat) return;
+        if (untouched) onAsk();
+        else confirm();
+      }
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [confirm, onCancel, undo]);
+  }, [confirm, onAsk, onCancel, undo, untouched]);
 
   const pointFrom = (e: React.PointerEvent): MarkPoint => [e.clientX, e.clientY];
 
@@ -363,6 +362,11 @@ export const CaptureOverlay: React.FC<CaptureOverlayProps> = ({ pickInput, onCon
             : 'Draw on anything. V goes back to picking.'}
           <kbd>↵</kbd> next <kbd>Esc</kbd> cancel
         </span>
+        {untouched && (
+          <button type="button" className="btn btn-sm" title="Ask without picking anything (Space)" onClick={onAsk}>
+            Just ask <kbd>Space</kbd>
+          </button>
+        )}
         <button type="button" className="btn btn-sm btn-primary" onClick={confirm}>
           {picks.length > 1 ? `Next (${picks.length})` : 'Next'}
         </button>

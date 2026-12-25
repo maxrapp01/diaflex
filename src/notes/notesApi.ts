@@ -99,4 +99,6 @@ export const NOTES_UPDATED_EVENT = 'diaflex:notes-updated';
 
 /** Lets any component ask the app to open the capture flow or the notes panel */
 export const OPEN_CAPTURE_EVENT = 'diaflex:open-capture';
+/** Opens the Ask box with nothing selected */
+export const OPEN_ASK_EVENT = 'diaflex:open-ask';
 export const TOGGLE_NOTES_PANEL_EVENT = 'diaflex:toggle-notes-panel';

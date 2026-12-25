@@ -30,6 +30,9 @@ interface NotesPanelProps {
   onToast: (text: string) => void;
 }
 
+/** So Escape closes the panel right after it opens */
+const focusOnOpen = (panel: HTMLElement | null) => panel?.focus({ preventScroll: true });
+
 function intentLabel(intent: NoteIntent): string {
   const format = formatLabel(intent);
   return intent.depth ? format + ' · ' + DEPTH_LABELS[intent.depth] : format;
@@ -37,7 +40,7 @@ function intentLabel(intent: NoteIntent): string {
 
 function formatLabel(intent: NoteIntent): string {
   if (intent.mode === 'auto') return 'Auto';
-  const base = intent.mode === 'draw' ? 'Draw' : intent.mode === 'diagram' ? 'Diagram' : 'Write';
+  const base = intent.mode === 'draw' ? 'Sketch' : intent.mode === 'diagram' ? 'Diagram' : 'Write';
   if (!intent.variant) return base;
   const v =
     intent.mode !== 'write'
@@ -215,6 +218,11 @@ const NoteRow: React.FC<{
   const label = anchorLabel(note.anchor);
   const saveEdit = async () => {
     setEditing(false);
+    // Without a selection or depth, the question is all there is to answer.
+    if (!draft.trim() && note.capture.kind === 'page' && !note.intent.depth) {
+      setDraft(note.question);
+      return;
+    }
     if (draft.trim() !== note.question) {
       await updateNote(note.id, { question: draft.trim() });
       void refreshNotes();
@@ -238,6 +246,7 @@ const NoteRow: React.FC<{
             autoFocus
             rows={2}
             value={draft}
+            onFocus={(e) => e.target.setSelectionRange(draft.length, draft.length)}
             onChange={(e) => setDraft(e.target.value)}
             onBlur={() => void saveEdit()}
             onKeyDown={(e) => {
@@ -434,6 +443,8 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
     <aside
       className="notes-panel"
       aria-label="Notes queue"
+      tabIndex={-1}
+      ref={focusOnOpen}
       onKeyDown={(e) => {
         if (e.key !== 'Escape' || (e.target as HTMLElement).closest('textarea')) return;
         if (menuOpen) setMenuOpen(false);
@@ -496,13 +507,12 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
           <input type="search" aria-label="Search history" placeholder="Search notes, pages and answers"
             value={query} onChange={(e) => setQuery(e.target.value)} />
         </label>
-      ) : (
+      ) : openNotes.length > 0 && (
         <div className="notes-bulk">
           <label className="notes-selectall">
             <input
               type="checkbox"
               checked={allSelected}
-              disabled={openNotes.length === 0}
               onChange={() => setSelected(allSelected ? new Set() : new Set(openNotes.map((n) => n.id)))}
             />
             {ids.length > 0 ? `${ids.length} selected` : 'Select all open'}
@@ -551,7 +561,7 @@ export const NotesPanel: React.FC<NotesPanelProps> = ({ open, onClose, onReveal,
         ) : view === 'queue' && openNotes.length === 0 ? (
           <div className="notes-empty">
             <p>No open notes.</p>
-            <p>Highlight text or mark an area with <kbd>Space</kbd>. Press <kbd>↵</kbd> to send or <kbd>⌘↵</kbd> to queue.</p>
+            <p>Highlight text or mark an area with <kbd>Space</kbd>, or press it twice to ask anything. Press <kbd>↵</kbd> to send or <kbd>⌘↵</kbd> to queue.</p>
           </div>
         ) : view === 'history' ? (
           Array.from(days, ([day, notes]) => (

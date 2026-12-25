@@ -38,6 +38,7 @@ export function descendants(pages, rootId) {
 const walkBlocks = (blocks, fn) => {
   for (const b of blocks ?? []) {
     fn(b);
+    if (b.type === 'toggle') walkBlocks(b.blocks, fn);
     if (b.type === 'columns') for (const col of b.columns ?? []) walkBlocks(col, fn);
   }
 };
