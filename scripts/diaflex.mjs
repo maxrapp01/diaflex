@@ -23,7 +23,7 @@
  */
 
 import fs from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -31,6 +31,7 @@ import { catalog, catalogItems, loadItems, itemText, loadPack, rankItems, rankPa
 import * as notes from './notesStore.mjs';
 import * as noteIndex from './notesIndex.mjs';
 import * as tools from './pageTools.mjs';
+import { installSkill } from './globalSkill.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BRIDGE_DIR = path.join(ROOT, '.diaflex-bridge');
@@ -467,6 +468,7 @@ See .agents/skills/diaflex/SKILL.md for examples and the capture workflow.
 
 Commands:
   pnpm diaflex start                    what the reader is looking at, waiting questions and which guide covers what (begin here)
+  pnpm diaflex install-skill [--remove]   let agents in other repositories find Diaflex, with one small skill in your home folder
   pnpm diaflex health                  server URL and number of connected tabs
   pnpm diaflex context [--brief]       visible tab source and sibling tab index, or just the index
   pnpm diaflex tabs [--page <ref> --block <id>]
@@ -805,6 +807,7 @@ async function start() {
     },
     questionsWaiting: waiting.length,
     ...(waiting.length ? { next: 'Run pnpm diaflex inbox to claim and answer them.' } : {}),
+    guidesIn: ROOT,
     guides: GUIDES,
   };
 }
@@ -831,7 +834,9 @@ async function main() {
   }
 
   let out;
-  if (sub === 'health') {
+  if (sub === 'install-skill') {
+    out = installSkill(ROOT, homedir(), { remove: rest.includes('--remove') });
+  } else if (sub === 'health') {
     out = await dispatch('health');
   } else if (sub === 'context') {
     out = await dispatch('getContext', { brief: rest.includes('--brief') });

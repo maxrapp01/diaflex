@@ -36,7 +36,7 @@ Open this **same folder** in an agent that can read files and run local commands
 
 For a follow-up, try “Add a sequence diagram in another tab showing both requests” or “Show me what happens if the price changes.” The agent can inspect the open page and edit it in place. Click the browser tab you want it to follow if several are open.
 
-Everything an agent needs comes with the clone, with nothing to install or configure. The instructions are plain Markdown, and the live connection is a terminal command.
+Everything an agent needs in this folder comes with the clone, with nothing to install or configure. The instructions are plain Markdown, and the live connection is a terminal command.
 
 | Tool | What it picks up by itself |
 | --- | --- |
@@ -45,6 +45,16 @@ Everything an agent needs comes with the clone, with nothing to install or confi
 | Gemini CLI | `GEMINI.md`, which includes `AGENTS.md` |
 | GitHub Copilot | `.github/copilot-instructions.md` |
 | Anything else that can run commands | Ask it to read `AGENTS.md`, as in the prompt above |
+
+### Use it from another repository
+
+Run this once. It adds one small skill, `use-diaflex`, to `~/.agents/skills`, where Codex, OpenCode and Antigravity look for skills that work everywhere. Claude Code reads only `~/.claude/skills`, so that folder gets a link to it.
+
+```sh
+pnpm diaflex install-skill
+```
+
+Then open an agent in any project and ask “Explain how login works here, in Diaflex.” The skill points to this folder, so updates here apply right away. Run it again if you move the folder, or add `--remove` to undo it. The agent may ask for permission to read and run files outside its project.
 
 ### Ask about one part of a page or PDF
 
