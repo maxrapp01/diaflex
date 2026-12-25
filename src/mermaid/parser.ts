@@ -32,8 +32,25 @@ function unescapeLabel(raw: string): string {
   if (s.startsWith('"') && s.endsWith('"') && s.length >= 2) {
     s = s.slice(1, -1);
   }
-  return s.replace(/&quot;/g, '"').replace(/<br\s*\/?>/gi, '\n');
+  const markdown = s.match(/^`([\s\S]*)`$/);
+  if (markdown) s = markdown[1].replace(/\*\*|__/g, '');
+  return s.replace(/&quot;|#quot;/g, '"').replace(/&amp;|#amp;/g, '&').replace(/&lt;|#lt;/g, '<')
+    .replace(/&gt;|#gt;/g, '>').replace(/#35;/g, '#').replace(/<br\s*\/?>/gi, '\n');
 }
+
+/** Diaflex IDs use letters, digits and underscores. `api-gateway` and `svc.a` become `api_gateway` and `svc_a`. */
+const cleanId = (id: string) => id.replace(/[.-]/g, '_');
+
+/** Names from Mermaid's `A@{ shape: cyl }` form */
+const NAMED_SHAPES: Record<string, NodeShape> = {
+  rounded: 'rounded', event: 'rounded', stadium: 'stadium', pill: 'stadium', terminal: 'stadium',
+  cyl: 'cylinder', cylinder: 'cylinder', db: 'cylinder', database: 'cylinder',
+  diam: 'diamond', diamond: 'diamond', decision: 'diamond', question: 'diamond',
+  hex: 'hexagon', hexagon: 'hexagon', prepare: 'hexagon', circle: 'circle', circ: 'circle',
+  'dbl-circ': 'double-circle', 'double-circle': 'double-circle',
+  subproc: 'subroutine', subprocess: 'subroutine', subroutine: 'subroutine', 'fr-rect': 'subroutine',
+  'lean-r': 'parallelogram', 'in-out': 'parallelogram', 'lean-l': 'parallelogram-alt', 'out-in': 'parallelogram-alt',
+};
 
 interface ParsedNodeToken {
   id: string;
@@ -59,6 +76,17 @@ function parseNodeToken(rawToken: string): ParsedNodeToken | null {
   if (classMatch) {
     color = normalizeColor(classMatch[1]);
     token = token.slice(0, classMatch.index).trim();
+  }
+
+  // Only the leading ID is cleaned. Labels keep their punctuation.
+  token = token.replace(/^\w[\w.-]*/, cleanId);
+
+  const named = token.match(/^(\w+)@\{(.*)\}$/);
+  if (named) {
+    const field = (name: string) => named[2].match(new RegExp('\\b' + name + '\\s*:\\s*("[^"]*"|[^,]+)'))?.[1];
+    const shape = field('shape')?.trim();
+    const label = field('label');
+    return { id: named[1], color, shape: shape ? NAMED_SHAPES[shape] ?? 'rect' : undefined, label: label && unescapeLabel(label) };
   }
 
   // Match id + shape delimiters (ordered most-specific first!)
@@ -99,19 +127,106 @@ function parseNodeToken(rawToken: string): ParsedNodeToken | null {
   return null;
 }
 
-const EDGE_REGEX =
-  /^(.+?)\s*(<-->|-\.->|==>|-->|--o|--x|-\.-|---)\s*(?:\|([^|]*)\|)?\s*(.+)$/;
+const ARROW = /(<-->|<-\.+->|<={2,}>|-\.+->|={2,}>|-{2,}>|--o|--x|-\.+-|-{3,}|={3,}|~{3,})\s*(?:\|\s*("[^"]*"|[^|]*)\s*\|)?/y;
+/** `o--o` and `x--x` need the space before them, or `foo--oB` would lose a letter. */
+const PAIRED = /(?<=^|\s)(o--o|x--x)\s*(?:\|\s*("[^"]*"|[^|]*)\s*\|)?/y;
+/** The label inside the arrow: `-- yes -->`, `-. maybe .->`, `== must ==>` */
+const LABELED = /(?:--\s*("[^"]*"|[^|]+?)\s*(-{2,}>|-{3,})|-\.\s*("[^"]*"|[^|]+?)\s*(\.+->|\.+-)|==\s*("[^"]*"|[^|]+?)\s*(={2,}>|={3,}))/y;
+
+function arrowAt(line: string, at: number) {
+  for (const pattern of [PAIRED, ARROW, LABELED]) {
+    pattern.lastIndex = at;
+    const m = pattern.exec(line);
+    if (!m) continue;
+    const end = pattern.lastIndex;
+    if (pattern !== LABELED) return { token: m[1], label: m[2], end };
+    return m[1] !== undefined ? { token: m[2], label: m[1], end }
+      : m[3] !== undefined ? { token: '-' + m[4], label: m[3], end }
+      : { token: m[6], label: m[5], end };
+  }
+}
+
+/** Calls back for each character, saying whether it is outside quotes and shapes. The callback can skip ahead. */
+function scan(line: string, visit: (at: number, open: boolean) => number | void) {
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < line.length;) {
+    const next = visit(i, !quoted && depth === 0);
+    if (next !== undefined) { i = next; continue; }
+    const c = line[i++];
+    if (c === '"') quoted = !quoted;
+    else if (!quoted && '[({'.includes(c)) depth++;
+    else if (!quoted && '])}'.includes(c)) depth = Math.max(0, depth - 1);
+  }
+}
+
+/** One statement per entry, without trailing comments, keeping the line each came from. */
+function readStatements(source: string) {
+  const statements: { text: string; line: number }[] = [];
+  source.split(/\r?\n/).forEach((raw, index) => {
+    const line = index + 1;
+    let text = raw.trim();
+    if (text.startsWith('%%')) {
+      text = text.replace(/^(%%\s*@(?:pos|sg|drill|lane|actor)\s+)([\w.-]+)/i, (_, start, id) => start + cleanId(id));
+      statements.push({ text, line });
+      return;
+    }
+    const cuts: number[] = [];
+    let end = text.length;
+    scan(text, (at, open) => {
+      if (!open) return;
+      if (text[at] === ';') cuts.push(at);
+      if (text.startsWith('%%', at)) return end = at, text.length;
+    });
+    let from = 0;
+    for (const cut of [...cuts, end]) {
+      const part = text.slice(from, cut).trim();
+      if (part || !cuts.length) statements.push({ text: part, line });
+      from = cut + 1;
+    }
+  });
+  return statements;
+}
+
+interface EdgeChain {
+  /** Node tokens per step. `A & B --> C` has two in its first step. */
+  steps: string[][];
+  arrows: Array<{ token: string; label?: string }>;
+}
+
+/** Splits `A --> B["x --> y"] & C -->|label| D` at the arrows and `&` outside quotes and shapes. */
+function splitChain(line: string): EdgeChain {
+  const steps = [['']];
+  const arrows: EdgeChain['arrows'] = [];
+  scan(line, (at, open) => {
+    const arrow = open && arrowAt(line, at);
+    if (arrow) {
+      arrows.push(arrow);
+      steps.push(['']);
+      return arrow.end;
+    }
+    const step = steps[steps.length - 1];
+    if (open && line[at] === '&') step.push('');
+    else step[step.length - 1] += line[at];
+  });
+  return { steps, arrows };
+}
 
 function tokenToEdgeKind(tok: string): EdgeKind {
-  switch (tok) {
+  // Extra dashes only ask Mermaid for a longer arrow
+  switch (tok.replace(/^-\.+-/, '-.-').replace(/^=+>?$/, '==>').replace(/^-+>$/, '-->').replace(/^-{3,}$/, '---')) {
     case '-.->':
       return 'dashed';
     case '==>':
       return 'thick';
     case '<-->':
+    case '<==>':
+    case '<-.->':
       return 'bidirectional';
+    case 'o--o':
     case '--o':
       return 'circle';
+    case 'x--x':
     case '--x':
       return 'cross';
     case '---':
@@ -179,7 +294,8 @@ export function parseMermaidToDiagram(
   let sawDrill = false;
 
   const laneIds = new Set<string>();
-  const rawLines = source.split(/\r?\n/);
+  const statements = readStatements(source);
+  const rawLines = statements.map(s => s.text);
 
   // First pass: collect %% @pos / %% @sg / %% @drill directives anywhere in the Mermaid source
   for (const rawLine of rawLines) {
@@ -307,7 +423,7 @@ export function parseMermaidToDiagram(
   for (let i = 0; i < rawLines.length; i++) {
     const line = rawLines[i].trim();
     if (/^%%\s*@dependency$/i.test(line)) {
-      if (rawLines[i + 1]?.trim().match(EDGE_REGEX)?.[2] === '-.->') dependencyLine = i + 1;
+      if (splitChain(rawLines[i + 1]?.trim() ?? '').arrows.some(arrow => /^-\.+->$/.test(arrow.token))) dependencyLine = i + 1;
       else warnings.push('Place %% @dependency directly above a -.-> flowchart edge.');
       continue;
     }
@@ -338,9 +454,9 @@ export function parseMermaidToDiagram(
       let sgId = `sg_${subgraphsMap.size + 1}`;
       let title = rest || 'Group';
 
-      const idTitleBracket = rest.match(/^([a-zA-Z0-9_]+)\s*\[(.+)\]$/);
+      const idTitleBracket = rest.match(/^(\w[\w.-]*)\s*\[(.+)\]$/);
       if (idTitleBracket) {
-        sgId = idTitleBracket[1];
+        sgId = cleanId(idTitleBracket[1]);
         title = unescapeLabel(idTitleBracket[2]);
       } else if (/^".*"$/.test(rest)) {
         title = unescapeLabel(rest);
@@ -388,9 +504,9 @@ export function parseMermaidToDiagram(
     }
     if (/^style\s+/i.test(line)) {
       // Plain Mermaid (no %% @sg directive): infer the subgraph colour from its stroke hex
-      const styleMatch = line.match(/^style\s+([a-zA-Z0-9_]+)\s+(.+)$/i);
+      const styleMatch = line.match(/^style\s+([\w.-]+)\s+(.+)$/i);
       if (styleMatch) {
-        const sg = subgraphsMap.get(styleMatch[1]);
+        const sg = subgraphsMap.get(cleanId(styleMatch[1]));
         if (sg && !inlineSg.get(sg.id)?.color && !layoutMeta?.subgraphs?.[sg.id] && !existingSgMap.has(sg.id)) {
           const css = styleMatch[2].toLowerCase();
           const hex = css.match(/stroke\s*:\s*(#[0-9a-f]{6})/)?.[1];
@@ -402,9 +518,9 @@ export function parseMermaidToDiagram(
     }
 
     // class A,B blue
-    const classLine = line.match(/^class\s+([a-zA-Z0-9_,\s]+)\s+([a-zA-Z0-9_-]+)$/);
+    const classLine = line.match(/^class\s+([\w.,\s-]+)\s+([a-zA-Z0-9_-]+)$/);
     if (classLine) {
-      const ids = classLine[1].split(',').map((s) => s.trim()).filter(Boolean);
+      const ids = classLine[1].split(',').map((s) => cleanId(s.trim())).filter(Boolean);
       const color = normalizeColor(classLine[2]);
       if (color) {
         pendingClassAssigns.push({ ids, color });
@@ -414,27 +530,19 @@ export function parseMermaidToDiagram(
 
     const currentSg = sgStack.length > 0 ? sgStack[sgStack.length - 1] : undefined;
 
-    // Edge line (also handles inline label syntax like A -- label --> B by normalizing first)
-    const normalizedLine = line.replace(
-      /\s+(--|-\.|==)\s+([^-\n]+?)\s+(-->|-\.->|==>|---)\s+/,
-      (_m, _p, lbl, arrow) => ` ${arrow}|"${lbl.trim()}"| `
-    );
-
-    const edgeMatch = normalizedLine.match(EDGE_REGEX);
-    if (edgeMatch) {
-      const leftParsed = parseNodeToken(edgeMatch[1]);
-      const rightParsed = parseNodeToken(edgeMatch[4]);
-      if (leftParsed && rightParsed) {
-        const srcNode = ensureNode(leftParsed, currentSg);
-        const tgtNode = ensureNode(rightParsed, currentSg);
-        const kind = i === dependencyLine ? 'dependency' : tokenToEdgeKind(edgeMatch[2]);
-        const label = edgeMatch[3] ? unescapeLabel(edgeMatch[3]) : undefined;
-        edges.push({
-          id: `e_${srcNode.id}_${tgtNode.id}_${edges.length + 1}`,
-          source: srcNode.id,
-          target: tgtNode.id,
-          kind,
-          label,
+    const { steps, arrows } = splitChain(line);
+    if (arrows.length) {
+      const parsed = steps.map(step => step.map(parseNodeToken));
+      if (parsed.every(step => step.every(token => token !== null))) {
+        const chain = parsed.map(step => step.map(token => ensureNode(token!, currentSg)));
+        arrows.forEach((arrow, n) => {
+          if (arrow.token.startsWith('~')) return; // Mermaid's invisible spacer
+          const plain = tokenToEdgeKind(arrow.token);
+          const kind = i === dependencyLine && plain === 'dashed' ? 'dependency' : plain;
+          const label = arrow.label ? unescapeLabel(arrow.label) : undefined;
+          for (const from of chain[n]) for (const to of chain[n + 1]) {
+            edges.push({ id: `e_${from.id}_${to.id}_${edges.length + 1}`, source: from.id, target: to.id, kind, label });
+          }
         });
         continue;
       }
@@ -447,7 +555,7 @@ export function parseMermaidToDiagram(
       continue;
     }
 
-    warnings.push(`Line ${i + 1}: skipped unrecognized syntax "${line.slice(0, 48)}"`);
+    warnings.push(`Line ${statements[i].line}: skipped unrecognized syntax "${line.slice(0, 48)}"`);
   }
 
   for (const assign of pendingClassAssigns) {
@@ -455,6 +563,24 @@ export function parseMermaidToDiagram(
       const n = nodesMap.get(id);
       if (n) n.color = assign.color;
     }
+  }
+
+  // Arrows connect boxes. One drawn to a group goes to the box where that group starts or ends.
+  for (const id of subgraphsMap.keys()) {
+    if (!nodesMap.has(id) || !edges.some(e => e.source === id || e.target === id)) continue;
+    const inside = (sgId?: string): boolean => sgId === id || Boolean(sgId && inside(subgraphsMap.get(sgId)?.parentId));
+    const members = [...nodesMap.values()].filter(n => n.id !== id && inside(n.subgraphId));
+    if (!members.length) continue;
+    const own = new Set(members.map(n => n.id));
+    const within = edges.filter(e => own.has(e.source) && own.has(e.target));
+    const first = members.find(n => !within.some(e => e.target === n.id)) ?? members[0];
+    const last = members.findLast(n => !within.some(e => e.source === n.id)) ?? members[members.length - 1];
+    for (const edge of edges) {
+      if (edge.source === id) edge.source = last.id;
+      if (edge.target === id) edge.target = first.id;
+    }
+    nodesMap.delete(id);
+    warnings.push(`Arrows connect boxes, so those at group ${id} now start at ${last.id} or end at ${first.id}.`);
   }
 
   const nodes = Array.from(nodesMap.values());

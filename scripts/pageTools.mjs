@@ -62,12 +62,15 @@ export function appendText(text, extra) {
   return src ? `${src}\n${add}` : add;
 }
 
+/** The app saves IDs like `api-gateway` and `svc.a` as `api_gateway` and `svc_a`. */
+const plainIds = (s) => String(s ?? '').replace(/(\w)[-.](?=\w)/g, '$1_');
+
 /**
  * Added Mermaid lines whose content did not survive saving. The app rewrites statements into its own
  * layout (declarations first, then arrows), so compare directives as text and the rest by IDs and labels.
  */
 export function droppedLines(added, saved) {
-  const flat = (s) => s.replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ');
+  const flat = (s) => plainIds(s).replace(/<br\s*\/?>/gi, ' ').replace(/\s+/g, ' ');
   const text = flat(saved);
   return added.split('\n').map((l) => l.trim()).filter((line) => {
     if (!line || /^(flowchart|graph|sequenceDiagram|classDef|class|style|linkStyle|end\b)/.test(line)) return false;
@@ -75,7 +78,7 @@ export function droppedLines(added, saved) {
     if (/^%%\s*@(pos|sg)\b/.test(line)) return false;
     if (line.startsWith('%%')) return !text.includes(flat(line));
     const labels = [...line.matchAll(/"([^"]*)"/g)].map((m) => flat(m[1]));
-    const ids = line.replace(/"[^"]*"/g, ' ').replace(/\|[^|]*\||:::\w+|--.*?(?=-->)/g, ' ').match(/\b[A-Za-z_]\w*\b/g) ?? [];
+    const ids = plainIds(line.replace(/"[^"]*"/g, ' ').replace(/@\{[^}]*\}/g, ' ').replace(/\s[ox]?--[ox]\s/g, ' ')).replace(/\|[^|]*\||:::\w+|--.*?(?=-->)/g, ' ').match(/\b[A-Za-z_]\w*\b/g) ?? [];
     return labels.some((l) => !text.includes(l)) || ids.some((id) => !new RegExp(`\\b${id}\\b`).test(text));
   });
 }
@@ -110,9 +113,9 @@ const strings = (value, acc = []) => {
 
 /** Whether a Mermaid flowchart uses `id` as a node or subgraph (comments, labels and class lines ignored). */
 export function mermaidHasId(mermaid, id) {
-  const esc = String(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const esc = plainIds(id).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const re = new RegExp(`(^|[^\\w-])${esc}($|[^\\w-]|-[-.>ox])`);
-  return String(mermaid ?? '').split('\n').some((raw) => {
+  return plainIds(mermaid).split('\n').some((raw) => {
     const line = raw.trim();
     if (!line || line.startsWith('%%') || /^(classDef|class|style|linkStyle)\s/.test(line)) return false;
     return re.test(line.replace(/"[^"]*"/g, '""').replace(/\|[^|]*\|/g, ' '));

@@ -484,6 +484,13 @@ function splitLeafMarkdownBlocks(body: string): LeafBlock[] {
  * A parent consumes a child only on its matching close, so an unfinished
  * container stays editable Markdown instead of swallowing the rest of a page.
  */
+/** What an agent's Markdown loses on the way in: Mermaid lines a flowchart cannot show. */
+export function mermaidWarnings(body: string): string[] {
+  return [...body.matchAll(/^(`{3,}|~{3,})mermaid[^\n]*\n([\s\S]*?)^\1/gm)].flatMap(([, , source], i, all) =>
+    DIAGRAM_HEADER.test(source) ? parseMermaidToDiagram(source).warnings
+      .map(warning => (all.length > 1 ? `Diagram ${i + 1}, ` : 'Diagram, ') + warning) : []);
+}
+
 export function splitMarkdownIntoBlocks(body: string): PageBlock[] {
   type Frame = {
     type: 'page' | 'columns' | 'toggle';

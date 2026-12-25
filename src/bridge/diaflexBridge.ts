@@ -12,6 +12,7 @@ import { stripInheritedLegend } from '../grammar/visualGrammar';
 import {
   exportPageToMarkdown,
   hydrateParsedSketchBlocks,
+  mermaidWarnings,
   splitMarkdownIntoBlocks,
 } from '../mermaid/markdown';
 import { parseMermaidToDiagram } from '../mermaid/parser';
@@ -1641,6 +1642,11 @@ export function useDiaflexLiveBridge(): void {
               break;
             default:
               throw new Error(`Unknown action "${msg.action}".`);
+          }
+
+          const lost = mermaidWarnings(String(args.markdown ?? args.content ?? ''));
+          if (lost.length && result && typeof result === 'object') {
+            result = { ...result, warnings: [...((result as { warnings?: string[] }).warnings ?? []), ...lost] };
           }
 
           await fetch('/__diaflex/reply', {

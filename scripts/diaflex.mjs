@@ -564,6 +564,7 @@ async function runAddNote(sub, rest) {
       };
     }
     const created = await call('createPage', { parent: root.id, title: plan.title, markdown: plan.markdown });
+    plan.warnings.push(...(created.warnings ?? []));
     const line = noteIndex.formatIndexLine(created.pageId, plan.label, plan.cue);
     let content;
     try {

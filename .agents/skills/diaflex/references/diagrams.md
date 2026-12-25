@@ -37,6 +37,7 @@ sequenceDiagram
 Use one statement per line and simple letter-led IDs with letters, digits or underscores. The supported [Mermaid sequence](https://mermaid.js.org/syntax/sequenceDiagram.html) subset includes the statements above, self messages and lines without arrowheads (`->`, `-->`). Use `%% @participantColor A teal` for color and `%% @drill A pg-...` for a clickable participant. Avoid loops, notes and activation syntax. A fenced import with unsupported sequence statements stays as text.
 
 - Use `flowchart TD` or `flowchart LR`. A chain of more than four or five steps usually reads better as `TD`, since a wide one shrinks to fit the pane. Changing the direction lays the diagram out again. Keep labels short. Semantic shapes: `["Process"]`, `("Activity")`, `(["Start/End"])`, `[["Subprocess"]]`, `[("Data Store")]`, `{"Decision?"}`, `[/"Input"/]`, `[\"Output\"\]`.
+- Ordinary Mermaid shorthand works: `A --> B --> C`, `A & B --> C`, `A -- label --> B`. Arrows join boxes, not groups. Hyphens and dots in IDs become underscores. Check `warnings` in the reply for any line the canvas could not show.
 - Attach Diaflex directives as standard Mermaid comments:
   - `%% @legend <color> <meaning>` (colors: `gray`, `blue`, `teal`, `green`, `yellow`, `orange`, `red`, `purple`)
   - `%% @drill <node_or_subgraph_id> <target_page_id>`
