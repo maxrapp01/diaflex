@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, ChevronRight, Maximize, Minus, Plus, Search, Share2, X } from 'lucide-react';
 import { useWorkspace } from '../store/workspaceStore';
-import { connections, firstSentence, layoutGraph, mappingGraph, type Graph, type Point, type Source } from './graph';
+import { connections, firstSentence, layoutGraph, mappingGraph, type Graph, type Point, type Relation, type Source } from './graph';
 import './overview.css';
 
 export const ShowOverview = createContext<() => void>(() => {});
@@ -28,7 +28,7 @@ export function MappingOverview({ close }: { close: () => void }) {
   return <Explorer graph={graph} close={close} />;
 }
 
-const colors = ['#2386df', '#0aab89', '#df7c34', '#ae5ddf', '#de5677', '#809e32'];
+const colors = ['#2386df', '#0aab89', '#df7c34', '#ae5ddf', '#de5677', '#809e32', '#13a3b8', '#b8912a', '#7a72e8', '#c2559f'];
 const ink = (n: Point) => n.branch < 0 ? 'var(--accent)' : colors[n.branch % colors.length];
 const flat = (label: string) => label.replace(/\s+/g, ' ').trim();
 const empty: Graph = { nodes: [], links: [], diagrams: 0, pages: 0, parents: new Map(), start: undefined };
@@ -37,6 +37,7 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
   const { state, openPage, setActiveSketchTab } = useWorkspace();
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<SVGSVGElement>(null);
+  const backdrop = useRef<HTMLCanvasElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const [size, resize] = useState({ w: 1, h: 1 });
   // Null fits the whole map. After that the view stays put while the map changes.
@@ -88,7 +89,11 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
   // Examples come forward once there is room, or when the reader selects something beside them.
   const zoomedIn = scale >= .85;
   const faint = (p: Point) => p.detail && !zoomedIn && !related.has(p) && !pinned.has(p);
-  const radius = (p: Point) => faint(p) ? 3 * density : p.major ? 10 * Math.max(.78, density) : (p.pageId ? 7.5 : 5) * density;
+  const heft = (p: Point) => Math.min(6, Math.log2(1 + p.weight) * .8);
+  const radius = (p: Point) => faint(p) ? 3 * density : p.major ? 10 * Math.max(.78, density) + heft(p) / 2 :
+    ((p.pageId ? 6.5 : 4.5) + heft(p) / 2) * density;
+  /** The size of a point without a name */
+  const speck = (p: Point) => Math.max(.9, (2.6 + heft(p) / 2) * density);
   const zoom = (factor: number, dx = 0, dy = 0) => {
     setHover('');
     move(prev => {
@@ -142,28 +147,65 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
     return nodes.slice().sort((a,b) => rank(b) - rank(a));
   }, [nodes, near]);
 
-  // Far out, only points with room for a label are shown. A line to the nearest visible
-  // point stands in for the hidden steps between, and a count says how much is inside.
+  // Every point is on the map at any zoom. Those with room for a name are drawn in full
+  // here, and the rest are small dots on the canvas behind them.
+  // On a big map, links between subjects step back so each subject keeps its shape.
+  const crosses = (l: Pick<Relation, 'source' | 'target'>) => nodes.length > 240 &&
+    l.source.branch >= 0 && l.target.branch >= 0 && l.source.branch !== l.target.branch;
   const stage = Math.floor(Math.log(Math.min(scale, .5)) / Math.log(1.08));
   const reveal = useMemo(() => {
     const open = (p: Point) => p.from <= scale || pinned.has(p);
-    const shown = layout.filter(open);
-    const inside = new Map<Point, number>();
-    const lines = links.filter(l => open(l.source) && open(l.target));
-    const shortcuts: { source: Point; target: Point }[] = [];
-    if (shown.length < nodes.length) for (const p of nodes) {
-      let up = p.up;
-      while (up && !open(up)) up = up.up;
-      if (!up) continue;
-      if (!open(p)) inside.set(up, (inside.get(up) ?? 0) + 1);
-      else if (up !== p.up) shortcuts.push({ source: up, target: p });
-    }
-    return { shown, inside, lines, shortcuts };
+    const small = new Map<string, Point[]>(), thin = new Map<string, Relation[]>();
+    const add = <T,>(map: Map<string, T[]>, color: string, item: T) =>
+      map.has(color) ? map.get(color)!.push(item) : map.set(color, [item]);
+    const shown: Point[] = [], lines: Relation[] = [];
+    for (const p of layout) if (open(p)) shown.push(p); else add(small, ink(p), p);
+    for (const l of links) if (open(l.source) && open(l.target)) lines.push(l); else add(thin, (crosses(l) ? 'x' : '') + ink(l.target), l);
+    const trace = (draw: (path: Path2D) => void) => { const path = new Path2D(); draw(path); return path; };
+    return {
+      shown, lines, small,
+      thin: [...thin].map(([key, list]) => ({ color: key.replace(/^x/, ''), crossing: key[0] === 'x', path: trace(path => {
+        for (const { source: a, target: b } of list) { path.moveTo(a.x, a.y); path.lineTo(b.x, b.y); }
+      }) })),
+    };
   }, [stage, layout, links, pinned]);
+  useLayoutEffect(() => {
+    const el = backdrop.current!, paint = el.getContext('2d')!;
+    const dpr = window.devicePixelRatio || 1;
+    if (el.width !== Math.round(w * dpr) || el.height !== Math.round(h * dpr)) {
+      el.width = Math.round(w * dpr); el.height = Math.round(h * dpr);
+    }
+    paint.setTransform(1, 0, 0, 1, 0, 0);
+    paint.clearRect(0, 0, el.width, el.height);
+    // The accent is a theme color, which a canvas cannot look up by name.
+    const accent = getComputedStyle(el).color;
+    const solid = (color: string) => color.startsWith('var') ? accent : color;
+    paint.setTransform(scale * dpr, 0, 0, scale * dpr, (w / 2 - at.x * scale) * dpr, (h / 2 - at.y * scale - 10) * dpr);
+    paint.lineWidth = .8 / scale;
+    for (const { color, crossing, path } of reveal.thin) {
+      paint.globalAlpha = hot ? .05 : crossing ? .09 : .34;
+      paint.strokeStyle = solid(color);
+      paint.stroke(path);
+    }
+    paint.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paint.globalAlpha = hot ? .2 : .75;
+    for (const [color, list] of reveal.small) {
+      paint.fillStyle = solid(color);
+      paint.beginPath();
+      for (const p of list) {
+        const cx = x(p), cy = y(p), r = speck(p);
+        if (cx < -9 || cx > w + 9 || cy < -9 || cy > h + 9) continue;
+        if (r < 1.6) paint.rect(cx - r, cy - r, 2 * r, 2 * r);
+        else { paint.moveTo(cx + r, cy); paint.arc(cx, cy, r, 0, 7); }
+      }
+      paint.fill();
+    }
+  });
 
   // Reserve node footprints first. Labels compete for room in priority order
   // and reappear automatically when the reader zooms closer.
-  const visible = reveal.shown.filter(p => x(p) > -150 && x(p) < w + 150 && y(p) > -50 && y(p) < h + 50);
+  const named = new Set(reveal.shown);
+  const visible = [...reveal.shown, ...[...related].filter(p => !named.has(p))].filter(p => x(p) > -150 && x(p) < w + 150 && y(p) > -50 && y(p) < h + 50);
   const boxes = visible.filter(p => !faint(p)).map(p => ({ x: x(p), y: y(p), w: radius(p) + 2, h: radius(p) + 2 }));
   const labels = visible.slice().sort((a,b) => Number(pinned.has(b)) - Number(pinned.has(a)) ||
     Number(b === active) - Number(a === active)).map(p => {
@@ -175,9 +217,7 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
     const max = scale > .85 || pinned.has(p) ? 54 : 36;
     const title = scale > .85 || pinned.has(p) ? label : short;
     const display = title.length > max ? title.slice(0, max - 1).trim() + '…' : title;
-    const hidden = reveal.inside.get(p);
-    const count = hidden ? ' +' + hidden.toLocaleString('en-US') : '';
-    const width = (display.length + count.length) * font * .28 + 5, height = font / 2 + 4;
+    const width = display.length * font * .28 + 5, height = font / 2 + 4;
     const offset = radius(p) + height + 3;
     const side = width + radius(p) + 4;
     const options = [[0, -offset], [0, offset], [side, 0], [-side, 0],
@@ -187,13 +227,13 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
       if (cx < width || cx + width > w || cy < height || cy + height > h ||
         boxes.some(b => Math.abs(cx - b.x) < width + b.w && Math.abs(cy - b.y) < height + b.h)) continue;
       boxes.push({ x: cx, y: cy, w: width, h: height });
-      return { p, display, count, font, cx, cy };
+      return { p, display, font, cx, cy };
     }
   });
   if (hot && !labels.some(l => l?.p === hot)) {
     const display = flat(hot.label);
     const pad = Math.min(w / 2, display.length * 3.7 + 6);
-    labels.push({ p: hot, display, count: '', font: 13, cx: Math.max(pad, Math.min(w - pad, x(hot))),
+    labels.push({ p: hot, display, font: 13, cx: Math.max(pad, Math.min(w - pad, x(hot))),
       cy: y(hot) + (y(hot) < 35 ? 24 : -24) });
   }
   const captions = hot ? neighbors(hot).flatMap(l => {
@@ -215,7 +255,7 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
     const rect = e.currentTarget.getBoundingClientRect();
     const px = e.clientX - rect.left, py = e.clientY - rect.top;
     let best: Point | undefined, distance = Infinity;
-    for (const p of visible) {
+    for (const p of nodes) {
       const d = (x(p) - px) ** 2 + (y(p) - py) ** 2;
       if (d < distance && d <= Math.max(10, radius(p)) ** 2) {
         best = p;
@@ -233,14 +273,14 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
     const lit = hot === a || hot === b;
     const stroke = lit ? ink(hot!) : ink(b);
     const weight = lit ? 2.4 : a.major ? 2 : 1.35;
-    const alpha = lit ? 1 : hot ? .09 : faint(a) || faint(b) ? .2 : kind === 'group' ? .32 : .54;
+    const alpha = lit ? 1 : hot ? .09 : faint(a) || faint(b) ? .2 : kind === 'group' ? .32 : crosses({ source: a, target: b }) ? .13 : .54;
     const dash = kind === 'group' ? '2 4' : kind === 'nested' ? '6 4' : undefined;
     const key = [stroke, weight, alpha, dash].join('/');
     if (!paths.has(key)) paths.set(key, { d: '', stroke, weight, alpha, dash });
     paths.get(key)!.d += `M${a.x.toFixed(1)} ${a.y.toFixed(1)}L${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
   }
   for (const l of reveal.lines) line(l.source, l.target, l.kind);
-  for (const l of reveal.shortcuts) line(l.source, l.target, 'nested');
+  if (hot) for (const l of neighbors(hot)) if (!named.has(l.source) || !named.has(l.target)) line(l.source, l.target, l.kind);
   const dots = new Map<string, { d: string; color: string; alpha: number; width: number }>();
   function dot(p: Point, color: string, width: number, alpha = opacity(p)) {
     const key = [color, width, alpha].join('/');
@@ -299,6 +339,7 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
       <button aria-label="Close overview" title="Close overview (Esc)" onClick={close}><X size={18} /></button>
     </header>
     <div className="map-stage">
+      <canvas ref={backdrop} className="map-backdrop" aria-hidden="true" />
       <svg ref={canvas} tabIndex={0} className="map-plane" style={{cursor: hover ? 'pointer' : undefined}} aria-label="Concept graph"
         onKeyDown={e => {
           if (e.key === '+' || e.key === '=') zoom(1.3);
@@ -350,7 +391,7 @@ function Explorer({ graph = empty, close }: { graph?: Graph; close: () => void }
         {labels.map(l => l && <text key={l.p.id} x={l.cx} y={l.cy} data-point={l.p.id}
           fontSize={l.font} fontWeight={l.p.major || l.p === hot ? 700 : l.p.pageId ? 600 : 450}
           fill={l.p.major || l.p === hot ? 'var(--text-primary)' : 'var(--text-secondary)'}
-          opacity={opacity(l.p)}>{l.display}{l.count && <tspan className="map-count">{l.count}</tspan>}</text>)}
+          opacity={opacity(l.p)}>{l.display}</text>)}
       </svg>
       {!nodes.length && <p className="map-empty">No diagrams in Mappings yet.</p>}
       {active && <aside key={active.id} className="scroller">

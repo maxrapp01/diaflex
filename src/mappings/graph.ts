@@ -9,9 +9,9 @@ export type Point = {
   branch: number; major: boolean; x: number; y: number;
   /** Part of a worked example. It stays faint until the reader zooms in or selects nearby. */
   detail: boolean;
-  /** The step toward the main subject, for tracing a line when the points between are hidden */
-  up?: Point;
-  /** Smallest scale (screen pixels per map unit) with room to show this point */
+  /** How much hangs off this point. Bigger ones are drawn bigger. */
+  weight: number;
+  /** Smallest scale (screen pixels per map unit) with room to name this point. Before that it is a small dot. */
   from: number;
 };
 export type Relation = {
@@ -59,7 +59,7 @@ export function mappingGraph(pages: Record<string, PageItem>, rootId: string) {
       id, label, pageId, sources: [], group, x: 0, y: 0,
       branch: branch.get(pageId ?? '') ?? branch.get(owner)!,
       major: pages[pageId ?? '']?.parentId === rootId,
-      detail: true, from: 0,
+      detail: true, weight: 0, from: 0,
     });
     const p = points.get(id)!;
     p.pageId ??= pageId;
@@ -215,22 +215,27 @@ function settle({ nodes, links }: Cluster) {
   }
   const index = new Map(nodes.map((p, i) => [p, i]));
   const ends = links.map(l => [index.get(l.source)!, index.get(l.target)!]);
+  // A busy point is pulled by every link at once. Share each pull so they cannot add up to
+  // more than the distance, which would throw the page further apart on every step.
+  const degree = nodes.map(() => 0);
+  for (const [a, b] of ends) { degree[a]++; degree[b]++; }
   const xs = nodes.map(p => p.x), ys = nodes.map(p => p.y);
   for (let step = 0; step < 44; step++) {
     const heat = 1 - step / 44;
     const dx = xs.map(x => -x * .04 * heat), dy = ys.map(y => -y * .04 * heat);
     for (let a = 0; a < xs.length; a++) for (let b = a + 1; b < xs.length; b++) {
       const x = xs[a] - xs[b] || .1, y = ys[a] - ys[b];
-      const gap = Math.sqrt(x * x + y * y);
+      const gap = Math.max(4, Math.sqrt(x * x + y * y));
       const push = 420 * heat / (gap * gap) + Math.max(0, 74 - gap) / gap * .4;
       dx[a] += x * push; dy[a] += y * push;
       dx[b] -= x * push; dy[b] -= y * push;
     }
     for (const [a, b] of ends) {
       const x = xs[b] - xs[a], y = ys[b] - ys[a];
-      const pull = (1 - 84 / (Math.hypot(x, y) || 1)) * .16 * heat;
-      dx[a] += x * pull; dy[a] += y * pull;
-      dx[b] -= x * pull; dy[b] -= y * pull;
+      const pull = (1 - 84 / Math.max(4, Math.hypot(x, y))) * .5 * heat / Math.min(degree[a], degree[b]);
+      const share = degree[b] / (degree[a] + degree[b]);
+      dx[a] += x * pull * share; dy[a] += y * pull * share;
+      dx[b] -= x * pull * (1 - share); dy[b] -= y * pull * (1 - share);
     }
     for (let i = 0; i < xs.length; i++) { xs[i] += dx[i]; ys[i] += dy[i]; }
   }
@@ -322,15 +327,16 @@ function placeBeside({ nodes, links }: Graph, added: Set<Point>) {
   }
 }
 
-/** From here up there is room for every point. */
+/** From here up there is room for every name. */
 const ROOMY = .5;
 
-// Decide how far out each point stays visible. Main subjects claim their space first,
+// Decide how far out each point keeps its name. Main subjects claim their space first,
 // then mapped pages by the amount below them, then unlinked concepts and examples.
 function setReveal(graph: Graph) {
   const { nodes, start } = graph;
   const near = connections(graph);
   const order: Point[] = [];
+  const toward = new Map<Point, Point>();
   const seen = new Set<Point>();
   // Stay with one subject's concepts first, then the insides of its examples. Cross
   // to another subject only where nothing closer leads there.
@@ -343,7 +349,7 @@ function setReveal(graph: Graph) {
       const [p, up] = queues[level][next[level]++];
       if (seen.has(p)) continue;
       seen.add(p);
-      p.up = up;
+      if (up) toward.set(p, up);
       order.push(p);
       for (const { source, target } of near.get(p) ?? []) {
         const other = source === p ? target : source;
@@ -351,10 +357,12 @@ function setReveal(graph: Graph) {
       }
     }
   }
-  const below = new Map<Point, number>();
-  for (const p of order.slice().reverse()) if (p.up) below.set(p.up, (below.get(p.up) ?? 0) + (below.get(p) ?? 0) + 1);
+  for (const p of order.slice().reverse()) {
+    const up = toward.get(p);
+    if (up) up.weight += p.weight + 1;
+  }
   const tier = (p: Point) => p === start ? 0 : p.major ? 1 : p.detail ? 4 : p.pageId ? 2 : 3;
-  let waiting = order.sort((a, b) => tier(a) - tier(b) || (below.get(b) ?? 0) - (below.get(a) ?? 0));
+  let waiting = order.sort((a, b) => tier(a) - tier(b) || b.weight - a.weight);
   // A small map fits on one screen. Labels alone compete for room there.
   if (nodes.length <= 240) return graph;
   let reach = 1;
@@ -377,7 +385,11 @@ function setReveal(graph: Graph) {
     waiting = waiting.filter(p => {
       const id = cell(p);
       for (const row of [-columns, 0, columns]) for (const column of [-1, 0, 1]) {
-        if (taken.get(id + row + column)?.some(o => Math.abs(o.x - p.x) < wide && Math.abs(o.y - p.y) < tall)) return true;
+        if (taken.get(id + row + column)?.some(o => Math.abs(o.x - p.x) < wide && Math.abs(o.y - p.y) < tall)) {
+          // A hub without room yet keeps its place, so a small neighbor cannot take the name first.
+          if (p.weight > 5) claim(p);
+          return true;
+        }
       }
       p.from = scale === farthest ? 0 : scale;
       claim(p);

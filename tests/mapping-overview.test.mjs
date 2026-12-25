@@ -162,3 +162,23 @@ test('Overview is optional and updates in place, navigates to a specific diagram
   await p.locator('[data-page-id="' + pageId + '"] [data-node-id="X"]').first().waitFor();
   assert.deepEqual(errors, []);
 });
+
+test('A big map with busy hubs stays compact, and each hub is named before its neighbors', () => {
+  const node = (id, label, drillDownPageId) => ({ id, label, drillDownPageId, x: 0, y: 0, width: 1, height: 1 });
+  const page = (id, title, parentId, nodes) => ({ id, title, parentId, order: 0, blocks: [{
+    id: 'b-' + id, type: 'diagram', title, diagram: { nodes: [node('hub', title), ...nodes], subgraphs: [],
+      edges: nodes.map(n => ({ id: 'e-' + n.id, source: 'hub', target: n.id, kind: 'solid' })) },
+  }] });
+  const topics = Array.from({ length: 12 }, (_, i) => 'topic' + i);
+  const pages = { root: page('root', 'Mappings', null, topics.map((t, i) => node('n' + i, t, t))) };
+  for (const t of topics) pages[t] = page(t, t, 'root', Array.from({ length: 60 }, (_, i) => node('n' + i, t + ' part ' + i)));
+  const { nodes } = layoutGraph(mappingGraph(pages, 'root'));
+  assert.ok(nodes.length > 700);
+  for (const p of nodes) assert.ok(Math.hypot(p.x, p.y) < 20_000, p.label + ' at ' + p.x);
+  for (const t of topics) {
+    const hub = nodes.find(p => p.label === t);
+    assert.equal(hub.weight, 60);
+    const beside = nodes.filter(p => p.label.startsWith(t + ' part') && Math.hypot(p.x - hub.x, p.y - hub.y) < 44);
+    for (const p of beside) assert.ok(hub.from <= p.from, t);
+  }
+});
