@@ -110,3 +110,78 @@ test('canvas tab survives reload, explicit links override it and browser tabs st
   await page.reload();
   assert.equal(await selected(page), 'Design');
 });
+
+test('page links open any page where the reader sees it, and unknown targets are harmless', {
+  skip: !chromium && 'requires Playwright',
+}, async (t) => {
+  const { page, url } = await openBrowser(t);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => {
+    if (localStorage.getItem('diaflex.workspace.v3')) return;
+    const diagram = { direction: 'LR', nodes: [], edges: [], subgraphs: [] };
+    const text = (id, content = id) => ({ id, type: 'markdown', content });
+    const item = (id, blocks) => ({ id, title: id, parentId: null, order: 0, updatedAt: 1, blocks });
+    localStorage.setItem('diaflex.workspace.v3', JSON.stringify({
+      pages: {
+        root: item('root', [text('intro')]),
+        other: item('other', [text('aside')]),
+        words: item('words', [text('long', 'line\n\n'.repeat(80)),
+          { id: 'fold', type: 'toggle', title: 'More', blocks: [text('hidden')] }]),
+        drawn: item('drawn', [{ id: 'canvas', type: 'diagram', title: 'Design', diagram,
+          tabs: [{ id: 'brain', title: 'Brainstorm', diagram }] }]),
+      },
+      panes: [{ id: 'a', pageId: 'root' }, { id: 'b', pageId: 'other' }],
+      activePaneId: 'b', shelf: [], layoutMode: 'cols-2',
+    }));
+  });
+  const follow = async hash => {
+    await page.evaluate(hash => { location.hash = hash; }, hash);
+    await page.waitForURL(url);
+  };
+  const shown = id => page.locator(`.pane-shell.is-active[data-page-id="${id}"]`).waitFor();
+  const panes = () => page.locator('.pane-shell').evaluateAll(all => all
+    .sort((a, b) => a.dataset.paneId.localeCompare(b.dataset.paneId)).map(p => p.dataset.pageId));
+
+  await page.goto(url + '#canvas=words');
+  await page.waitForURL(url);
+  await shown('words');
+  assert.deepEqual(await panes(), ['root', 'words']);
+
+  await follow('canvas=missing');
+  await follow('canvas=missing&block=nothing');
+  assert.deepEqual(await panes(), ['root', 'words']);
+
+  // The same link works again after the reader has moved on.
+  for (let i = 0; i < 2; i++) {
+    await follow('canvas=drawn&block=canvas&tab=brain');
+    await shown('drawn');
+    await page.locator('.is-active .sketch-tab.active', { hasText: 'Brainstorm' }).waitFor();
+    await follow('canvas=words&block=hidden');
+    await shown('words');
+    await page.waitForFunction(() => {
+      const box = document.querySelector('.is-active [data-block-id="hidden"]')?.getBoundingClientRect();
+      return box && box.top > 0 && box.bottom < innerHeight;
+    });
+  }
+  for (const target of ['block=nothing', 'block=canvas&tab=nothing']) {
+    await follow('canvas=words');
+    await shown('words');
+    await follow('canvas=drawn&' + target);
+    await shown('drawn');
+    assert.equal(await page.locator('.is-active .pane-body-focused').count(), 0);
+  }
+
+  await page.locator('.is-active').getByLabel('Pin as sticky pane').click();
+  await follow('canvas=words');
+  await shown('words');
+  assert.deepEqual(await panes(), ['words', 'drawn']);
+
+  await page.evaluate(() => { location.hash = 'mappings'; });
+  await page.locator('dialog.mapping-overview').waitFor();
+  await follow('canvas=missing');
+  assert.equal(await page.locator('dialog.mapping-overview').count(), 1);
+  await follow('canvas=words');
+  await page.locator('dialog.mapping-overview').waitFor({ state: 'detached' });
+  assert.deepEqual(errors, []);
+});

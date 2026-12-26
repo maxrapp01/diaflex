@@ -24,7 +24,7 @@ import { captureShellCanvas, prewarmScreenshot } from '../utils/viewportScreensh
 import { AskPopup, type CaptureDraft, type DraftImages, type DraftPart } from './AskPopup';
 import { CaptureOverlay, type CapturePick } from './CaptureOverlay';
 import { NotesPanel } from './NotesPanel';
-import { revealTogglePath } from './useToggleState';
+import { revealBlock } from './useToggleState';
 
 interface Toast {
   id: number;
@@ -96,29 +96,7 @@ export const NotesLayer: React.FC = () => {
       const tab = isCanvas(block) && findCanvasTab(block, target.sketchTabId ?? 'main');
       if (tab) c.setActiveSketchTab(target.blockId, tab.id);
     }
-    const id = target.blockId;
-    if (!id) return;
-    const started = performance.now();
-    const tick = () => {
-      const pane = document.querySelector<HTMLElement>(
-        `.app-shell .pane-shell.is-active[data-page-id="${CSS.escape(target.pageId)}"]`
-      );
-      const block = pane?.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(id)}"]`);
-      const summary = block?.dataset.blockType === 'toggle' ? block.querySelector<HTMLElement>('.toggle-summary') : null;
-      const el = summary ?? block;
-      if (el && summary?.getAttribute('aria-expanded') !== 'false') {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        el.classList.remove('note-flash');
-        void el.offsetWidth;
-        el.classList.add('note-flash');
-        window.setTimeout(() => el.classList.remove('note-flash'), 1600);
-        return;
-      }
-      // A hidden answer mounts once its owning pane expands the path to it.
-      if (pane) revealTogglePath(pane, id);
-      if (performance.now() - started < 1500) window.setTimeout(tick, 50);
-    };
-    window.setTimeout(tick, 30);
+    if (target.blockId) revealBlock(target.pageId, target.blockId);
   }, [pushToast]);
 
   const startCapture = useCallback(() => {

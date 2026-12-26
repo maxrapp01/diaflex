@@ -8,6 +8,31 @@ export function revealTogglePath(pane: Element, blockId: string) {
   pane.dispatchEvent(new CustomEvent(revealEvent, { bubbles: true, detail: blockId }));
 }
 
+/** Scroll the active pane to a block and flash it, once the page has mounted. */
+export function revealBlock(pageId: string, id: string) {
+  const started = performance.now();
+  const tick = () => {
+    const pane = document.querySelector<HTMLElement>(
+      `.app-shell .pane-shell.is-active[data-page-id="${CSS.escape(pageId)}"]`
+    );
+    const block = pane?.querySelector<HTMLElement>(`[data-block-id="${CSS.escape(id)}"]`);
+    const summary = block?.dataset.blockType === 'toggle' ? block.querySelector<HTMLElement>('.toggle-summary') : null;
+    const el = summary ?? block;
+    if (el && summary?.getAttribute('aria-expanded') !== 'false') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.remove('note-flash');
+      void el.offsetWidth;
+      el.classList.add('note-flash');
+      window.setTimeout(() => el.classList.remove('note-flash'), 1600);
+      return;
+    }
+    // A hidden answer mounts once its owning pane expands the path to it.
+    if (pane) revealTogglePath(pane, id);
+    if (performance.now() - started < 1500) window.setTimeout(tick, 50);
+  };
+  window.setTimeout(tick, 30);
+}
+
 function pathTo(blocks: PageBlock[], id: string): string[] | undefined {
   for (const block of blocks) {
     if (block.id === id) return block.type === 'toggle' ? [id] : [];

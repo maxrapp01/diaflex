@@ -1,5 +1,6 @@
 import { moveInTree, type TreeDrop } from '../utils/treeDrop';
 import { useUnopenedPages } from './pageVisits';
+import { revealBlock } from '../components/useToggleState';
 import { detachPages } from './undoPages';
 import { workspaceChange } from './workspaceSaves';
 import { migrateMappings } from './migrateMappings';
@@ -1064,18 +1065,18 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     const followCanvasLink = () => {
       const params = new URLSearchParams(location.hash.slice(1));
       const pageId = params.get('canvas');
-      const blockId = params.get('block');
-      if (!pageId || !blockId) return;
-      const page = latestStateRef.current.pages[pageId];
-      const block = page && findBlockById(page.blocks, blockId);
-      if (!isCanvas(block)) return;
-      const tab = findCanvasTab(block, params.get('tab') ?? MAIN_SKETCH_TAB_ID);
-      if (!tab) return;
-      // A canvas link is a one-time request. Reloads should restore the saved panes.
+      if (!pageId) return;
+      // A page link is a one-time request. Reloads should restore the saved panes.
       history.replaceState(history.state, '', location.pathname + location.search);
+      const page = latestStateRef.current.pages[pageId];
+      if (!page) return;
+      const block = findBlockById(page.blocks, params.get('block') ?? '');
+      const tab = isCanvas(block) && findCanvasTab(block, params.get('tab') ?? MAIN_SKETCH_TAB_ID);
+      window.dispatchEvent(new Event('diaflex:page-link'));
       closeLightbox();
-      setActiveSketchTab(blockId, tab.id);
-      openPage(pageId, { focusedBlockId: blockId });
+      if (tab) setActiveSketchTab(block.id, tab.id);
+      openPage(pageId, { focusedBlockId: tab ? block.id : undefined });
+      if (block && !tab) revealBlock(pageId, block.id);
     };
     followCanvasLink();
     window.addEventListener('hashchange', followCanvasLink);

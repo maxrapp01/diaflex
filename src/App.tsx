@@ -46,9 +46,15 @@ const DiaflexShell: React.FC = () => {
       history.replaceState(history.state, '', location.pathname + location.search);
       setOverview(true);
     };
+    // A page link shows its page, so it cannot stay behind the overview.
+    const leaveOverview = () => setOverview(false);
     followOverview();
     window.addEventListener('hashchange', followOverview);
-    return () => window.removeEventListener('hashchange', followOverview);
+    window.addEventListener('diaflex:page-link', leaveOverview);
+    return () => {
+      window.removeEventListener('hashchange', followOverview);
+      window.removeEventListener('diaflex:page-link', leaveOverview);
+    };
   }, []);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [exportState, setExportState] = useState<{ open: boolean; pageId?: string }>({ open: false });
