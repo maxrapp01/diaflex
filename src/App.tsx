@@ -35,8 +35,8 @@ const DiaflexShell: React.FC = () => {
     setActivePane,
     armedCanvasId,
     setArmedCanvasId,
-    goBackPane,
-    goForwardPane,
+    goPaneHistory,
+    lightboxTarget,
   } = useWorkspace();
   const [overview, setOverview] = useState(false);
   useEffect(() => {
@@ -132,20 +132,20 @@ const DiaflexShell: React.FC = () => {
       }
       if (!isTyping && mod && e.key === '[') {
         e.preventDefault();
-        goBackPane(state.activePaneId);
+        goPaneHistory(lightboxTarget?.paneId ?? state.activePaneId, -1);
         return;
       }
       if (!isTyping && mod && e.key === ']') {
         e.preventDefault();
-        goForwardPane(state.activePaneId);
+        goPaneHistory(lightboxTarget?.paneId ?? state.activePaneId, 1);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     armedCanvasId,
-    goBackPane,
-    goForwardPane,
+    goPaneHistory,
+    lightboxTarget,
     redo,
     setArmedCanvasId,
     state.activePaneId,

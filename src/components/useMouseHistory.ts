@@ -73,19 +73,15 @@ export function useMouseHistory() {
     let pressed: { button: number; paneId: string } | undefined;
     const navigate = (paneId: string, delta: number, native: boolean) => {
       const c = current.current;
-      const pane = c.state.panes.find(p => p.id === paneId);
-      if (delta < 0 && c.lightboxTarget) return c.closeLightbox();
-      if (delta < 0 && pane?.focusedBlockId) return c.setPaneFocusedBlock(paneId, undefined);
       if (delta < 0 ? !c.canGoBack(paneId) : !c.canGoForward(paneId)) return;
       fromBrowser.current = native;
-      const go = delta < 0 ? c.goBackPane : c.goForwardPane;
-      for (let i = 0; i < Math.abs(delta); i++) go(paneId);
+      c.goPaneHistory(paneId, delta);
     };
     const onPop = (event: PopStateEvent) => {
       const step = event.state?.diaflexStep;
       if (!Number.isInteger(step)) return;
       window.clearTimeout(fallback);
-      const paneId = pressed?.paneId ?? current.current.state.activePaneId;
+      const paneId = pressed?.paneId ?? current.current.lightboxTarget?.paneId ?? current.current.state.activePaneId;
       pressed = undefined;
       const delta = step - cursor.current;
       cursor.current = step;

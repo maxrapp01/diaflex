@@ -35,10 +35,14 @@ export function withTabData(block: CanvasBlock, tabId: string, data: { scene: im
   return { ...block, tabs: block.tabs?.map((t) => t.id === tabId ? { ...t, ...data } : t) };
 }
 
-/** The tab to show once another one is deleted. Only the open tab itself, or a second tab moving up to main, changes the ID. */
+/** Deleting main promotes its neighbor to the fixed main ID. */
 export function tabAfterDelete(block: CanvasBlock, deleted: string, open = MAIN_SKETCH_TAB_ID): string {
-  const promoted = deleted === MAIN_SKETCH_TAB_ID ? block.tabs?.[0]?.id : undefined;
-  return open === deleted || open === promoted ? MAIN_SKETCH_TAB_ID : open;
+  const tabs = block.tabs ?? [];
+  if (deleted === MAIN_SKETCH_TAB_ID) return open === tabs[0]?.id ? MAIN_SKETCH_TAB_ID : open;
+  if (open !== deleted) return open;
+  const index = tabs.findIndex(tab => tab.id === deleted);
+  if (index < 0) return MAIN_SKETCH_TAB_ID;
+  return tabs[index + 1]?.id ?? tabs[index - 1]?.id ?? MAIN_SKETCH_TAB_ID;
 }
 
 export function mapDiagrams(block: LeafBlock, fn: (diagram: DiagramData) => DiagramData): LeafBlock {

@@ -35,7 +35,10 @@ export function CanvasContext({ pageId, pane, block, sources, onPreview }: Props
     const existing = state.panes.find(p => p.pageId === step.pageId &&
       (!p.focusedBlockId || p.focusedBlockId === step.blockId));
     if (ancestor && !newPane && existing) setActivePane(existing.id);
-    else openPage(step.pageId, { sourcePaneId: pane.id, focusedBlockId: step.blockId, diagramTrail: before, newPane });
+    else openPage(step.pageId, {
+      sourcePaneId: pane.id, focusedBlockId: step.blockId, diagramTrail: before, newPane,
+      sourceCanvas: { ...current, lightbox: !!onPreview },
+    });
   }
 
   // Follow real incoming canvas links, preferring the page hierarchy when a subject has several homes.

@@ -37,7 +37,10 @@ test('deleting a tab leaves the reader on the tab they have open', () => {
   assert.equal(tabAfterDelete(canvas, 'a', 'b'), 'b');
   assert.equal(tabAfterDelete(canvas, 'main', 'b'), 'b');
   assert.equal(tabAfterDelete(canvas, 'main', 'a'), 'main'); // a moves up and is main now
-  assert.equal(tabAfterDelete(canvas, 'b', 'b'), 'main');
+  assert.equal(tabAfterDelete(canvas, 'main'), 'main');
+  assert.equal(tabAfterDelete(canvas, 'a', 'a'), 'b');
+  assert.equal(tabAfterDelete(canvas, 'b', 'b'), 'a');
+  assert.equal(tabAfterDelete({ ...canvas, tabs: [canvas.tabs[0]] }, 'a', 'a'), 'main');
   assert.equal(tabAfterDelete(canvas, 'b'), 'main');
 });
 

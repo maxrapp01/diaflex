@@ -1,3 +1,4 @@
+import { PaneHistoryButtons } from './PaneHistoryButtons';
 import { isMappings, OverviewButton } from '../mappings/Overview';
 import { CanvasContext } from './CanvasContext';
 import { ConnectionCue } from './ConnectionCue';
@@ -7,8 +8,7 @@ import { SceneEditor } from '../scene/SceneEditor';
 import { isCanvas, canvasView } from '../utils/sketchTabs';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ArrowLeft,
-  ArrowRight,
+  Minimize2,
   ArrowUpLeft,
   ChevronRight,
   Columns2,
@@ -123,10 +123,6 @@ export const PagePane: React.FC<PagePaneProps> = ({
     setPaneFocusedBlock,
     closePane,
     openPage,
-    canGoBack,
-    canGoForward,
-    goBackPane,
-    goForwardPane,
     renamePage,
     createPage,
     updateMarkdownBlock,
@@ -320,40 +316,16 @@ export const PagePane: React.FC<PagePaneProps> = ({
       <header className={`pane-header${focusedBlock ? ' has-block' : ''}`}>
         {toolbarToggle}
         <div className="pane-breadcrumbs">
-          {focusedBlock ? (
+          <PaneHistoryButtons paneId={pane.id} />
+          {focusedBlock && (
             <button
               type="button"
               className="icon-btn"
-              title="Back to full page"
+              title="Show full page"
               onClick={() => setPaneFocusedBlock(pane.id, undefined)}
             >
-              <ArrowLeft size={14} />
+              <Minimize2 size={14} />
             </button>
-          ) : (
-            <div style={{ display: 'inline-flex', alignItems: 'center', gap: 1, marginRight: 2 }}>
-              <button
-                type="button"
-                className="icon-btn"
-                style={{ width: 22, height: 22, minWidth: 22 }}
-                disabled={!canGoBack(pane.id)}
-                title="Back (Cmd+[ or mouse back)"
-                aria-label="Go back in pane history"
-                onClick={() => goBackPane(pane.id)}
-              >
-                <ArrowLeft size={13} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn"
-                style={{ width: 22, height: 22, minWidth: 22 }}
-                disabled={!canGoForward(pane.id)}
-                title="Forward (Cmd+] or mouse forward)"
-                aria-label="Go forward in pane history"
-                onClick={() => goForwardPane(pane.id)}
-              >
-                <ArrowRight size={13} />
-              </button>
-            </div>
           )}
           {activeDrillLink && (
             <span

@@ -304,4 +304,120 @@ test('A live update keeps the open tab, inline and in full screen', {
   await page.reload();
   await page.getByRole('tab', { name: 'third' }).first().waitFor();
   assert.equal(await open(page), 'third');
+  await page.getByRole('button', { name: 'Delete tab third' }).click();
+  assert.equal(await open(page), 'fourth');
+  await page.keyboard.press('Control+z');
+  await page.getByRole('tab', { name: 'third' }).waitFor();
+  assert.equal(await open(page), 'fourth');
+  await page.getByRole('button', { name: 'Delete tab fourth' }).click();
+  assert.equal(await open(page), 'third');
+});
+
+for (const method of ['pane', 'keyboard', 'mouse', 'browser']) {
+  test('nested diagram history via ' + method, { skip: !chromium && 'requires Playwright' }, async t => {
+    const { page, url } = await openBrowser(t);
+    const inline = method === 'mouse';
+    await page.addInitScript(() => {
+      if (localStorage.getItem('diaflex.workspace.v3')) return;
+      const drawing = (label, drillDownPageId) => ({
+        direction: 'LR', edges: [], subgraphs: [], nodes: [{
+          id: label, label, drillDownPageId, x: 30, y: 30, width: 140, height: 60, color: 'blue', shape: 'rect',
+        }],
+      });
+      const make = (id, parentId, diagram, tabs) => ({
+        id, title: id, order: 0, updatedAt: 1, parentId,
+        blocks: [{ type: 'diagram', title: id, id: 'blk-' + id, diagram, tabs }],
+      });
+      localStorage.setItem('diaflex.workspace.v3', JSON.stringify({
+        pages: {
+          root: make('root', null, drawing('Overview'), [
+            { id: 'second', title: 'Second', diagram: drawing('Storage', 'child') },
+            { id: 'third', title: 'Third', diagram: drawing('Other') },
+          ]),
+          child: make('child', 'root', drawing('Files', 'leaf')),
+          leaf: make('leaf', 'child', drawing('Bytes')),
+        },
+        panes: [{ id: 'a', pageId: 'root' }], activePaneId: 'a', shelf: [], layoutMode: 'single',
+      }));
+    });
+    await page.goto(url);
+    const pane = page.locator('.pane-shell');
+    const dialog = page.locator('dialog.diagram-lightbox[open]');
+    const travel = async direction => {
+      const forward = direction === 'forward';
+      if (method === 'browser') return forward ? page.goForward() : page.goBack();
+      if (method === 'keyboard') return page.keyboard.press(forward ? 'Control+]' : 'Control+[');
+      if (method === 'mouse') {
+        for (const event of ['mousedown', 'mouseup']) await pane.dispatchEvent(event, { button: forward ? 4 : 3 });
+        return;
+      }
+      const scope = await dialog.count() ? dialog : pane.locator('.pane-breadcrumbs');
+      await scope.getByRole('button', { name: 'Go ' + direction + ' in pane history' }).click();
+    };
+    const focused = async (id, steps) => {
+      await page.locator('.pane-shell[data-page-id="' + id + '"] .pane-header.has-block').waitFor();
+      assert.equal(await dialog.count(), 0);
+      assert.deepEqual(await pane.locator('.trail-step').allInnerTexts(), steps);
+    };
+    await page.getByRole('tab', { name: 'Second' }).click();
+    if (!inline) await page.getByRole('button', { name: 'Full screen' }).click();
+    const root = inline ? pane : dialog;
+    await root.locator('[data-drill-kind="diagram"]').click();
+    await focused('child', ['root']);
+    await pane.locator('[data-drill-kind="diagram"]').click();
+    await focused('leaf', ['root', 'child']);
+    // A different selection for this block must not overwrite the earlier visit.
+    await page.evaluate(() => window.diaflex.setSketchTab('root', 'blk-root', 'third'));
+    if (method === 'browser') {
+      await page.reload();
+      await focused('leaf', ['root', 'child']);
+    }
+    await travel('back');
+    await focused('child', ['root']);
+    await travel('back');
+    await root.locator('[data-node-id="Storage"]').waitFor();
+    assert.equal(await root.locator('.sketch-tab.active').innerText(), 'Second');
+    assert.equal(await pane.locator('.pane-header.has-block').count(), 0);
+    assert.equal(await dialog.count(), inline ? 0 : 1);
+    await travel('forward');
+    await focused('child', ['root']);
+    await travel('forward');
+    await focused('leaf', ['root', 'child']);
+    if (method === 'pane') {
+      await travel('back');
+      await travel('back');
+      await dialog.waitFor();
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+      await pane.locator('[data-node-id="Storage"]').waitFor();
+      await page.getByRole('button', { name: 'Full screen' }).click();
+      await dialog.getByRole('button', { name: 'Close overlay' }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      await travel('forward');
+      await focused('child', ['root']);
+      await travel('back');
+      await pane.locator('[data-node-id="Storage"]').waitFor();
+      assert.equal(await dialog.count(), 0);
+    }
+  });
+}
+
+test('page-only history still goes Back and Forward after loading an old workspace', {
+  skip: !chromium && 'requires Playwright',
+}, async t => {
+  const { page, url } = await openBrowser(t);
+  await page.addInitScript(() => {
+    const make = id => ({ id, title: id, order: 0, parentId: null, updatedAt: 1,
+      blocks: [{ id: 'blk-' + id, type: 'markdown', content: 'Reading ' + id }] });
+    localStorage.setItem('diaflex.workspace.v3', JSON.stringify({
+      pages: { one: make('one'), two: make('two') },
+      panes: [{ id: 'a', pageId: 'two', history: ['one', 'two'] }], layoutMode: 'single',
+    }));
+  });
+  await page.goto(url);
+  await page.getByText('Reading two').waitFor();
+  await page.getByRole('button', { name: 'Go back in pane history' }).click();
+  await page.getByText('Reading one').waitFor();
+  await page.keyboard.press('Control+]');
+  await page.getByText('Reading two').waitFor();
 });

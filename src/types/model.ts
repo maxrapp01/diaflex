@@ -232,6 +232,14 @@ export interface PaneItem {
   historyIndex?: number;
   /** Distinguish two visits to the same page, including after a history branch. */
   historyKeys?: string[];
+  /** Optional snapshots aligned with history, captured when leaving a visit. */
+  historyViews?: (PaneHistoryView | null)[];
+}
+
+export interface PaneHistoryView {
+  focusedBlockId?: string;
+  diagramTrail?: PaneItem['diagramTrail'];
+  canvas?: { pageId: string; blockId: string; tabId: string; lightbox: boolean };
 }
 
 /**

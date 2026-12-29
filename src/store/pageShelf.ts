@@ -29,7 +29,7 @@ export function shelve(state: WorkspaceState, id: string, trash: boolean, now = 
     ...state, pages, shelf: [item, ...state.shelf ?? []],
     pinnedPageIds: pins.filter(key => !branch[key]),
     panes: state.panes.map(p => p.pageId && branch[p.pageId]
-      ? { ...p, pageId: null, focusedBlockId: undefined, history: undefined, historyIndex: undefined, historyKeys: undefined }
+      ? { ...p, pageId: null, focusedBlockId: undefined, history: undefined, historyIndex: undefined, historyKeys: undefined, historyViews: undefined }
       : p),
   };
 }

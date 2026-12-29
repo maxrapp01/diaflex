@@ -44,6 +44,7 @@ import type {
   PageBlock,
   PageItem,
   PaneItem,
+  PaneHistoryView,
   PaneLayoutMode,
   PdfMetadata,
   SketchBlock,
@@ -139,6 +140,7 @@ export interface NavOptions {
   focusedBlockId?: string;
   diagramTrail?: PaneItem['diagramTrail'];
   sourcePaneId?: string;
+  sourceCanvas?: PaneHistoryView['canvas'];
   /** Open in exactly this pane (empty-pane picker, middle-click into the target pane) */
   inPaneId?: string;
   /** Leave the active pane as it is (middle-click opens "in the background") */
@@ -149,7 +151,7 @@ const newPaneId = () => `pane-${crypto.randomUUID().slice(0, 8)}`;
 const newBlockId = () => `blk-${crypto.randomUUID().slice(0, 8)}`;
 const newPageId = () => `pg-${crypto.randomUUID().slice(0, 8)}`;
 
-function pushPaneHistory(pane: PaneItem, nextPageId: string): PaneItem {
+function pushPaneHistory(pane: PaneItem, nextPageId: string, canvas?: PaneHistoryView['canvas']): PaneItem {
   if (pane.pageId === nextPageId) return pane;
   if (pane.pageId === null) {
     return { ...pane, pageId: nextPageId, focusedBlockId: undefined, history: [nextPageId], historyIndex: 0 };
@@ -158,11 +160,14 @@ function pushPaneHistory(pane: PaneItem, nextPageId: string): PaneItem {
   const baseIdx = pane.historyIndex ?? baseHistory.length - 1;
   const trimmed = baseHistory.slice(0, baseIdx + 1);
   const keys = baseHistory.slice(0, baseIdx + 1).map((id, i) => pane.historyKeys?.[i] ?? `${i}:${id}`);
+  const views = pane.historyViews?.slice(0, baseIdx) ?? [];
+  views[baseIdx] = { focusedBlockId: pane.focusedBlockId, diagramTrail: pane.diagramTrail, canvas };
   trimmed.push(nextPageId);
   keys.push(crypto.randomUUID());
   if (trimmed.length > 50) {
     trimmed.shift();
     keys.shift();
+    views.shift();
   }
   return {
     ...pane,
@@ -170,6 +175,7 @@ function pushPaneHistory(pane: PaneItem, nextPageId: string): PaneItem {
     focusedBlockId: undefined,
     history: trimmed,
     historyKeys: keys,
+    historyViews: views,
     historyIndex: trimmed.length - 1,
   };
 }
@@ -186,6 +192,8 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
     return next.panes.some((p) => p.id === prev.activePaneId) ? { ...next, activePaneId: prev.activePaneId } : next;
   }
 
+  const visit = (pane: PaneItem) => pushPaneHistory(pane, pageId,
+    pane.id === opts?.sourcePaneId ? opts.sourceCanvas : undefined);
   const focus = { focusedBlockId: opts?.focusedBlockId, diagramTrail: opts?.diagramTrail };
 
   // Expand ancestors in sidebar so active page is visible
@@ -202,7 +210,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
     if (!plan) return prev;
     const panes = plan.order.map((oldIndex, i) => {
       if (i !== plan.index) return prev.panes[oldIndex];
-      if (oldIndex >= 0) return pushPaneHistory(prev.panes[oldIndex], pageId);
+      if (oldIndex >= 0) return visit(prev.panes[oldIndex]);
       return { id: newPaneId(), pageId, sticky: false, width: 560, history: [pageId], historyIndex: 0 };
     });
     return { ...prev, panes, layoutMode: plan.mode, activePaneId: panes[plan.index].id, expandedPageIds: expanded };
@@ -213,7 +221,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
     return {
       ...prev,
       panes: prev.panes.map((p) =>
-        p.id === opts.inPaneId ? { ...pushPaneHistory(p, pageId), ...focus } : p
+        p.id === opts.inPaneId ? { ...visit(p), ...focus } : p
       ),
       activePaneId: opts.inPaneId,
       expandedPageIds: expanded,
@@ -229,7 +237,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
         panes: prev.panes.map((p) =>
           p.id === empty.id
             ? {
-                ...pushPaneHistory(p, pageId),
+                ...visit(p),
                 ...focus,
                 sticky: opts.sticky ? true : p.sticky,
               }
@@ -254,7 +262,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
         panes: prev.panes.map((p) =>
           p.id === replaceTarget.id
             ? {
-                ...pushPaneHistory(p, pageId),
+                ...visit(p),
                 ...focus,
                 sticky: opts.sticky ? true : p.sticky,
               }
@@ -312,7 +320,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
       ...prev,
       panes: prev.panes.map((p) =>
         p.id === candidate.id
-          ? { ...pushPaneHistory(p, pageId), ...focus }
+          ? { ...visit(p), ...focus }
           : p
       ),
       activePaneId: candidate.id,
@@ -326,7 +334,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
       ...prev,
       panes: prev.panes.map((p) =>
         p.id === firstUnpinned.id
-          ? { ...pushPaneHistory(p, pageId), ...focus }
+          ? { ...visit(p), ...focus }
           : p
       ),
       activePaneId: firstUnpinned.id,
@@ -360,7 +368,7 @@ function navigateTo(prev: WorkspaceState, pageId: string, opts?: NavOptions): Wo
     ...prev,
     panes: prev.panes.map((p) =>
       p.id === last.id
-        ? { ...pushPaneHistory(p, pageId), ...focus }
+        ? { ...visit(p), ...focus }
         : p
     ),
     activePaneId: last.id,
@@ -610,8 +618,7 @@ export interface WorkspaceContextValue {
   openPage: (pageId: string, opts?: NavOptions) => void;
   canGoBack: (paneId: string) => boolean;
   canGoForward: (paneId: string) => boolean;
-  goBackPane: (paneId: string) => void;
-  goForwardPane: (paneId: string) => void;
+  goPaneHistory: (paneId: string, delta: number) => void;
   setActivePane: (paneId: string) => void;
   togglePaneSticky: (paneId: string) => void;
   dropPage: (pageId: string, drop: TreeDrop) => void;
@@ -1743,41 +1750,43 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     [state.panes]
   );
 
-  const goBackPane = useCallback((paneId: string) => {
-    setState((prev) => {
-      const pane = prev.panes.find((p) => p.id === paneId);
-      if (!pane || !pane.history || pane.history.length <= 1) return prev;
-      let idx = (pane.historyIndex ?? pane.history.length - 1) - 1;
-      while (idx >= 0 && !prev.pages[pane.history[idx]]) idx--;
-      if (idx < 0) return prev;
-      const targetId = pane.history[idx];
-      return {
-        ...prev,
-        panes: prev.panes.map((p) =>
-          p.id === paneId ? { ...p, pageId: targetId, focusedBlockId: undefined, diagramTrail: undefined, historyIndex: idx } : p
-        ),
-        activePaneId: paneId,
-      };
-    });
-  }, []);
+  const goPaneHistory = useCallback((paneId: string, delta: number) => {
+    const pane = state.panes.find(p => p.id === paneId);
+    if (!pane?.history || !delta) return;
+    const index = pane.historyIndex ?? pane.history.length - 1;
+    let next = index + delta;
+    while (next >= 0 && next < pane.history.length && !state.pages[pane.history[next]]) next += Math.sign(delta);
+    const pageId = pane.history[next];
+    if (!pageId) return;
 
-  const goForwardPane = useCallback((paneId: string) => {
-    setState((prev) => {
-      const pane = prev.panes.find((p) => p.id === paneId);
-      if (!pane || !pane.history) return prev;
-      let idx = (pane.historyIndex ?? pane.history.length - 1) + 1;
-      while (idx < pane.history.length && !prev.pages[pane.history[idx]]) idx++;
-      if (idx >= pane.history.length) return prev;
-      const targetId = pane.history[idx];
-      return {
-        ...prev,
-        panes: prev.panes.map((p) =>
-          p.id === paneId ? { ...p, pageId: targetId, focusedBlockId: undefined, diagramTrail: undefined, historyIndex: idx } : p
-        ),
-        activePaneId: paneId,
-      };
-    });
-  }, []);
+    // Save the view we are leaving too, so Forward can retrace a drill.
+    const views = pane.historyViews?.slice() ?? [];
+    const dialog = lightboxTarget?.paneId === paneId ? lightboxTarget : null;
+    const blockId = dialog?.blockId ?? pane.focusedBlockId ?? views[index]?.canvas?.blockId;
+    views[index] = {
+      focusedBlockId: pane.focusedBlockId, diagramTrail: pane.diagramTrail,
+      canvas: blockId && pane.pageId ? {
+        pageId: dialog?.pageId ?? pane.pageId, blockId,
+        tabId: activeSketchTabs[blockId] ?? MAIN_SKETCH_TAB_ID, lightbox: !!dialog,
+      } : undefined,
+    };
+    const view = views[next];
+    const focus = view?.focusedBlockId;
+    const focusedBlockId = focus && isCanvas(findBlockById(state.pages[pageId].blocks, focus)) ? focus : undefined;
+    const canvas = view?.canvas;
+    const block = canvas && findBlockById(state.pages[canvas.pageId]?.blocks ?? [], canvas.blockId);
+    if (canvas && isCanvas(block)) {
+      if (findCanvasTab(block, canvas.tabId)?.id === canvas.tabId) setActiveSketchTab(canvas.blockId, canvas.tabId);
+      setLightboxTarget(canvas.lightbox ? { paneId, pageId: canvas.pageId, blockId: canvas.blockId } : null);
+    } else closeLightbox();
+    setState(prev => ({
+      ...prev, activePaneId: paneId,
+      panes: prev.panes.map(p => p.id === paneId ? {
+        ...p, pageId, focusedBlockId, diagramTrail: focusedBlockId ? view?.diagramTrail : undefined,
+        historyIndex: next, historyViews: views,
+      } : p),
+    }));
+  }, [state.panes, state.pages, activeSketchTabs, lightboxTarget, setActiveSketchTab, closeLightbox]);
 
   const setActivePane = useCallback((paneId: string) => {
     setState((prev) => (prev.activePaneId === paneId ? prev : { ...prev, activePaneId: paneId }));
@@ -2143,8 +2152,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       openPage,
       canGoBack,
       canGoForward,
-      goBackPane,
-      goForwardPane,
+      goPaneHistory,
       setActivePane,
       togglePaneSticky,
       dropPage,
@@ -2228,8 +2236,7 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       openPage,
       canGoBack,
       canGoForward,
-      goBackPane,
-      goForwardPane,
+      goPaneHistory,
       setActivePane,
       togglePaneSticky,
       dropPage,

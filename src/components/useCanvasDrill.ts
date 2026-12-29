@@ -16,10 +16,11 @@ export function useCanvasDrill(pageId: string, paneId: string, block: CanvasView
     const source = state.panes.find(p => p.id === paneId);
     const ancestors = source?.pageId === pageId && source.focusedBlockId === block.id
       ? source.diagramTrail ?? [] : [];
-    const route = [...ancestors, { pageId, blockId: block.id, tabId: block.activeTab.id }];
+    const origin = { pageId, blockId: block.id, tabId: block.activeTab.id };
+    const route = [...ancestors, origin];
     const loop = route.findIndex(step => step.pageId === target && step.blockId === focusedBlockId);
     openPage(target, {
-      newPane, sourcePaneId: paneId, focusedBlockId,
+      newPane, sourcePaneId: paneId, focusedBlockId, sourceCanvas: { ...origin, lightbox },
       diagramTrail: focusedBlockId ? route.slice(0, loop < 0 ? route.length : loop) : undefined,
     });
   }, [block.id, block.activeTab.id, pageId, paneId, state.pages, state.panes, lightbox, closeLightbox,

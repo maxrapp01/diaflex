@@ -1,3 +1,4 @@
+import { PaneHistoryButtons } from './PaneHistoryButtons';
 import { CanvasContext } from './CanvasContext';
 import type { DrillParentSource } from './PagePane';
 import type { PaneItem } from '../types/model';
@@ -89,6 +90,7 @@ export function DiagramLightbox({ sources }: { sources: Map<string, DrillParentS
       {page && block && lightboxTarget && (
         <>
           <div className="lightbox-header">
+            <PaneHistoryButtons paneId={lightboxTarget.paneId} />
             <CanvasContext pageId={page.id} block={block} sources={sources}
               pane={{ id: lightboxTarget.paneId, diagramTrail: trail ?? state.panes.find(p =>
                 p.id === lightboxTarget.paneId && p.pageId === page.id && p.focusedBlockId === block.id)?.diagramTrail }}
