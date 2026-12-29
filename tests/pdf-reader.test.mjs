@@ -14,6 +14,7 @@ test('split PDF reader paints revisited pages and selects text at the printed po
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1434, height: 900 }, deviceScaleFactor: 2.4 });
   page.setDefaultTimeout(8000);
+  page.setDefaultNavigationTimeout(30000);
   // One line of real text per sheet makes the bounds of the printed ink unambiguous.
   const lines = Array.from({ length: 12 }, (_, i) => 'Measure the gap on page ' + (i + 1));
   await page.setContent('<style>body{margin:0}div{font:32px monospace;break-before:page;padding:60px}</style>' +

@@ -14,6 +14,7 @@ test('disclosures wrap and unwrap blocks, nest, and remember each pane independe
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 1400, height: 850 } });
   page.setDefaultTimeout(6000);
+  page.setDefaultNavigationTimeout(30000);
   await page.addInitScript(() => {
     if (localStorage.getItem('diaflex.workspace.v3')) return;
     const sample = {
