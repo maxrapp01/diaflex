@@ -25,6 +25,21 @@ function points(d) {
   return out;
 }
 
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+function assertSeparated(a, b) {
+  function middle(line) {
+    const lengths = [0];
+    for (let i = 1; i < line.length; i++) lengths.push(lengths[i - 1] + distance(line[i - 1], line[i]));
+    const total = lengths.at(-1);
+    return line.filter((_, i) => lengths[i] >= 0.15 * total && lengths[i] <= 0.85 * total);
+  }
+  const left = middle(a), right = middle(b);
+  const gap = Math.min(...left.flatMap(p => right.map(q => distance(p, q))));
+  assert.ok(gap >= 24, 'middle gap ' + gap);
+  assert.ok(distance(a[0], b.at(-1)) >= 20 && distance(b[0], a.at(-1)) >= 20);
+}
+
 const inside = (p, n) => p.x > n.x && p.x < n.x + n.width && p.y > n.y && p.y < n.y + n.height;
 const overlap = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
@@ -89,6 +104,58 @@ test('arrows and new nodes stay clean as a diagram grows', async t => {
         assert.deepEqual(touched.map(e => e.id), [edge.id], dir);
       }
     }
+  });
+
+  await t.test('parallel arrows stay apart through diagonal bends and share neither labels nor tips', () => {
+    const diagram = parse(`flowchart LR
+      L([Hub]) -->|"step needs a text"| T([Text])
+      T -->|"text ready"| L
+      L -->|"Wait"| W([Pause])
+      W -->|"screenshot"| L
+      L -->|"replan, plan more, 12 tries or Waits"| P([Plan])
+      P -->|"plan ready"| L
+      L -->|"goal reached, or a limit"| C([Check])
+      C -->|"one repair step"| L
+      %% @pos L 860,325 270x84
+      %% @pos T 640,60 190x64
+      %% @pos W 1180,56 220x72
+      %% @pos P 440,700 190x70
+      %% @pos C 900,700 190x70`);
+    const { nodes, edges } = diagram;
+    const paths = routeEdges(nodes, edges, diagram);
+    assertClean(diagram, paths);
+    const drawn = edges.map(e => points(paths.get(e.id).d));
+    edges.forEach(({ id, label }, i) => {
+      const { sp, tp, midX, midY } = paths.get(id);
+      assert.ok([sp, tp].every(port => port === 'n' || port === 's'));
+      const width = Math.round(label.length * 6.8 + 14);
+      const pill = { x: midX - width / 2, y: midY - 10, width, height: 20 };
+      assert.deepEqual(drawn.filter(line => line.some(p => inside(p, pill))), [drawn[i]], label);
+    });
+    for (let i = 0; i < edges.length; i += 2) assertSeparated(drawn[i], drawn[i + 1]);
+  });
+
+  await t.test('a shared side has distinct contacts for both pairs and a labelled self-loop stays visible', async () => {
+    const diagram = parse(`flowchart LR
+      A([Still]) -->|"our input arrives"| B([Moving])
+      B -->|"finished"| A
+      A -->|"something appears or moves"| C([Changes])
+      C -->|"stops"| A
+      A -.->|"our input has no effect"| A
+      %% @pos A 60,260 220x80
+      %% @pos B 640,80 270x90
+      %% @pos C 640,440 290x90`);
+    const { nodes, edges } = diagram;
+    const paths = routeEdges(nodes, edges, diagram);
+    const [ab, ba, ac, ca, loop] = edges.map(e => points(paths.get(e.id).d));
+    assertSeparated(ab, ba);
+    assertSeparated(ac, ca);
+    assert.ok(distance(ba.at(-1), ca.at(-1)) >= 24);
+    assert.ok(distance(loop[0], loop.at(-1)) >= 40);
+    assert.ok(Math.min(...loop.map(p => p.y)) < nodes[0].y - 50);
+    const { renderDiagramToSvgString } = await server.ssrLoadModule('/src/utils/diagramExport.ts');
+    const { svg } = renderDiagramToSvgString(diagram);
+    for (const { d } of paths.values()) assert.ok(svg.includes('d="' + d + '"'));
   });
 
   await t.test('a new member stays in its subgraph, which grows without moving or taking in outsiders', () => {

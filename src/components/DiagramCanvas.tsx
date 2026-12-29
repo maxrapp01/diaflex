@@ -1,5 +1,5 @@
 import { useDiagramView } from './useDiagramView';
-import { getPortPoint, routeEdges, type EdgePath } from '../utils/edgeRouting';
+import { getPortPoint, edgeBoxes, routeEdges, type EdgePath } from '../utils/edgeRouting';
 import { sequenceGeometry } from '../mermaid/sequence';
 import { actorLayout } from '../grammar/actor';
 import { drillIcon } from './drillIcons';
@@ -435,7 +435,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
       maxX = Math.max(maxX, n.x + n.width);
       maxY = Math.max(maxY, n.y + n.height);
     }
-    for (const s of [...diagram.subgraphs, ...drawings, ...(sequence ? [sequence.bounds] : [])]) {
+    for (const s of [...diagram.subgraphs, ...drawings, ...(sequence ? [sequence.bounds] : edgeBoxes(paths))]) {
       minX = Math.min(minX, s.x);
       minY = Math.min(minY, s.y);
       maxX = Math.max(maxX, s.x + s.width);
@@ -449,7 +449,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
     const x = Math.round((rect.width - bw * zoom) / 2 - minX * zoom);
     const y = Math.round((rect.height - bh * zoom) / 2 - minY * zoom);
     setView({ x, y, zoom });
-  }, [diagram.nodes, diagram.subgraphs, drawings, sequence]);
+  }, [diagram.nodes, diagram.subgraphs, drawings, sequence, paths]);
 
   // Auto-fit on mount, diagram switch, and pane/canvas resize until the user manually pans or zooms
   useRevealShape(hostRef, view, setView, userMovedRef);
@@ -1069,7 +1069,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
       maxX = Math.max(maxX, n.x + n.width);
       maxY = Math.max(maxY, n.y + n.height);
     }
-    for (const s of [...diagram.subgraphs, ...drawings, ...(sequence ? [sequence.bounds] : [])]) {
+    for (const s of [...diagram.subgraphs, ...drawings, ...(sequence ? [sequence.bounds] : edgeBoxes(paths))]) {
       minX = Math.min(minX, s.x);
       minY = Math.min(minY, s.y);
       maxX = Math.max(maxX, s.x + s.width);
@@ -1081,7 +1081,7 @@ export const DiagramCanvas: React.FC<DiagramCanvasProps> = ({
       w: Math.max(200, maxX - minX + 80),
       h: Math.max(140, maxY - minY + 80),
     };
-  }, [showMinimap, diagram.nodes, diagram.subgraphs, drawings, sequence]);
+  }, [showMinimap, diagram.nodes, diagram.subgraphs, drawings, sequence, paths]);
 
   return (
     <div

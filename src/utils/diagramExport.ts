@@ -3,7 +3,7 @@ import { actorLayout, actorPath } from '../grammar/actor';
 import { drillPath } from './drillPath';
 import { overlayImages, placeImages, type OverlayImage } from './overlayImages';
 import { COLOR_MAP, EDGE_MAP, effectiveLegend, visibleEdgeLegend, type EdgeSpec } from '../grammar/visualGrammar';
-import { routeEdges, type EdgePath } from './edgeRouting';
+import { edgeBoxes, routeEdges, type EdgePath } from './edgeRouting';
 import type { ColorKey, ColorName, DiagramData, NodeShape, PageItem } from '../types/model';
 
 function escXml(str: string): string {
@@ -116,6 +116,7 @@ export function renderDiagramToSvgString(
   let maxX = -Infinity;
   let maxY = -Infinity;
   const sequence = sequenceGeometry(diagram);
+  const paths: ReadonlyMap<string, EdgePath> = sequence?.messages ?? routeEdges(diagram.nodes, diagram.edges, diagram);
 
   for (const n of diagram.nodes) {
     minX = Math.min(minX, n.x);
@@ -123,7 +124,7 @@ export function renderDiagramToSvgString(
     maxX = Math.max(maxX, n.x + n.width);
     maxY = Math.max(maxY, n.y + n.height);
   }
-  for (const s of [...diagram.subgraphs, ...drawings, ...(sequence ? [sequence.bounds] : [])]) {
+  for (const s of [...diagram.subgraphs, ...drawings, ...(sequence ? [sequence.bounds] : edgeBoxes(paths))]) {
     minX = Math.min(minX, s.x);
     minY = Math.min(minY, s.y);
     maxX = Math.max(maxX, s.x + s.width);
@@ -265,7 +266,6 @@ export function renderDiagramToSvgString(
 
   if (sequence) parts.push(`<path d="${sequence.lifelines}" stroke="${edgeStroke}" fill="none" stroke-dasharray="5 5"/>`);
   // 2. Edges (defer label pills until after nodes so no crossing arrow or node clips a label)
-  const paths: ReadonlyMap<string, EdgePath> = sequence?.messages ?? routeEdges(diagram.nodes, diagram.edges, diagram);
   const edgeLabelParts: string[] = [];
   for (const edge of diagram.edges) {
     const path = paths.get(edge.id);

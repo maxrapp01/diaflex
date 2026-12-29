@@ -4,7 +4,7 @@ import type { DiagramEdge, DiagramNode, DiagramSubgraph, FlowDirection } from '.
 /**
  * How an arrow finds its way:
  * 1. It uses the sides that face each other along the flow (left/right in LR and RL, top/bottom in
- *    TD and BT). Only nodes that overlap along the flow use the other pair of sides.
+ *    TD and BT). Parallel arrows prefer the wider gap so they have room to turn.
  * 2. If that curve is blocked, try one rounded turn into the target's side before routing through
  *    the open channels between columns.
  * 3. A group is an obstacle too, unless one end of the arrow is inside it. When the way around is
@@ -123,6 +123,9 @@ interface Contact {
   ahead: number;
   aside: number;
   slide: number;
+  /** Signed position among automatic edges joining the same two nodes. */
+  parallel?: number;
+  crowded?: boolean;
 }
 
 /** A flat run past obstacles, in flow coordinates. */
@@ -214,6 +217,17 @@ export function routeEdges(nodes: DiagramNode[], edges: DiagramEdge[], flow: Flo
     aim(route);
   }
 
+  // Count both directions together. Stable edge order gives each curve the same
+  // position across the gap at both ends, even when it runs backwards.
+  const pairs = new Map<string, { count: number; next: number }>();
+  const pairKey = ({ source: a, target: b }: DiagramEdge) => a < b ? a + '\0' + b : b + '\0' + a;
+  for (const edge of edges) {
+    if (edge.source === edge.target || edge.sourcePort || edge.targetPort) continue;
+    const key = pairKey(edge), group = pairs.get(key);
+    if (group) group.count++;
+    else pairs.set(key, { count: 1, next: 0 });
+  }
+
   for (const edge of edges) {
     const src = byId.get(edge.source);
     const tgt = byId.get(edge.target);
@@ -221,20 +235,27 @@ export function routeEdges(nodes: DiagramNode[], edges: DiagramEdge[], flow: Flo
     const contact = (node: DiagramNode): Contact => ({ node, port: 'n', ahead: 0, aside: 0, slide: 0 });
     const start = contact(src);
     const route: Route = { edge, start, end: src === tgt ? start : contact(tgt), lanes: [], facing: false, points: [] };
+    const pair = edge.sourcePort || edge.targetPort ? undefined : pairs.get(pairKey(edge));
+    if (pair && pair.count > 1) {
+      start.parallel = route.end.parallel = pair.next++ - (pair.count - 1) / 2;
+    }
     const last = changed && memory?.routes.get(edge.id);
-    if (last && last.edge === edge && last.start.node === src && last.end.node === tgt && !changed.some(box => passes(last.points, box))) {
+    if (last && last.edge === edge && last.start.parallel === start.parallel &&
+        last.start.node === src && last.end.node === tgt && !changed.some(box => passes(last.points, box))) {
       route.kept = last;
       route.lanes = last.lanes;
     }
     if (src === tgt) {
       // A loop stays off the flow sides, on whichever free side is open.
       const [first, second]: PortName[] = along === false ? ['e', 'w'] : ['n', 's'];
-      const room = (port: PortName) => !obstacles.find(loopBox(src, port), 4, o => !o.group && o.node !== src);
+      const room = (port: PortName) => !obstacles.find(loopBox(src, port, edge.label), 4, o => !o.group && o.node !== src);
       const port = route.kept?.start.port ?? (room(first) || !room(second) ? first : second);
-      obstacles.add(loopBox(src, port), { box: loopBox(src, port), node: src });
+      const box = loopBox(src, port, edge.label);
+      obstacles.add(box, { box, node: src });
       connect(route, port, port);
     } else {
-      const [sp, tp] = route.kept ? [route.kept.start.port, route.kept.end.port] : facingSides(src, tgt, along);
+      const axis = start.parallel === undefined ? along : gapAlong(src, tgt, true) >= gapAlong(src, tgt, false);
+      const [sp, tp] = route.kept ? [route.kept.start.port, route.kept.end.port] : facingSides(src, tgt, axis);
       connect(route, edge.sourcePort ?? sp, edge.targetPort ?? tp);
     }
     routes.push(route);
@@ -622,9 +643,16 @@ function spread(contacts: Contact[]) {
   const last = contacts.length - 1;
   const aligned = contacts.filter(c => Math.abs(c.aside) < 0.5);
   const center = aligned.length === 1 ? contacts.indexOf(aligned[0]) : last / 2;
+  // A pair alone takes the middle half. A busy side can use more of its length.
+  const extent = contacts.some(c => c.parallel !== undefined) ? (last === 1 && center === 0.5 ? 1 : 0.78) : 0.6;
   contacts.forEach((c, i) => {
     const count = i < center ? center : last - center;
-    c.slide = 0.6 * (i - center) / Math.max(1, count);
+    const step = extent / Math.max(1, count);
+    c.slide = step * (i - center);
+    if (c.parallel !== undefined) {
+      const length = horizontalPort(c.port) ? c.node.height : c.node.width;
+      c.crowded = step * length / 2 < LABEL_GAP;
+    }
   });
 }
 
@@ -687,11 +715,20 @@ function portDirection(port: PortName): Point {
   return { x: 0, y: -1 };
 }
 
-function loopBox(node: Box, port: PortName): Box {
-  const flat = horizontalPort(port);
-  const x = port === 'e' ? node.x + node.width : port === 'w' ? node.x - 34 : node.x + node.width / 2 - 20;
-  const y = port === 's' ? node.y + node.height : port === 'n' ? node.y - 34 : node.y + node.height / 2 - 20;
-  return { x, y, width: flat ? 34 : 40, height: flat ? 40 : 34 };
+function loopBox(node: Box, port: PortName, label?: string): Box {
+  const frame = flowFrame(port), { u1, v0, v1 } = frame.span(node);
+  const center = (v0 + v1) / 2, half = label ? 66 : 20;
+  return frame.area(u1, u1 + (label ? 64 : 34), center - half, center + half);
+}
+
+/** Loops and label pills can extend beyond the outermost nodes. */
+export function edgeBoxes(paths: ReadonlyMap<string, EdgePath>): Box[] {
+  const boxes: Box[] = [];
+  for (const { start, end, edge, label } of memories.get(paths)?.routes.values() ?? []) {
+    if (start === end) boxes.push(loopBox(start.node, start.port, edge.label));
+    if (label) boxes.push(label);
+  }
+  return boxes;
 }
 
 /** Straight legs with one rounded corner, leaving the arrowhead on a straight segment. */
@@ -709,10 +746,11 @@ function pieces({ start, end, lanes, facing, edge }: Route): Point[][] {
   const sp = start.port, tp = end.port;
   if (start === end) {
     const half = (horizontalPort(sp) ? start.node.height : start.node.width) / 2;
-    const reach = Math.min(0.3, 14 / half), out = portDirection(sp);
+    const reach = Math.min(edge.label ? 0.6 : 0.3, (edge.label ? 60 : 14) / half, 0.95 - Math.abs(start.slide));
+    const depth = edge.label ? 84 : 42, out = portDirection(sp);
     const p1 = getPortPoint(start.node, sp, start.slide - reach), p2 = getPortPoint(start.node, sp, start.slide + reach);
     const bend = (p: Point, away: number): Point => horizontalPort(sp)
-      ? { x: p.x + out.x * 42, y: p.y + away } : { x: p.x + away, y: p.y + out.y * 42 };
+      ? { x: p.x + out.x * depth, y: p.y + away } : { x: p.x + away, y: p.y + out.y * depth };
     return [[p1, bend(p1, -14), bend(p2, 14), p2]];
   }
   const p1 = getPortPoint(start.node, sp, start.slide), p2 = getPortPoint(end.node, tp, end.slide);
@@ -724,6 +762,18 @@ function pieces({ start, end, lanes, facing, edge }: Route): Point[][] {
   }
   const frame = flowFrame(sp);
   const a = frame.enter(p1), b = frame.enter(p2);
+  // Separate direct curves across the bend as well as at the ports. Moving
+  // both handles sideways and staggering the turns keeps steep spans apart.
+  if (!lanes.length && start.parallel !== undefined && b.u > a.u) {
+    const span = b.u - a.u, drift = b.v - a.v;
+    const spread = start.crowded || end.crowded ? 32 : Math.min(42, Math.abs(drift) * 0.4);
+    if (spread > 0) {
+      const bow = start.parallel * Math.min(spread, span / 2);
+      const c = Math.min(130, span / 3);
+      const shift = -Math.sign(drift) * Math.max(-c * 0.8, Math.min(c * 0.8, bow));
+      return [[p1, frame.leave(a.u + c + shift, a.v + bow), frame.leave(b.u - c + shift, b.v + bow), p2]];
+    }
+  }
   const parts: Point[][] = [];
   let at = a;
   const go = (u: number, v: number) => {
