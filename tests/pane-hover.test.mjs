@@ -219,7 +219,7 @@ test('Context jumps between branches with the destination path and leaves the pi
   const context = page.getByRole('button', { name: 'Context', exact: true });
   await context.click();
   await menu.waitFor();
-  assert.deepEqual(await menu.locator('button').allInnerTexts(), ['root', 'right', 'detail']);
+  assert.deepEqual(await menu.locator('button').allInnerTexts(), ['root', 'right', 'Alternate', 'detail']);
   await menu.getByText('detail', { exact: true }).click();
   await page.locator('[data-page-id="detail"] .pane-header.has-block').waitFor();
   assert.deepEqual(await page.locator('.trail-step').allTextContents(), ['root', 'right']);
@@ -231,4 +231,41 @@ test('Context jumps between branches with the destination path and leaves the pi
   assert.deepEqual(await page.locator('.trail-step').allTextContents(), ['root']);
   await page.locator('.pane-shell.is-sticky[data-page-id="reading"]').waitFor();
   assert.equal(await page.locator('.pane-shell').count(), 2);
+});
+
+test('Context lists every tab and puts each page beside the others its nearest parent links to', {
+  skip: !chromium && 'requires Playwright',
+}, async (t) => {
+  const { page, url } = await openBrowser(t);
+  await page.addInitScript(() => {
+    const drawing = links => ({ direction: 'LR', edges: [], subgraphs: [], nodes: links.map((target, i) => ({
+      id: 'n' + i, label: target, x: i * 180, y: 0, width: 140, height: 60, color: 'blue', shape: 'rect', drillDownPageId: target,
+    })) });
+    const make = (id, links, tabs) => ({ id, title: id, parentId: id === 'root' ? null : 'root', order: 0, updatedAt: 1,
+      blocks: [{ id: 'blk-' + id, title: id, type: 'diagram', diagram: drawing(links), tabs }] });
+    localStorage.setItem('diaflex.workspace.v3', JSON.stringify({
+      // The first page links to the second one too, which still belongs beside it.
+      pages: { root: make('root', ['first', 'second']), first: make('first', ['second']),
+        second: make('second', [], [{ id: 'history', title: 'History', diagram: drawing([]) }]) },
+      panes: [{ id: 'a', pageId: 'root', focusedBlockId: 'blk-root' }], activePaneId: 'a', shelf: [], layoutMode: 'single',
+    }));
+  });
+  await page.goto(url);
+  const context = page.getByRole('button', { name: 'Context', exact: true });
+  const tree = page.locator('.context-tree');
+  await context.click();
+  await tree.waitFor();
+  const inset = name => tree.getByText(name, { exact: true }).evaluate(el => parseFloat(getComputedStyle(el).paddingLeft));
+  assert.deepEqual(await tree.locator('button').allInnerTexts(), ['first', 'second', 'History']);
+  assert.equal(await inset('second'), await inset('first'));
+  assert.ok(await inset('History') > await inset('second'));
+  await tree.getByText('History', { exact: true }).click();
+  await page.locator('[data-page-id="second"] .pane-header.has-block').waitFor();
+  await context.click();
+  await tree.waitFor();
+  assert.equal(await tree.locator('[aria-current]').innerText(), 'History');
+  await tree.getByText('second', { exact: true }).click();
+  await context.click();
+  await tree.waitFor();
+  assert.equal(await tree.locator('[aria-current]').innerText(), 'second');
 });

@@ -126,11 +126,62 @@ test('arrows and new nodes stay clean as a diagram grows', async t => {
     assert.ok(!points(paths.get(loop.id).d).some(p => inside(p, { ...B, x: B.x + 1, y: B.y + 1, width: B.width - 2, height: B.height - 2 })));
   });
 
-  await t.test('a subgraph title does not divert a straight arrow', () => {
-    const diagram = parse('flowchart LR\nA --> C\nsubgraph S["A long title in the way"]\nB\nend\n' +
-      '%% @pos A 0,100 100x60\n%% @pos B 330,140 100x60\n%% @pos C 700,100 100x60\n%% @sg S 300,111 300x120\n');
+  await t.test('a subgraph title does not divert a straight arrow into its group', () => {
+    const diagram = parse('flowchart LR\nA --> C\nsubgraph S["A long title in the way"]\nC\nend\n' +
+      '%% @pos A 0,100 100x60\n%% @pos C 700,100 100x60\n%% @sg S 300,111 550x120\n');
     const drawn = points(routeEdges(diagram.nodes, diagram.edges, diagram).get(diagram.edges[0].id).d);
     assert.ok(drawn.every(p => Math.abs(p.y - 130) < 0.001));
+  });
+
+  await t.test('an arrow goes around a group that holds neither of its ends', () => {
+    // Drawn left to right, then turned and mirrored.
+    const turn = { LR: b => b, RL: b => ({ ...b, x: -b.x - b.width }), TD: b => ({ ...b, x: b.y, y: b.x, width: b.height, height: b.width }) };
+    const source = 'flowchart LR\nA --> C\nB --> D\nsubgraph S["Group"]\nB\nsubgraph T["Inner"]\nD\nend\nend\n' +
+      '%% @pos A 0,150 100x60\n%% @pos C 900,150 100x60\n%% @pos B 300,60 100x60\n%% @pos D 560,240 100x60\n' +
+      '%% @sg S 260,20 460x320\n%% @sg T 530,200 160x120\n';
+    const diagram = parse(source);
+    for (const [direction, to] of Object.entries(turn)) {
+      const nodes = diagram.nodes.map(to), subgraphs = diagram.subgraphs.map(to), { edges } = diagram;
+      const paths = routeEdges(nodes, edges, { direction, subgraphs });
+      const [past, within] = edges.map(e => points(paths.get(e.id).d));
+      for (const sg of subgraphs) assert.ok(!past.some(p => inside(p, sg)), direction + ' passes through ' + sg.id);
+      // Both ends are in the outer group, so that arrow never leaves it.
+      assert.ok(within.every(p => inside(p, subgraphs.find(sg => sg.id === 'S'))));
+    }
+  });
+
+  await t.test('an arrow passes through a group when the way around is far too long', () => {
+    const diagram = parse('flowchart LR\nA --> C\nsubgraph S["Tall"]\nB\nend\n' +
+      '%% @pos A 0,2000 100x60\n%% @pos C 400,2000 100x60\n%% @pos B 200,100 100x60\n%% @sg S 180,0 140x4000\n');
+    const path = routeEdges(diagram.nodes, diagram.edges, diagram).get(diagram.edges[0].id);
+    assert.ok(points(path.d).every(p => Math.abs(p.y - 2030) < 0.001));
+  });
+
+  await t.test('an arrow running up beside a stack enters the side of its target', () => {
+    const diagram = parse('flowchart LR\nH --> G2\nG3 --> V\nsubgraph S["Stack"]\nG2\nG3\nG4\nend\n' +
+      '%% @pos G2 420,210 240x70\n%% @pos G3 420,315 240x80\n%% @pos G4 420,430 240x70\n%% @pos H 415,690 250x100\n' +
+      '%% @pos V 900,300 200x100\n%% @sg S 380,165 320x360\n');
+    const { nodes, edges } = diagram;
+    const paths = routeEdges(nodes, edges, diagram);
+    assertClean(diagram, paths);
+    const { d, tp, p2 } = paths.get(edges[0].id);
+    assert.ok(tp === 'w' || tp === 'e');
+    assert.equal(p2.y, 245);
+    // The arrowhead sits on a straight, level stretch.
+    assert.ok(points(d).filter(p => Math.abs(p.x - p2.x) < 11 && p.y < 300).every(p => Math.abs(p.y - 245) < 0.01));
+    const pinned = [{ ...edges[0], targetPort: 's' }, edges[1]];
+    assert.equal(routeEdges(nodes, pinned, diagram).get(edges[0].id).tp, 's');
+  });
+
+  await t.test('arrows are routed again when a group moves into or out of their way', () => {
+    const diagram = parse('flowchart LR\nA --> C\nsubgraph S["Group"]\nB\nend\n' +
+      '%% @pos A 0,150 100x60\n%% @pos C 700,150 100x60\n%% @pos B 300,600 100x60\n%% @sg S 260,560 200x200\n');
+    const { nodes, edges, subgraphs } = diagram, id = edges[0].id;
+    const free = routeEdges(nodes, edges, diagram);
+    const moved = { ...diagram, nodes: nodes.map(n => n.id === 'B' ? { ...n, y: 150 } : n), subgraphs: subgraphs.map(sg => ({ ...sg, y: 80 })) };
+    const around = routeEdges(moved.nodes, edges, { ...moved, previous: free });
+    assert.ok(!points(around.get(id).d).some(p => inside(p, moved.subgraphs[0])));
+    assert.equal(routeEdges(nodes, edges, { ...diagram, previous: around }).get(id).d, free.get(id).d);
   });
 
   await t.test('incoming arrows stay symmetric when a named group surrounds their target', () => {

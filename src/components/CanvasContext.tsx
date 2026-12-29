@@ -100,37 +100,49 @@ function ContextTree({ path, sources, visit }: {
     }
   }
 
-  // Put the current route first. A shared destination or a back edge gets just one row.
+  // Every page gets one row, as near to the start as its links allow. The current route comes first.
+  type Branch = { step: Step; from?: string; children: Branch[] };
+  const root: Branch = { step: path[0], children: [] };
   const seen = new Set(path.map(step => step.pageId));
-  const rows: ReactNode[] = [];
-  function append(step: Step, before: Step[], onPath: boolean) {
-    const depth = before.length;
-    const style = { paddingLeft: 10 + Math.min(depth, 7) * 17 };
-    const title = pages[step.pageId].title;
-    const canvas = findBlockById(pages[step.pageId].blocks, step.blockId);
-    const Icon = drillIcon(isCanvas(canvas) ? canvasView(canvas, step.tabId).type : undefined);
-    if (onPath && depth === path.length - 1) {
-      rows.push(<strong key={step.pageId} aria-current="location" style={style}><Icon size={15} />{title}</strong>);
-    } else {
-      rows.push(
-        <button key={step.pageId} style={style} className={onPath ? undefined : 'context-child'}
-          onClick={e => visit(step, before, e.metaKey || e.ctrlKey, onPath)}>
-          <Icon size={15} />{title}
-        </button>
-      );
-    }
-    if (onPath && path[depth + 1]) append(path[depth + 1], [...before, step], true);
+  const queue = [root];
+  for (const branch of queue) {
+    const { step, children } = branch;
+    const next = path[path.indexOf(step) + 1];
+    if (next && path.includes(step)) children.push({ step: next, children: [] });
     // Prefer links on this tab when a canvas is reachable from several tabs.
     const links = (branches.get(step.pageId) ?? []).filter(({ source }) => source.blockId === step.blockId);
     links.sort((a, b) => Number(b.source.tabId === step.tabId) - Number(a.source.tabId === step.tabId));
     for (const { target, source } of links) {
       if (seen.has(target)) continue;
       seen.add(target);
-      const first = pages[target].blocks[0];
-      append({ pageId: target, blockId: first.id, tabId: 'main' },
-        [...before, { ...step, tabId: source.tabId ?? 'main' }], false);
+      children.push({ step: { pageId: target, blockId: pages[target].blocks[0].id, tabId: 'main' }, from: source.tabId ?? 'main', children: [] });
     }
+    queue.push(...children);
   }
-  append(path[0], [], true);
+
+  const rows: ReactNode[] = [];
+  const current = path[path.length - 1];
+  function row(step: Step, before: Step[], depth: number, title: string, type: CanvasView['type'] | undefined, onPath: boolean, tab = false) {
+    const style = { paddingLeft: 10 + Math.min(depth, 7) * 17 };
+    const Icon = drillIcon(type);
+    const key = step.pageId + (tab ? '/' + step.tabId : '');
+    rows.push(step.pageId === current.pageId && step.tabId === current.tabId
+      ? <strong key={key} aria-current="location" style={style}><Icon size={15} />{title}</strong>
+      : <button key={key} style={style} className={tab ? 'context-tab' : onPath ? undefined : 'context-child'}
+          onClick={e => visit(step, before, e.metaKey || e.ctrlKey, onPath)}><Icon size={15} />{title}</button>);
+  }
+  function append({ step, children }: Branch, before: Step[]) {
+    const depth = before.length, onPath = path.includes(step);
+    const found = findBlockById(pages[step.pageId].blocks, step.blockId);
+    const canvas = isCanvas(found) ? canvasView(found, step.tabId) : undefined;
+    // The page row stands for the first tab, and the others follow under it.
+    const main = step === current ? { ...step, tabId: 'main' } : step;
+    row(main, before, depth, pages[step.pageId].title, isCanvas(found) ? canvasView(found, main.tabId).type : undefined, onPath);
+    for (const tab of canvas?.allTabs.slice(1) ?? []) {
+      row({ ...step, tabId: tab.id }, before, depth + 1, tab.title, isCanvas(found) ? canvasView(found, tab.id).type : undefined, onPath, true);
+    }
+    for (const child of children) append(child, [...before, child.from ? { ...step, tabId: child.from } : step]);
+  }
+  append(root, []);
   return <div className="context-tree">{rows}</div>;
 }

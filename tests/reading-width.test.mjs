@@ -82,7 +82,8 @@ test('prose fits each pane independently while tables and canvases can use extra
   const [wide] = await measure();
   assert.ok(wide.prose >= 530 && wide.prose <= 550);
   assert.ok(wide.paragraphGap >= 10);
-  assert.ok(wide.listGap > wide.itemGap && wide.itemGap >= 0);
+  // A list belongs to the paragraph above it, so it sits closer than the next paragraph would.
+  assert.ok(wide.listGap < wide.paragraphGap && wide.itemGap >= 0);
   assert.ok(wide.columns[0].width > 2 * wide.prose);
   assert.equal(wide.tables[0], wide.prose);
   assert.ok(wide.tables[1] > wide.prose);
