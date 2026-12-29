@@ -46,7 +46,9 @@ pnpm diaflex render /tmp/check.png --page pg-... --block blk-...
 
 ## Inline sketches
 
-For a tiny picture that belongs in a sentence, put a single compact array in a Markdown block as shown here. Keep normal Excalidraw fences for full canvases, tabs and complex scenes.
+“Inline drawing” and “inline sketch” mean a sketch embedded directly in Markdown. Put the token on one line with a compact JSON array. For a walkthrough, give it its own paragraph below the relevant text in the same Markdown block. The preview stays compact on wide panes and can shrink to fit narrow ones. Skip `upsertSketch` and fenced Excalidraw blocks for inline requests because they create separate canvases.
+
+For a tiny symbol, place the same token inside a sentence.
 
 ```text
 The last dot !`sketch [{"type":"ellipse","x":0,"y":0,"width":32,"height":32,"backgroundColor":"#a5d8ff"},{"type":"ellipse","x":44,"y":0,"width":32,"height":32,"backgroundColor":"#ffec99"}]` is yellow.

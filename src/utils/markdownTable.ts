@@ -1,31 +1,34 @@
+import { wikiLinkRegex } from './pageLinks';
+
 /**
  * Reading and rewriting GFM tables inside a Markdown string, so a single cell can be edited
  * in place (and rows / columns added or removed) without touching the rest of the text.
  * `findTables` and the renderer share `isTableStart`, so table N here is table N on screen.
  */
 
-/** Splits `| a | b |` into raw cell sources. Pipes inside `code` or written as `\|` do not split. */
-export function splitTableRow(row: string): string[] {
+// Match complete links before their internal pipes. An unfinished link must leave
+// the next cell editable. Keep the same boundaries when saving a typed cell.
+const tableToken = new RegExp(
+  [wikiLinkRegex().source, /\[[^\[\]\n]+\]\((?:https?:\/\/|#|\.\/)[^\s)]+\)/.source, /\\\||`|\|/.source].join('|'),
+  'g',
+);
+
+function rawCells(text: string): string[] {
   const cells: string[] = [];
-  let cur = '';
+  let start = 0;
   let inCode = false;
-  const text = row.trim();
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '\\' && text[i + 1] === '|') {
-      cur += '\\|';
-      i++;
-    } else if (ch === '`') {
-      inCode = !inCode;
-      cur += ch;
-    } else if (ch === '|' && !inCode) {
-      cells.push(cur);
-      cur = '';
-    } else {
-      cur += ch;
-    }
+  for (const match of text.matchAll(tableToken)) {
+    if (match[0] === '`') inCode = !inCode;
+    if (match[0] !== '|' || inCode) continue;
+    cells.push(text.slice(start, match.index));
+    start = match.index + 1;
   }
-  cells.push(cur);
+  cells.push(text.slice(start));
+  return cells;
+}
+
+export function splitTableRow(row: string): string[] {
+  const cells = rawCells(row.trim());
   // Leading / trailing pipes produce an empty first / last cell
   if (cells.length > 1 && cells[0].trim() === '') cells.shift();
   if (cells.length > 1 && cells[cells.length - 1].trim() === '') cells.pop();
@@ -90,24 +93,7 @@ export function findTables(markdown: string): MdTable[] {
 
 /** Makes typed text safe to sit in one table cell: one line, with bare pipes escaped. */
 export function sanitizeCell(text: string): string {
-  let out = '';
-  let inCode = false;
-  const flat = text.replace(/\s*\n\s*/g, ' ').trim();
-  for (let i = 0; i < flat.length; i++) {
-    const ch = flat[i];
-    if (ch === '\\' && flat[i + 1] === '|') {
-      out += '\\|';
-      i++;
-    } else if (ch === '`') {
-      inCode = !inCode;
-      out += ch;
-    } else if (ch === '|' && !inCode) {
-      out += '\\|';
-    } else {
-      out += ch;
-    }
-  }
-  return out;
+  return rawCells(text.replace(/\s*\n\s*/g, ' ').trim()).join('\\|');
 }
 
 function serializeTable(t: MdTable): string[] {

@@ -33,7 +33,10 @@ export async function openPdfDocument(
 
 /** Joins PDF.js TextContent items into clean readable paragraphs/lines. */
 export async function extractPageText(page: PDFPageProxy): Promise<string> {
-  const tc = await page.getTextContent();
+  return formatPageText(await page.getTextContent());
+}
+
+export function formatPageText(tc: Awaited<ReturnType<PDFPageProxy['getTextContent']>>): string {
   const parts: string[] = [];
   let prevY: number | null = null;
 

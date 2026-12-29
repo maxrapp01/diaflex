@@ -3,7 +3,6 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FileText } from 'lucide-react';
 import { ColorKeyModal } from './components/ColorKeyModal';
 import { CommandPalette } from './components/CommandPalette';
-import { DiagramLightbox } from './components/DiagramLightbox';
 import { ExportModal } from './components/ExportModal';
 import { NotesLayer } from './components/NotesLayer';
 import { Sidebar } from './components/Sidebar';
@@ -322,8 +321,6 @@ const DiaflexShell: React.FC = () => {
         />
       </ShowOverview.Provider>
       {overview && <MappingOverview close={() => setOverview(false)} />}
-
-      <DiagramLightbox />
 
       <CommandPalette
         open={cmdOpen}

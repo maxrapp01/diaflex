@@ -843,24 +843,13 @@ button {
 }
 .trail-step:hover { color: var(--accent); background: var(--accent-soft); }
 .trail-step::after { content: '›'; padding-left: 8px; color: var(--text-muted); }
-.study-popover.canvas-context { width: min(300px, 94vw); }
+.study-popover.canvas-context { width: min(360px, 94vw); }
 .canvas-context .context-tree > :is(button, strong) {
   position: relative; display: flex; align-items: center; gap: 9px;
   padding: 7px 10px; text-align: left; overflow-wrap: anywhere;
 }
 .context-tree strong { background: var(--accent-soft); color: var(--accent); border-radius: 5px; }
-.context-dot { flex: none; width: 8px; height: 8px; background: currentColor; border-radius: 50%; }
-.context-tree button:has(.context-dot)::after,
-.context-child::before {
-  content: ''; position: absolute; left: 13px; top: calc(50% + 5px); height: calc(100% - 10px);
-  border-left: 1px solid var(--border-strong);
-}
-.canvas-context .context-tree > .context-child { padding-left: 34px; }
-.context-child svg { flex: none; color: var(--accent); }
-.context-child::before { top: 0; height: 50%; width: 14px; border-bottom: 1px solid var(--border-strong); }
-.context-child:not(:last-child)::after {
-  content: ''; position: absolute; left: 13px; top: 50%; height: 50%; border-left: 1px solid var(--border-strong);
-}
+.context-tree svg { flex: none; color: var(--accent); }
 
 .drill-live-tag {
   font-size: 10px;
@@ -1070,7 +1059,7 @@ dialog.diagram-lightbox::backdrop {
 .block-list > .block-wrapper > .md-prose > .md-table-block {
   width: fit-content;
   min-width: min(100%, var(--reading-width));
-  max-width: 100%;
+  max-width: min(100%, max(var(--reading-width), 940px));
 }
 
 .pane-body-focused {
@@ -1574,17 +1563,31 @@ dialog.diagram-lightbox::backdrop {
   text-wrap: pretty;
 }
 
-.md-prose h1 { font-size: 1.36em; font-weight: 700; }
-.md-prose h2 { font-size: 1.24em; font-weight: 675; letter-spacing: -0.015em; }
-.md-prose h3 { font-size: 1.04em; }
+.md-prose h1 { font-size: 1.5em; font-weight: 700; }
+.md-prose h2 { font-size: 1.32em; font-weight: 700; letter-spacing: -0.015em; }
+.md-prose h3 { font-size: 1.17em; font-weight: 700; letter-spacing: -0.01em; }
+/* Draw a rule inside the existing gap, skipping stacked headings and explicit rules. */
+.md-prose > :not(hr, h1, h2, h3, h4, h5, h6) + :is(h2, h3) {
+  position: relative;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset: -0.625em 0 auto;
+    border-top: 1px solid var(--border-subtle);
+    pointer-events: none;
+  }
+}
 .md-prose :is(h4, h5, h6) { font-size: 1em; color: var(--text-secondary); }
-.md-prose strong { font-weight: 625; }
+.md-prose strong { font-weight: 600; }
 .md-prose :is(p, ul, ol) { margin-block: 0.85em 0; }
+.md-prose p + :is(ul, ol) { margin-top: 0.35em; }
 .md-prose :is(p, li) { text-wrap: pretty; }
 .md-prose ul { padding-left: 1.75em; }
 .md-prose ol { padding-left: 2.1em; }
 .md-prose li { padding-left: 0.25em; }
-.md-prose li::marker { font-weight: 600; }
+.md-prose > :is(ul, ol) > li + li { margin-top: 0.35em; }
+.md-prose li::marker { color: var(--text-secondary); font-weight: 600; }
 .md-prose li > :is(ul, ol), .md-prose blockquote > p { margin-block: 0; }
 
 /* Keep headings close to their subtitle or first line. Start new sections
@@ -2915,12 +2918,27 @@ kbd {
   flex-shrink: 0;
 }
 
+.pdf-page-content,
 .pdf-page-canvas {
   display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pdf-page-retry {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 3;
 }
 
 /* PDF.js selectable text layer aligned 1:1 over canvas */
 .pdf-text-layer {
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  letter-spacing: normal;
+  word-spacing: normal;
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -2939,10 +2957,23 @@ kbd {
   white-space: pre;
   cursor: text;
   transform-origin: 0% 0%;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* PDF.js 6 stores each run's metrics in CSS properties, not inline font-size. */
+.pdf-text-layer span[role="presentation"] {
+  font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height));
+  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size)));
 }
 
 .pdf-text-layer ::selection {
+  color: transparent;
   background: rgba(59, 130, 246, 0.32);
+}
+
+.pdf-text-layer br::selection {
+  background: transparent;
 }
 
 .pdf-text-layer span.pdf-search-hit {
@@ -2951,6 +2982,8 @@ kbd {
 }
 
 .pdf-page-badge {
+  user-select: none;
+  -webkit-user-select: none;
   position: absolute;
   right: 8px;
   bottom: 6px;

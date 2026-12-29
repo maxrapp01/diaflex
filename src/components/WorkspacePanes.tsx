@@ -1,3 +1,4 @@
+import { DiagramLightbox } from './DiagramLightbox';
 import { openConnections } from '../utils/drillLinks';
 import { parseSketchLink } from '../utils/pageLinkClicks';
 import { PAGE_DRAG_TYPE, planPaneDrop, type PaneDrop } from '../utils/paneDrop';
@@ -531,6 +532,7 @@ export const WorkspacePanes: React.FC<WorkspacePanesProps> = ({
           />
         )}
       </div>
+      <DiagramLightbox sources={drillSourcesByTarget} />
     </main>
   );
 };

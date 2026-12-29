@@ -14,12 +14,12 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { PDFDocumentProxy, RenderTask, TextLayer } from 'pdfjs-dist';
 import { clearPdfViewState, reportPdfViewState } from '../bridge/liveContext';
 import { loadPdfFile, savePdfFile, updatePdfTextCache } from '../store/pdfFilesDb';
 import { useWorkspace } from '../store/workspaceStore';
 import type { PageItem } from '../types/model';
-import { extractPageText, getPdfJs, openPdfDocument } from '../utils/pdfEngine';
+import { extractPageText, formatPageText, getPdfJs, openPdfDocument } from '../utils/pdfEngine';
 
 interface PdfPaneViewProps {
   page: PageItem;
@@ -31,6 +31,7 @@ interface PdfPageItemProps {
   doc: PDFDocumentProxy;
   pageNumber: number;
   targetWidth: number;
+  pixelRatio: number;
   defaultAspect: number;
   searchQuery: string;
   isVisible: boolean;
@@ -42,134 +43,127 @@ const PdfPageCanvas: React.FC<PdfPageItemProps> = ({
   doc,
   pageNumber,
   targetWidth,
+  pixelRatio,
   defaultAspect,
   searchQuery,
   isVisible,
   onTextExtracted,
   registerPageEl,
 }) => {
-  const wrapperRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const textLayerRef = useRef<HTMLDivElement | null>(null);
-  const [pageSize, setPageSize] = useState<{ w: number; h: number }>({
-    w: targetWidth,
-    h: Math.round(targetWidth * defaultAspect),
-  });
-  const [renderedKey, setRenderedKey] = useState<string>('');
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const [aspect, setAspect] = useState(defaultAspect);
+  // Snap both dimensions to whole device pixels so the browser can display the
+  // bitmap at 1:1 even at fractional browser zoom.
+  const pixelWidth = Math.round(targetWidth * pixelRatio);
+  const cssWidth = pixelWidth / pixelRatio;
+  const cssHeight = Math.round(pixelWidth * aspect) / pixelRatio;
+  const [layer, setLayer] = useState<HTMLDivElement | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+  const publishText = useRef(onTextExtracted);
+  // Scrolling changes the live context callback but shouldn't restart page rendering.
+  useEffect(() => { publishText.current = onTextExtracted; }, [onTextExtracted]);
 
-  const renderKey = `${pageNumber}:${Math.round(targetWidth)}`;
-
-  // Render canvas + PDF.js selectable text layer whenever page is near viewport and width changes
   useEffect(() => {
-    if (!isVisible || targetWidth < 80) return;
-    if (renderedKey === renderKey) return;
+    const host = hostRef.current;
+    if (!host) return;
+    if (!isVisible) {
+      // Keep scroll geometry while releasing offscreen bitmap memory.
+      const canvas = host.querySelector('canvas');
+      if (canvas) canvas.width = canvas.height = 0;
+      host.replaceChildren();
+      setLayer(null);
+      return;
+    }
 
     let cancelled = false;
-    let renderTask: { cancel: () => void; promise: Promise<void> } | null = null;
-
+    let renderTask: RenderTask | undefined;
+    let textTask: TextLayer | undefined;
+    setError(null);
     (async () => {
+      // A resize or fast scroll may cancel any await. Only replace the visible
+      // canvas once a fresh bitmap is complete, never clear it to start a render.
+      const canvas = document.createElement('canvas');
+      canvas.className = 'pdf-page-canvas';
       try {
         const [pdfjs, pdfPage] = await Promise.all([getPdfJs(), doc.getPage(pageNumber)]);
         if (cancelled) return;
+        const base = pdfPage.getViewport({ scale: 1 });
+        const viewport = pdfPage.getViewport({ scale: cssWidth / base.width });
+        setAspect(base.height / base.width);
 
-        const baseVp = pdfPage.getViewport({ scale: 1 });
-        const scale = targetWidth / baseVp.width;
-        const viewport = pdfPage.getViewport({ scale });
-
-        const cssW = Math.max(1, Math.floor(viewport.width));
-        const cssH = Math.max(1, Math.floor(viewport.height));
-        setPageSize({ w: cssW, h: cssH });
-
-        const canvas = canvasRef.current;
-        if (!canvas || cancelled) return;
-
-        const dpr = Math.min(2.5, window.devicePixelRatio || 1);
-        canvas.width = Math.max(1, Math.floor(cssW * dpr));
-        canvas.height = Math.max(1, Math.floor(cssH * dpr));
-        canvas.style.width = `${cssW}px`;
-        canvas.style.height = `${cssH}px`;
-
-        const task = pdfPage.render({
-          canvas,
-          viewport,
-          transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined,
+        // Bound the backing store even at high zoom on a Retina display.
+        const pixelHeight = Math.round(pixelWidth * base.height / base.width);
+        const reduction = Math.min(1, Math.sqrt(8_000_000 / (pixelWidth * pixelHeight)));
+        canvas.width = Math.max(1, Math.floor(pixelWidth * reduction));
+        canvas.height = Math.max(1, Math.floor(pixelHeight * reduction));
+        renderTask = pdfPage.render({
+          canvas, viewport,
+          transform: [canvas.width / viewport.width, 0, 0, canvas.height / viewport.height, 0, 0],
         });
-        renderTask = task;
-        await task.promise;
+        await renderTask.promise;
         if (cancelled) return;
+        renderTask = undefined;
+        const previous = host.querySelector('canvas');
+        host.replaceChildren(canvas);
+        if (previous) previous.width = previous.height = 0;
 
-        // Render selectable text layer aligned 1:1 over the canvas
-        const textContainer = textLayerRef.current;
-        if (textContainer && !cancelled) {
-          textContainer.innerHTML = '';
-          textContainer.style.setProperty('--scale-factor', String(scale));
-          textContainer.style.setProperty('--total-scale-factor', String(scale));
-          const textContent = await pdfPage.getTextContent();
-          if (cancelled) return;
-          const textLayer = new pdfjs.TextLayer({
-            textContentSource: textContent,
-            container: textContainer,
-            viewport,
-          });
-          await textLayer.render();
-          if (!cancelled) {
-            const plain = await extractPageText(pdfPage);
-            onTextExtracted(pageNumber, plain);
-          }
-        }
-
-        if (!cancelled) setRenderedKey(renderKey);
+        const textContent = await pdfPage.getTextContent();
+        if (cancelled) return;
+        const container = document.createElement('div');
+        container.className = 'pdf-text-layer';
+        container.style.setProperty('--total-scale-factor', String(viewport.scale));
+        // Rich-text paste would preserve the invisible overlay's transparent ink.
+        container.addEventListener('copy', event => {
+          const text = window.getSelection()?.toString();
+          if (!text || !event.clipboardData) return;
+          event.clipboardData.setData('text/plain', pdfjs.normalizeUnicode(text).replaceAll('\0', ''));
+          event.preventDefault();
+          event.stopPropagation();
+        });
+        textTask = new pdfjs.TextLayer({ textContentSource: textContent, container, viewport });
+        await textTask.render();
+        if (cancelled) return;
+        textTask = undefined;
+        host.append(container);
+        setLayer(container);
+        publishText.current(pageNumber, formatPageText(textContent));
       } catch (err) {
-        // Ignore cancellation errors when scrolling fast or resizing
-        const name = (err as { name?: string })?.name;
-        if (name !== 'RenderingCancelledException' && !cancelled) {
-          // keep placeholder cleanly
-        }
+        if (cancelled) return;
+        console.error('PDF page ' + pageNumber, err);
+        setError(host.contains(canvas) ? 'Could not load selectable text.' : 'Could not render this page.');
+      } finally {
+        if (!host.contains(canvas)) canvas.width = canvas.height = 0;
       }
     })();
-
     return () => {
       cancelled = true;
-      try {
-        renderTask?.cancel();
-      } catch {}
+      renderTask?.cancel();
+      textTask?.cancel();
     };
-  }, [doc, isVisible, onTextExtracted, pageNumber, renderKey, renderedKey, targetWidth]);
+  }, [doc, isVisible, pageNumber, retry, cssWidth, pixelWidth]);
 
-  // Highlight matching search spans inside the rendered text layer
   useEffect(() => {
-    const container = textLayerRef.current;
-    if (!container) return;
     const q = searchQuery.trim().toLowerCase();
-    const spans = container.querySelectorAll<HTMLSpanElement>('span');
-    spans.forEach((span) => {
+    layer?.querySelectorAll('span').forEach((span) => {
       const hit = Boolean(q) && (span.textContent ?? '').toLowerCase().includes(q);
       span.classList.toggle('pdf-search-hit', hit);
     });
-  }, [searchQuery, renderedKey]);
-
-  // Keep placeholder dimensions in sync with width changes before rendering
-  useEffect(() => {
-    if (renderedKey !== renderKey) {
-      setPageSize((prev) => {
-        const aspect = prev.w > 0 ? prev.h / prev.w : defaultAspect;
-        return { w: Math.round(targetWidth), h: Math.round(targetWidth * aspect) };
-      });
-    }
-  }, [defaultAspect, renderKey, renderedKey, targetWidth]);
+  }, [searchQuery, layer]);
 
   return (
     <div
-      ref={(el) => {
-        wrapperRef.current = el;
-        registerPageEl(pageNumber, el);
-      }}
+      ref={(el) => registerPageEl(pageNumber, el)}
       data-pdf-page={pageNumber}
       className="pdf-page-sheet"
-      style={{ width: pageSize.w, height: pageSize.h }}
+      style={{ width: cssWidth, height: cssHeight }}
     >
-      <canvas ref={canvasRef} className="pdf-page-canvas" />
-      <div ref={textLayerRef} className="pdf-text-layer" />
+      <div ref={hostRef} className="pdf-page-content" />
+      {error && (
+        <button type="button" className="btn pdf-page-retry" onClick={() => setRetry(n => n + 1)}>
+          {error} Retry
+        </button>
+      )}
       <span className="pdf-page-badge">{pageNumber}</span>
     </div>
   );
@@ -204,6 +198,7 @@ export const PdfPaneView: React.FC<PdfPaneViewProps> = ({ page, paneId, isSticky
   const [zoomMode, setZoomMode] = useState<'fit' | 'custom'>('fit');
   const [zoom, setZoom] = useState<number>(1);
   const [containerWidth, setContainerWidth] = useState<number>(640);
+  const [pixelRatio, setPixelRatio] = useState(() => window.devicePixelRatio || 1);
 
   const [searchOpen, setSearchOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -283,6 +278,14 @@ export const PdfPaneView: React.FC<PdfPaneViewProps> = ({ page, paneId, isSticky
       }
     };
   }, [page.id, pdfMeta?.fileId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Browser zoom and monitor changes can change density without resizing the pane.
+  useEffect(() => {
+    const resolution = window.matchMedia(`(resolution: ${pixelRatio}dppx)`);
+    const update = () => setPixelRatio(window.devicePixelRatio || 1);
+    resolution.addEventListener('change', update);
+    return () => resolution.removeEventListener('change', update);
+  }, [pixelRatio]);
 
   // Track scroller width for responsive Fit-to-Width rendering
   useEffect(() => {
@@ -820,6 +823,7 @@ export const PdfPaneView: React.FC<PdfPaneViewProps> = ({ page, paneId, isSticky
                 doc={doc}
                 pageNumber={pageNum}
                 targetWidth={targetWidth}
+                pixelRatio={pixelRatio}
                 defaultAspect={defaultAspect}
                 searchQuery={searchQuery}
                 isVisible={visibleSet.has(pageNum)}

@@ -84,6 +84,17 @@ export function BlockList(props: BlockListProps) {
               </div>
             )}
             {renderBlock(block)}
+            {parentToggleId && block.type === 'markdown' && (
+              <button type="button" className="toggle-guide" aria-label="Collapse section" title="Collapse section"
+                onKeyDown={e => { if (e.key === ' ') e.stopPropagation(); }}
+                onClick={e => {
+                  const heading = e.currentTarget.closest('.toggle-block')
+                    ?.querySelector<HTMLButtonElement>(':scope > .toggle-heading > .toggle-summary');
+                  props.toggles.setOpen(parentToggleId, false);
+                  heading?.scrollIntoView({ block: 'nearest' });
+                  if (e.detail === 0) heading?.focus();
+                }} />
+            )}
           </div>
           {editMode && insertZone(block.id)}
         </Fragment>

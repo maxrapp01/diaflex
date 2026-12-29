@@ -126,11 +126,53 @@ test('arrows and new nodes stay clean as a diagram grows', async t => {
     assert.ok(!points(paths.get(loop.id).d).some(p => inside(p, { ...B, x: B.x + 1, y: B.y + 1, width: B.width - 2, height: B.height - 2 })));
   });
 
-  await t.test('arrows go around a subgraph title', () => {
+  await t.test('a subgraph title does not divert a straight arrow', () => {
     const diagram = parse('flowchart LR\nA --> C\nsubgraph S["A long title in the way"]\nB\nend\n' +
       '%% @pos A 0,100 100x60\n%% @pos B 330,140 100x60\n%% @pos C 700,100 100x60\n%% @sg S 300,111 300x120\n');
     const drawn = points(routeEdges(diagram.nodes, diagram.edges, diagram).get(diagram.edges[0].id).d);
-    assert.ok(!drawn.some(p => inside(p, { x: 310, y: 119, width: 179, height: 22 })));
+    assert.ok(drawn.every(p => Math.abs(p.y - 130) < 0.001));
+  });
+
+  await t.test('incoming arrows stay symmetric when a named group surrounds their target', () => {
+    const diagram = parse('flowchart TD\nsubgraph Gateway["API gateway"]\nAPI\nend\nH -->|Interactive| API\nR -->|Batch| API\n' +
+      '%% @pos H 64,64 164x54\n%% @pos R 284,64 164x54\n%% @pos API 174,222 164x54\n%% @sg Gateway 146,176 220x309\n');
+    const { nodes, edges } = diagram;
+    const paths = routeEdges(nodes, edges, diagram);
+    const ungrouped = routeEdges(nodes, edges, { direction: 'TD' });
+    for (const { id } of edges) assert.equal(paths.get(id).d, ungrouped.get(id).d);
+    const [left, right] = edges.map(e => points(paths.get(e.id).d));
+    assert.equal(left.length, right.length);
+    left.forEach((p, i) => {
+      assert.ok(Math.abs(p.x + right[i].x - 512) < 0.001);
+      assert.ok(Math.abs(p.y - right[i].y) < 0.001);
+    });
+  });
+
+  await t.test('a blocked diagonal approaches the target from the open side without a final hook', () => {
+    const diagram = parse('flowchart TD\nH --> API\nR --> API\nAPI --> AuthN\nKeys -.->|"Cached by gateway"| AuthN\n' +
+      '%% @pos Keys 608,206 200x48\n%% @pos H 78,541 176x54\n%% @pos R 346,541 176x54\n' +
+      '%% @pos API 205,798 190x48\n%% @pos AuthN 205,898 190x48\n');
+    const { edges } = diagram;
+    const dependency = edges.find(e => e.source === 'Keys');
+    for (const mirrored of [false, true]) {
+      const nodes = diagram.nodes.map(n => mirrored ? { ...n, x: 900 - n.x - n.width } : n);
+      const paths = routeEdges(nodes, edges, diagram);
+      assertClean({ nodes, edges }, paths);
+      const { sp, tp, p1, p2, d } = paths.get(dependency.id);
+      assert.deepEqual([sp, tp], ['s', mirrored ? 'w' : 'e']);
+      assert.equal(p2.y, 922);
+      const drawn = points(d);
+      assert.ok(drawn.filter(p => p.y < 600).every(p => Math.abs(p.x - p1.x) < 0.01));
+      assert.ok(drawn.filter(p => Math.abs(p.x - p2.x) < 100).every(p => Math.abs(p.y - p2.y) < 0.01));
+    }
+
+    const pinned = edges.map(e => e === dependency ? { ...e, targetPort: 'n' } : e);
+    assert.equal(routeEdges(diagram.nodes, pinned, diagram).get(dependency.id).tp, 'n');
+    const blocked = [...diagram.nodes, { ...nodesOf(diagram).AuthN, x: 480, id: 'Other' }];
+    assertClean({ nodes: blocked, edges }, routeEdges(blocked, edges, diagram));
+    const horizontal = diagram.nodes.map(n => ({ ...n, x: n.y, y: n.x, width: n.height, height: n.width }));
+    const rotated = routeEdges(horizontal, edges, { direction: 'LR' }).get(dependency.id);
+    assert.deepEqual([rotated.sp, rotated.tp], ['e', 's']);
   });
 
   await t.test('subgraphs laid out from scratch do not overlap', () => {

@@ -163,3 +163,72 @@ test('diagram links open the nested canvas and trace back to the whole node', {
   await child.locator('.pane-header.has-block').waitFor();
   assert.deepEqual(await child.locator('.trail-step').allTextContents(), ['root', 'drawing']);
 });
+
+test('Context jumps between branches with the destination path and leaves the pinned pane alone', {
+  skip: !chromium && 'requires Playwright',
+}, async (t) => {
+  const { page, url } = await openBrowser(t);
+  await page.addInitScript(() => {
+    const diagram = (id, parentId, links) => ({
+      id, title: id, parentId, order: 0, updatedAt: 1,
+      blocks: [{ id: 'blk-' + id, title: id, type: 'diagram', diagram: {
+        direction: 'LR', edges: [], subgraphs: [],
+        nodes: links.map((target, i) => ({
+          id: id + i, label: target, x: i * 180, y: 0, width: 140, height: 60,
+          color: 'blue', shape: 'rect', drillDownPageId: target,
+        })),
+      } }],
+    });
+    const right = diagram('right', 'root', []);
+    right.blocks[0].tabs = [{ id: 'alternate', title: 'Alternate',
+      diagram: diagram('more', null, ['detail']).blocks[0].diagram }];
+    const text = id => ({ id, title: id, parentId: null, order: 0, updatedAt: 1,
+      blocks: [{ id: 'text-' + id, type: 'markdown', content: 'Reading' }] });
+    localStorage.setItem('diaflex.workspace.v3', JSON.stringify({
+      pages: {
+        reading: text('reading'), notes: text('notes'),
+        root: diagram('root', null, ['left', 'right', 'right', 'notes']),
+        left: { ...diagram('left', 'root', []), blocks: [
+          { type: 'sketch', id: 'blk-left', title: 'Sketch 1', sketch: { elements: [] } },
+        ] },
+        right,
+        detail: diagram('detail', 'right', ['right']),
+      },
+      panes: [{ id: 'a', pageId: 'reading', sticky: true },
+        { id: 'b', pageId: 'left' }],
+      activePaneId: 'b', shelf: [], layoutMode: 'cols-2',
+    }));
+  });
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Full screen', exact: true }).click();
+  const viewer = page.locator('dialog.diagram-lightbox[open]');
+  const jump = async title => {
+    await viewer.getByRole('button', { name: 'Context', exact: true }).click();
+    await viewer.locator('.context-tree').getByText(title, { exact: true }).click();
+    await page.locator('dialog[open][data-page-id="' + title + '"]').waitFor();
+  };
+  await jump('detail');
+  await jump('right');
+  await viewer.locator('[data-node-id="more0"]').waitFor();
+  await jump('left');
+  await viewer.locator('.sketch-card').waitFor();
+  await viewer.getByRole('button', { name: 'Close overlay' }).click();
+  await viewer.waitFor({ state: 'hidden' });
+  await page.locator('.pane-shell[data-page-id="left"]').waitFor();
+  const menu = page.locator('.context-tree');
+  const context = page.getByRole('button', { name: 'Context', exact: true });
+  await context.click();
+  await menu.waitFor();
+  assert.deepEqual(await menu.locator('button').allInnerTexts(), ['root', 'right', 'detail']);
+  await menu.getByText('detail', { exact: true }).click();
+  await page.locator('[data-page-id="detail"] .pane-header.has-block').waitFor();
+  assert.deepEqual(await page.locator('.trail-step').allTextContents(), ['root', 'right']);
+  await page.locator('.trail-step').last().click();
+  await page.locator('[data-page-id="right"] [data-node-id="more0"]').waitFor();
+  await context.click();
+  await menu.getByText('left', { exact: true }).click();
+  await page.locator('[data-page-id="left"] .pane-header.has-block').waitFor();
+  assert.deepEqual(await page.locator('.trail-step').allTextContents(), ['root']);
+  await page.locator('.pane-shell.is-sticky[data-page-id="reading"]').waitFor();
+  assert.equal(await page.locator('.pane-shell').count(), 2);
+});

@@ -42,6 +42,9 @@ test('disclosures wrap and unwrap blocks, nest, and remember each pane independe
   await clue.getByLabel('Wrap in toggle').click();
   await name('Why does seeing heads matter?');
   const disclosure = page.locator('.toggle-summary').first();
+  await clue.getByRole('button', { name: 'Collapse section' }).click();
+  assert.equal(await disclosure.getAttribute('aria-expanded'), 'false');
+  await disclosure.click();
   assert.equal(await disclosure.getAttribute('aria-expanded'), 'true');
   assert.equal(await page.locator('.toggle-content [data-block-id="clue"]').count(), 1);
   await page.getByLabel('Rename toggle').click();
@@ -62,6 +65,11 @@ test('disclosures wrap and unwrap blocks, nest, and remember each pane independe
   assert.equal(await page.locator('.capture-overlay').count(), 0);
   await disclosure.press('Enter');
   await page.locator('.pane-body').getByText('There are three faces', { exact: false }).waitFor();
+  const nested = page.getByRole('button', { name: 'Count the faces' });
+  await page.locator('.toggle-content .toggle-content .toggle-guide').click();
+  assert.equal(await nested.getAttribute('aria-expanded'), 'false');
+  assert.equal(await disclosure.getAttribute('aria-expanded'), 'true');
+  await nested.click();
   await page.getByLabel('Open this page in a new pane beside').click();
   await page.locator('.pane-body').nth(1).waitFor();
   const state = () => page.locator('.pane-body').evaluateAll(panes =>

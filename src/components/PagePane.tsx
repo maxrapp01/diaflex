@@ -156,6 +156,10 @@ export const PagePane: React.FC<PagePaneProps> = ({
   const rawFocused = page && pane.focusedBlockId ? findBlockById(page.blocks, pane.focusedBlockId) : undefined;
   const focusedBlock =
     isCanvas(rawFocused) ? canvasView(rawFocused, activeSketchTabs[rawFocused.id]) : undefined;
+  // The same drill menu stays available when reading the notes below a nested canvas.
+  const first = page?.blocks[0];
+  const contextBlock = focusedBlock ?? (isCanvas(first) && parentSources.some(s => s.sourceKind !== 'link')
+    ? canvasView(first, activeSketchTabs[first.id]) : undefined);
   const scroll = usePaneScroll(pane, Boolean(page && !page.pdf && !focusedBlock));
   const isTarget = state.targetPaneId === pane.id;
   const targetButton = (
@@ -360,7 +364,7 @@ export const PagePane: React.FC<PagePaneProps> = ({
               {activeDrillLink.index}
             </span>
           )}
-          {focusedBlock && <CanvasContext pageId={page.id} pane={pane} block={focusedBlock} sources={sources} />}
+          {contextBlock && <CanvasContext pageId={page.id} pane={pane} block={contextBlock} sources={sources} />}
           {path.map((crumb, idx) => (
             <React.Fragment key={crumb.id}>
               {idx > 0 && (

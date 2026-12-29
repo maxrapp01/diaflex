@@ -18,7 +18,9 @@ For **Sketch → On diagram** (an overlay), use the `setOverlay` command. One ci
 
 For a familiar thing (a person, server, database, laptop), place a ready-made picture: `pnpm diaflex insert "person=Reader" "server=API" --page pg-...`, or look at the choices first with `pnpm diaflex library "server" --png /tmp/pick.png`. See "Use ready-made pictures" in the Diaflex skill's `references/canvases.md`. Save a drawing of your own that will come up again with `pnpm diaflex save-item "<name>" --page pg-... --block blk-...`, then insert it by name. Keep the style consistent within one sketch, and mix in your own arrows, labels and worked examples. Draw from scratch whenever custom geometry makes the idea clearer.
 
-For a tiny picture inside one sentence, use the inline sketch syntax in the Diaflex skill. For a small, focused sketch, prefer two columns with the related explanation or worked example beside it on either side. Start at 50/50 and adjust for legibility. A page can have several small sketches, each next to the point it explains. Give a drawing the full width when its detail, labels or spatial relationships need the room.
+For an **inline drawing** or **inline sketch**, use the [Markdown sketch syntax](../diaflex/references/canvases.md#inline-sketches). Place a compact walkthrough in its own paragraph below the relevant text. Keep labels readable in the preview. The reader can click to enlarge or edit it. Reserve separate canvas blocks and tabs for requests that call for them.
+
+For a small, focused sketch with no placement request, prefer two columns with the related explanation or worked example beside it on either side. Start at 50/50 and adjust for legibility. A page can have several small sketches, each next to the point it explains. Give a drawing the full width when its detail, labels or spatial relationships need the room.
 
 Put the key explanation where the reader needs it. A short sentence beside a change, symbol or arrow can explain what happened and why. Reserve surrounding prose for extra depth and caveats. Continue the same example when the reader asks for more depth.
 

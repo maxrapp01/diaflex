@@ -78,11 +78,27 @@
   max-width: calc(var(--reading-width) - var(--toggle-inset));
 }
 
-.toggle-content > .block-list > .block-wrapper > .md-block-view::before {
+.toggle-guide { display: none; }
+.md-block-view + .toggle-guide {
+  display: block;
+  position: absolute;
+  inset: 5px auto 5px calc(var(--toggle-inset) - 20px);
+  width: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+}
+
+.toggle-guide::before {
   content: '';
   position: absolute;
-  inset: 4px auto 4px calc(var(--toggle-inset) - 9px);
+  inset: 0 auto 0 12px;
   border-inline-start: 1px solid var(--border-strong);
+}
+
+.toggle-guide:is(:hover, :focus-visible)::before {
+  border-inline-start: 2px solid var(--accent);
 }
 
 .toggle-content > .block-list > .block-wrapper > .toggle-block > .toggle-heading {

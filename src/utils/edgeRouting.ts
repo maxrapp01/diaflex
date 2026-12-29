@@ -5,8 +5,8 @@ import type { DiagramEdge, DiagramNode, DiagramSubgraph, FlowDirection } from '.
  * How an arrow finds its way:
  * 1. It uses the sides that face each other along the flow (left/right in LR and RL, top/bottom in
  *    TD and BT). Only nodes that overlap along the flow use the other pair of sides.
- * 2. If one curve between them is clear, that is the arrow. Otherwise it runs flat past whatever is
- *    in the way and turns only in the open channels between columns.
+ * 2. If that curve is blocked, try one rounded turn into the target's side before routing through
+ *    the open channels between columns.
  * 3. Arrows sharing a side spread along it in the order they fan out, so siblings do not cross.
  * 4. A label takes the clear spot nearest the middle of its own arrow.
  */
@@ -107,10 +107,6 @@ export function subgraphTitleBox(sg: DiagramSubgraph): Box {
   return { x: sg.x + 10, y: sg.y + 8, width: Math.min(sg.width - 20, Math.max(64, sg.title.length * 7 + 18)), height: 22 };
 }
 
-/** The stretch of a side, in slides, that is not behind a subgraph title. */
-interface Reach { from: number; to: number }
-const FULL: Reach = { from: -0.6, to: 0.6 };
-
 /** One end of an arrow. `ahead` and `aside` say where it goes first, along and across its side's outward direction. */
 interface Contact {
   node: DiagramNode;
@@ -180,10 +176,6 @@ export function routeEdges(nodes: DiagramNode[], edges: DiagramEdge[], flow: Flo
   const byId = new Map(nodes.map(node => [node.id, node]));
   const obstacles = new BoxIndex<Obstacle>();
   for (const node of nodes) obstacles.add(node, { box: node, node });
-  for (const sg of flow.subgraphs ?? []) {
-    const box = subgraphTitleBox(sg);
-    obstacles.add(box, { box });
-  }
   const along = flow.direction ? (flow.direction === 'LR' || flow.direction === 'RL') : mainAxis(byId, edges);
 
   const sides = new Map<string, Contact[]>();
@@ -231,7 +223,7 @@ export function routeEdges(nodes: DiagramNode[], edges: DiagramEdge[], flow: Flo
     }
     routes.push(route);
   }
-  for (const side of sides.values()) spread(side, reachOf(side));
+  for (const side of sides.values()) spread(side);
   for (const route of routes) {
     // A neighbour on the same side may have pushed it along.
     if (route.kept && (route.kept.start.slide !== route.start.slide || route.kept.end.slide !== route.end.slide)) route.kept = undefined;
@@ -253,29 +245,11 @@ export function routeEdges(nodes: DiagramNode[], edges: DiagramEdge[], flow: Flo
       const before = sidesOf(route);
       if (detour(route)) for (const side of [...before, ...sidesOf(route)]) moved.add(side);
     }
-    for (const side of moved) spread(side, reachOf(side));
-    unchecked = unchecked.filter(route => !route.lanes.length && sidesOf(route).some(side => moved.has(side)));
+    for (const side of moved) spread(side);
+    unchecked = unchecked.filter(route => route.facing && !route.lanes.length && sidesOf(route).some(side => moved.has(side)));
   }
 
-  /** A title sits just above the first row of its members. Their arrows arrive beside it when there is room. */
-  function reachOf([contact]: Contact[]): Reach {
-    if (contact?.port !== 'n') return FULL;
-    const { x, y, width } = contact.node;
-    let reach = FULL;
-    obstacles.find({ x, y: y - 40, width, height: 40 }, 0, ({ node, box }) => {
-      if (node) return false;
-      const slide = (at: number) => (at - x) / width * 2 - 1;
-      const left = { from: reach.from, to: Math.min(reach.to, slide(box.x - 10)) };
-      const right = { from: Math.max(reach.from, slide(box.x + box.width + 10)), to: reach.to };
-      const best = right.to - right.from >= left.to - left.from ? right : left;
-      if (best.to - best.from > 0.1) reach = best;
-      return false;
-    });
-    return reach;
-  }
-
-  function clear(route: Route) {
-    const points = trace(pieces(route));
+  function clear(route: Route, points = trace(pieces(route))) {
     for (let i = 1; i < points.length; i++) if (blocker(points[i - 1], points[i], route)) return false;
     for (let i = 1; i < points.length; i++) {
       const area = between(points[i - 1], points[i]);
@@ -292,7 +266,7 @@ export function routeEdges(nodes: DiagramNode[], edges: DiagramEdge[], flow: Flo
 
   function blocker(a: Point, b: Point, { start, end }: Route) {
     return obstacles.find(between(a, b), CLEAR, ({ node }, box) =>
-      node !== start.node && node !== end.node && segmentHits(a, b, box, node ? CLEAR : 1));
+      node !== start.node && node !== end.node && segmentHits(a, b, box, CLEAR));
   }
 
   function detour(route: Route) {
@@ -300,12 +274,22 @@ export function routeEdges(nodes: DiagramNode[], edges: DiagramEdge[], flow: Flo
     const sp = start.port, tp = end.port;
     const other = facingSides(start.node, end.node, !horizontalPort(sp));
     const turns = !route.edge.sourcePort && !route.edge.targetPort && other[0] !== sp;
-    // Prefer the flow sides, then the other pair. Cross a title only when there is no way around it,
-    // and squeeze the last turn only when there is no other way at all.
-    for (const [titles, room] of [[true, 14], [false, 14], [false, 2]] as const) {
+    // Avoid squeezing a long sideways run into the last gap above a node. Only take a
+    // free side so a second spread cannot shift the bend into an obstacle.
+    if (turns && gapAlong(start.node, end.node, horizontalPort(sp)) >= 24 &&
+        gapAlong(start.node, end.node, !horizontalPort(sp)) >= 24 &&
+        sidesOf(route)[0].length === 1 && !sides.get(end.node.id + ':' + other[1])?.length) {
+      const turn = elbow(getPortPoint(start.node, sp), getPortPoint(end.node, other[1]), sp);
+      if (clear(route, trace(turn))) {
+        connect(route, sp, other[1]);
+        return true;
+      }
+    }
+    // Prefer the flow sides and squeeze the last turn only as a fallback.
+    for (const room of [14, 2]) {
       for (const [from, to] of turns ? [[sp, tp], other] : [[sp, tp]]) {
         const lanes = findLanes(getPortPoint(start.node, from, from === sp ? start.slide : 0),
-          getPortPoint(end.node, to, to === tp ? end.slide : 0), from, route, titles, room);
+          getPortPoint(end.node, to, to === tp ? end.slide : 0), from, route, room);
         if (!lanes) continue;
         route.lanes = lanes;
         if (from !== sp) connect(route, from, to);
@@ -318,7 +302,7 @@ export function routeEdges(nodes: DiagramNode[], edges: DiagramEdge[], flow: Flo
   }
 
   /** Cheapest way through the columns of obstacles between two points, as one lane per column. */
-  function findLanes(p1: Point, p2: Point, port: PortName, { start, end, edge }: Route, titles: boolean, turnRoom: number): Lane[] | undefined {
+  function findLanes(p1: Point, p2: Point, port: PortName, { start, end, edge }: Route, turnRoom: number): Lane[] | undefined {
     const frame = flowFrame(port), used = taken[horizontalPort(port) ? 'sideways' : 'upright'];
     const a = frame.enter(p1), b = frame.enter(p2);
     const length = b.u - a.u;
@@ -326,11 +310,11 @@ export function routeEdges(nodes: DiagramNode[], edges: DiagramEdge[], flow: Flo
     for (let room = 120; room < 8000; room *= 3) {
       const low = Math.min(a.v, b.v) - room, high = Math.max(a.v, b.v) + room;
       const found = [...obstacles.all(frame.area(a.u, b.u, low, high))]
-        .filter(o => o.node !== start.node && o.node !== end.node && (titles || o.node))
+        .filter(o => o.node !== start.node && o.node !== end.node)
         .map(o => {
           const s = frame.span(o.box);
           // Leave the turn as much of a tight channel as possible.
-          const pad = o.node ? 8 : 3;
+          const pad = 8;
           return { from: s.u0 - pad, to: s.u1 + pad, v0: s.v0, v1: s.v1 };
         })
         .sort((x, y) => x.from - y.from);
@@ -402,6 +386,11 @@ export function routeEdges(nodes: DiagramNode[], edges: DiagramEdge[], flow: Flo
       ? `L ${p[1].x} ${p[1].y}` : `C ${p[1].x} ${p[1].y}, ${p[2].x} ${p[2].y}, ${p[3].x} ${p[3].y}`)).join(' ');
     trail(route);
     route.path = { p1: route.points[0], p2: route.points.at(-1)!, sp: route.start.port, tp: route.end.port, d, midX: 0, midY: 0 };
+  }
+  // Group titles reserve space for text only. They must not move ports or bend arrows.
+  for (const sg of flow.subgraphs ?? []) {
+    const box = subgraphTitleBox(sg);
+    obstacles.add(box, { box });
   }
   // Labels wait until every arrow is drawn, so they can keep off the others.
   for (const route of ordered) if (!route.label && !(route.path!.midX || route.path!.midY)) {
@@ -543,7 +532,7 @@ function aim({ start, end, lanes, facing }: Route) {
 }
 
 /** Orders a side by where its arrows are when the nearer one arrives, then spaces them evenly. */
-function spread(contacts: Contact[], reach: Reach) {
+function spread(contacts: Contact[]) {
   const drift = (c: Contact, ahead: number) => {
     const t = c.ahead > 0 ? Math.min(1, Math.max(0, ahead / c.ahead)) : 1;
     return c.aside * t * t * (3 - 2 * t);
@@ -555,12 +544,11 @@ function spread(contacts: Contact[], reach: Reach) {
     return drift(a, ahead) - drift(b, ahead);
   });
   const last = contacts.length - 1;
-  const middle = (reach.from + reach.to) / 2;
   const aligned = contacts.filter(c => Math.abs(c.aside) < 0.5);
   const center = aligned.length === 1 ? contacts.indexOf(aligned[0]) : last / 2;
   contacts.forEach((c, i) => {
-    const [count, room] = i < center ? [center, middle - reach.from] : [last - center, reach.to - middle];
-    c.slide = middle + room * (i - center) / Math.max(1, count);
+    const count = i < center ? center : last - center;
+    c.slide = 0.6 * (i - center) / Math.max(1, count);
   });
 }
 
@@ -630,8 +618,18 @@ function loopBox(node: Box, port: PortName): Box {
   return { x, y, width: flat ? 34 : 40, height: flat ? 40 : 34 };
 }
 
+/** Straight legs with one rounded corner, leaving the arrowhead on a straight segment. */
+function elbow(p1: Point, p2: Point, sp: PortName): Point[][] {
+  const frame = flowFrame(sp);
+  const a = frame.enter(p1), b = frame.enter(p2);
+  const radius = Math.min(36, (b.u - a.u) / 2, Math.abs(b.v - a.v) / 2);
+  const side = Math.sign(b.v - a.v) * radius;
+  const from = frame.leave(b.u - radius, a.v), to = frame.leave(b.u, a.v + side);
+  return [[p1, from], [from, frame.leave(b.u - radius * 0.45, a.v), frame.leave(b.u, a.v + side * 0.45), to], [to, p2]];
+}
+
 /** The lines (two points) and cubic curves (four points) that make up an arrow. */
-function pieces({ start, end, lanes, facing }: Route): Point[][] {
+function pieces({ start, end, lanes, facing, edge }: Route): Point[][] {
   const sp = start.port, tp = end.port;
   if (start === end) {
     const half = (horizontalPort(sp) ? start.node.height : start.node.width) / 2;
@@ -643,6 +641,7 @@ function pieces({ start, end, lanes, facing }: Route): Point[][] {
   }
   const p1 = getPortPoint(start.node, sp, start.slide), p2 = getPortPoint(end.node, tp, end.slide);
   if (!facing) {
+    if (!edge.sourcePort && !edge.targetPort) return elbow(p1, p2, sp);
     const d1 = portDirection(sp), d2 = portDirection(tp);
     const c = Math.max(36, Math.min(130, Math.hypot(p2.x - p1.x, p2.y - p1.y) * 0.42));
     return [[p1, { x: p1.x + d1.x * c, y: p1.y + d1.y * c }, { x: p2.x + d2.x * c, y: p2.y + d2.y * c }, p2]];

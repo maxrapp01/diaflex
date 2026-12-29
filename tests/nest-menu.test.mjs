@@ -143,10 +143,15 @@ test('page links open any page where the reader sees it, and unknown targets are
   const panes = () => page.locator('.pane-shell').evaluateAll(all => all
     .sort((a, b) => a.dataset.paneId.localeCompare(b.dataset.paneId)).map(p => p.dataset.pageId));
 
-  await page.goto(url + '#canvas=words');
+  await page.goto(url + '#page:words');
   await page.waitForURL(url);
   await shown('words');
   assert.deepEqual(await panes(), ['root', 'words']);
+
+  await follow('page:other');
+  await shown('other');
+  await follow('page:words');
+  await shown('words');
 
   await follow('canvas=missing');
   await follow('canvas=missing&block=nothing');

@@ -1,3 +1,6 @@
+import { CanvasContext } from './CanvasContext';
+import type { DrillParentSource } from './PagePane';
+import type { PaneItem } from '../types/model';
 import { SceneEditor } from '../scene/SceneEditor';
 import { isCanvas, canvasView } from '../utils/sketchTabs';
 import React, { useEffect, useRef } from 'react';
@@ -11,8 +14,10 @@ import { SketchEditor } from './SketchEditor';
  * Uses native <dialog closedby="any"> + Safari outside-rect fallback so
  * clicking the blurred backdrop or pressing Esc closes cleanly.
  */
-export const DiagramLightbox: React.FC = () => {
-  const { state, activeSketchTabs, lightboxTarget, closeLightbox } = useWorkspace();
+export function DiagramLightbox({ sources }: { sources: Map<string, DrillParentSource[]> }) {
+  const [toolbarHost, setToolbarHost] = React.useState<HTMLDivElement | null>(null);
+  const [trail, setTrail] = React.useState<PaneItem['diagramTrail']>();
+  const { state, activeSketchTabs, lightboxTarget, openLightbox, closeLightbox } = useWorkspace();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
 
   const page = lightboxTarget ? state.pages[lightboxTarget.pageId] : undefined;
@@ -36,6 +41,7 @@ export const DiagramLightbox: React.FC = () => {
     if (!dlg) return;
     const onNativeClose = () => {
       dlg.returnValue = '';
+      setTrail(undefined);
       closeLightbox();
     };
     dlg.addEventListener('close', onNativeClose);
@@ -82,17 +88,26 @@ export const DiagramLightbox: React.FC = () => {
     >
       {page && block && lightboxTarget && (
         <>
-          {/* No separate header: the diagram/sketch toolbar (title, tools, close) is the top row */}
-          <div className="lightbox-body">
+          <div className="lightbox-header">
+            <CanvasContext pageId={page.id} block={block} sources={sources}
+              pane={{ id: lightboxTarget.paneId, diagramTrail: trail ?? state.panes.find(p =>
+                p.id === lightboxTarget.paneId && p.pageId === page.id && p.focusedBlockId === block.id)?.diagramTrail }}
+              onPreview={(step, before) => {
+                setTrail(before);
+                openLightbox({ pageId: step.pageId, blockId: step.blockId, paneId: lightboxTarget.paneId });
+              }} />
+            <div className="pane-header-block" ref={setToolbarHost} />
+          </div>
+          <div className="lightbox-body" key={block.id}>
             {block.type === 'scene' ? (
-              <SceneEditor pageId={page.id} block={block} paneId={lightboxTarget.paneId} focused
+              <SceneEditor pageId={page.id} block={block} paneId={lightboxTarget.paneId} toolbarHost={toolbarHost} focused
                 onToggleFocus={() => dialogRef.current?.close()} onCloseLightbox={() => dialogRef.current?.close()} />
             ) : block.type === 'diagram' ? (
               <DiagramEditor
                 key={block.id + block.activeTab.id}
                 pageId={page.id}
                 block={block}
-                paneId={lightboxTarget.paneId}
+                paneId={lightboxTarget.paneId} toolbarHost={toolbarHost}
                 focused
                 inLightbox
                 onToggleFocus={() => dialogRef.current?.close()}
@@ -102,7 +117,7 @@ export const DiagramLightbox: React.FC = () => {
               <SketchEditor
                 pageId={page.id}
                 block={block}
-                paneId={lightboxTarget.paneId}
+                paneId={lightboxTarget.paneId} toolbarHost={toolbarHost}
                 focused
                 inLightbox
                 onToggleFocus={() => dialogRef.current?.close()}

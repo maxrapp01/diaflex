@@ -1063,7 +1063,9 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   useLayoutEffect(() => {
     if (!workspaceReady) return;
     const followCanvasLink = () => {
-      const params = new URLSearchParams(location.hash.slice(1));
+      // Copied Markdown links use #page:<id>, including when opened outside the editor.
+      const hash = location.hash.slice(1);
+      const params = new URLSearchParams(hash.startsWith('page:') ? 'canvas=' + hash.slice(5) : hash);
       const pageId = params.get('canvas');
       if (!pageId) return;
       // A page link is a one-time request. Reloads should restore the saved panes.

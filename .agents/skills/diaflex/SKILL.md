@@ -92,6 +92,8 @@ For a longer answer, run `done` once the first useful part is readable, say in t
 
 ## Guides
 
+For an **inline drawing** or **inline sketch**, embed the sketch directly in the existing Markdown block. See [Inline sketches](references/canvases.md#inline-sketches) for syntax and preview checks.
+
 | Task | Read |
 | --- | --- |
 | Flowcharts, sequence diagrams, strokes on a diagram | [diagrams.md](references/diagrams.md) |
