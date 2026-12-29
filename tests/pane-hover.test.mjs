@@ -269,3 +269,39 @@ test('Context lists every tab and puts each page beside the others its nearest p
   await tree.waitFor();
   assert.equal(await tree.locator('[aria-current]').innerText(), 'second');
 });
+
+test('A live update keeps the open tab, inline and in full screen', {
+  skip: !chromium && 'requires Playwright',
+}, async (t) => {
+  const { page, url } = await openBrowser(t);
+  await page.addInitScript(() => {
+    if (localStorage.getItem('diaflex.workspace.v3')) return;
+    const drawing = label => ({ direction: 'LR', edges: [], subgraphs: [],
+      nodes: [{ id: 'n', label, x: 0, y: 0, width: 140, height: 60, color: 'orange', shape: 'rect' }] });
+    const tabs = ['second', 'third', 'fourth'].map(id => ({ id, title: id, diagram: drawing(id) }));
+    localStorage.setItem('diaflex.workspace.v3', JSON.stringify({
+      pages: { root: { id: 'root', title: 'root', parentId: null, order: 0, updatedAt: 1,
+        blocks: [{ id: 'blk', title: 'first', type: 'diagram', diagram: drawing('first'), tabs }] } },
+      panes: [{ id: 'a', pageId: 'root' }], activePaneId: 'a', shelf: [], layoutMode: 'single',
+    }));
+  });
+  await page.goto(url);
+  const open = scope => scope.locator('[role="tab"][aria-selected="true"]').first().innerText();
+  const call = (name, ...args) => page.evaluate(([name, args]) => window.diaflex[name](...args), [name, args]);
+  await page.getByRole('tab', { name: 'third' }).click();
+  await call('upsertDiagram', 'root', { blockId: 'blk', tab: 'third', mermaid: 'flowchart LR\n  n["changed"]:::green' });
+  await page.locator('[data-node-id="n"]').getByText('changed').waitFor();
+  assert.equal(await open(page), 'third');
+  await page.getByRole('button', { name: 'Full screen', exact: true }).first().click();
+  const viewer = page.locator('dialog.diagram-lightbox[open]');
+  await viewer.waitFor();
+  await call('deleteSketchTab', 'root', 'blk', 'main');
+  await viewer.getByRole('tab', { name: 'first' }).waitFor({ state: 'detached' });
+  assert.equal(await open(viewer), 'third');
+  await call('upsertDiagram', 'root', { blockId: 'blk', tab: 'fourth', mermaid: 'flowchart LR\n  n["other"]' });
+  assert.equal(await open(viewer), 'third');
+  await page.waitForTimeout(600);
+  await page.reload();
+  await page.getByRole('tab', { name: 'third' }).first().waitFor();
+  assert.equal(await open(page), 'third');
+});

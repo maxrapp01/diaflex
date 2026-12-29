@@ -50,7 +50,7 @@ import type {
   SketchData,
   WorkspaceState,
 } from '../types/model';
-import { MAIN_SKETCH_TAB_ID, newSketchTabId, withTabData, findCanvasTab, isCanvas, mapDiagrams } from '../utils/sketchTabs';
+import { MAIN_SKETCH_TAB_ID, newSketchTabId, withTabData, findCanvasTab, isCanvas, mapDiagrams, tabAfterDelete } from '../utils/sketchTabs';
 
 const STORAGE_KEY = 'diaflex.workspace.v3';
 export const SIDEBAR_WIDTH = { min: 128, default: 232, max: 440 };
@@ -1662,9 +1662,10 @@ export const WorkspaceProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           ? { ...base, type: 'diagram', diagram: next.diagram }
           : { ...base, type: 'sketch', sketch: next.sketch };
       });
+      const block = findBlockById(latestStateRef.current.pages[pageId]?.blocks ?? [], blockId);
       setActiveSketchTabs((prev) => {
-        if (prev[blockId] !== tabId && tabId !== MAIN_SKETCH_TAB_ID) return prev;
-        return { ...prev, [blockId]: MAIN_SKETCH_TAB_ID };
+        const next = isCanvas(block) ? tabAfterDelete(block, tabId, prev[blockId]) : MAIN_SKETCH_TAB_ID;
+        return prev[blockId] === next ? prev : { ...prev, [blockId]: next };
       });
     },
     [mutateCanvasBlock]

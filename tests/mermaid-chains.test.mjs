@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 
-let parseMermaidToDiagram, server;
+let parseMermaidToDiagram, serializeDiagramToMermaid, server;
 test.before(async () => {
   server = await createServer({
     configFile: false, server: { middlewareMode: true, hmr: false, ws: false, watch: null },
     optimizeDeps: { noDiscovery: true },
   });
   ({ parseMermaidToDiagram } = await server.ssrLoadModule('/src/mermaid/parser.ts'));
+  ({ serializeDiagramToMermaid } = await server.ssrLoadModule('/src/mermaid/serializer.ts'));
 });
 test.after(() => server.close());
 
@@ -67,4 +68,20 @@ test('Arrows and & inside a label stay in the label', () => {
   const { nodes, edges } = read('A["x --> y & z"] --> B[read & write]\nC["a --> b"]');
   assert.deepEqual(nodes, { A: ['x --> y & z', 'rect'], B: ['read & write', 'rect'], C: ['a --> b', 'rect'] });
   assert.deepEqual(edges, ['A solid B']);
+});
+
+test('An updated source sets the box colours, and a source without any keeps them', () => {
+  const colors = (source, before) => Object.fromEntries(parseMermaidToDiagram(source, before).diagram.nodes.map(n => [n.id, n.color]));
+  const { diagram } = parseMermaidToDiagram('flowchart LR\n  A["One"]:::orange --> B["Two"]:::green');
+  assert.deepEqual(colors('flowchart LR\n  A["One"] --> B["Two"]:::green', diagram), { A: 'gray', B: 'green' });
+  assert.deepEqual(colors('flowchart LR\n  A["One"] --> B["Two"]\n  class A blue', diagram), { A: 'blue', B: 'gray' });
+  assert.deepEqual(colors('flowchart LR\n  A["One"] --> B["New"]', diagram), { A: 'orange', B: 'green' });
+});
+
+test('An arrow label with a line break survives being written and read again', () => {
+  const { diagram } = parseMermaidToDiagram('flowchart LR\n  A -->|"first<br/>second"| B');
+  assert.equal(diagram.edges[0].label, 'first\nsecond');
+  const again = parseMermaidToDiagram(serializeDiagramToMermaid(diagram));
+  assert.deepEqual(again.warnings, []);
+  assert.equal(again.diagram.edges[0].label, 'first\nsecond');
 });

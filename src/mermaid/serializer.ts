@@ -205,7 +205,7 @@ function flowchartLines(diagram: DiagramData, includeStyles: boolean): string[] 
       if (edge.kind === 'dependency') lines.push('  %% @dependency');
       const trimmedLabel = edge.label?.trim();
       if (trimmedLabel) {
-        const safeLabel = trimmedLabel.replace(/"/g, '&quot;').replace(/\|/g, '/');
+        const safeLabel = trimmedLabel.replace(/"/g, '&quot;').replace(/\|/g, '/').replace(/\r?\n/g, '<br/>');
         lines.push(`  ${src} ${spec.mermaidToken}|"${safeLabel}"| ${tgt}`);
       } else {
         lines.push(`  ${src} ${spec.mermaidToken} ${tgt}`);

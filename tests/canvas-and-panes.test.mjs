@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { canvasView, findCanvasTab, listCanvasTabs, mapDiagrams, withTabData } from '../src/utils/sketchTabs.ts';
+import { canvasView, findCanvasTab, listCanvasTabs, mapDiagrams, tabAfterDelete, withTabData } from '../src/utils/sketchTabs.ts';
 import { planPaneDrop } from '../src/utils/paneDrop.ts';
 
 const diagram = { direction: 'LR', nodes: [], edges: [], subgraphs: [] };
@@ -31,6 +31,14 @@ test('legacy sketch tabs need no migration and diagram transforms skip drawings'
   const transformed = mapDiagrams(mixed, (d) => ({ ...d, direction: 'RL' }));
   assert.equal(transformed.sketch, sketch);
   assert.equal(canvasView(transformed, 'b').diagram.direction, 'RL');
+});
+
+test('deleting a tab leaves the reader on the tab they have open', () => {
+  assert.equal(tabAfterDelete(canvas, 'a', 'b'), 'b');
+  assert.equal(tabAfterDelete(canvas, 'main', 'b'), 'b');
+  assert.equal(tabAfterDelete(canvas, 'main', 'a'), 'main'); // a moves up and is main now
+  assert.equal(tabAfterDelete(canvas, 'b', 'b'), 'main');
+  assert.equal(tabAfterDelete(canvas, 'b'), 'main');
 });
 
 function layout(layoutMode, count) {

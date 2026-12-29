@@ -292,6 +292,8 @@ export function parseMermaidToDiagram(
   let sawEdgeLegend = false;
   // Once a source states any @drill line, the stated set is authoritative (deleting a line unlinks)
   let sawDrill = false;
+  // The same for box colours: once a source colours any box, one without a colour is gray
+  const statesColor = /:::[\w-]+|^\s*class\s+\w/m.test(source);
 
   const laneIds = new Set<string>();
   const statements = readStatements(source);
@@ -405,7 +407,7 @@ export function parseMermaidToDiagram(
       id: parsed.id,
       label: parsed.label ?? old?.label ?? parsed.id,
       shape,
-      color: parsed.color ?? old?.color ?? 'gray',
+      color: parsed.color ?? (statesColor ? undefined : old?.color) ?? 'gray',
       x: dirPos?.x ?? meta?.x ?? old?.x ?? NaN,
       y: dirPos?.y ?? meta?.y ?? old?.y ?? NaN,
       width: dirPos?.w ?? meta?.w ?? old?.width ?? spec.defaultWidth,
